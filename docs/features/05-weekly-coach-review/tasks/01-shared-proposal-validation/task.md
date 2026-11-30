@@ -1,6 +1,6 @@
 # 01: Validação de propostas compartilhada
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** O chat e o balanço semanal validam propostas com a mesma regra, os mesmos códigos e as mesmas mensagens, sem duas cópias da validação.
 

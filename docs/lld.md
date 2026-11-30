@@ -962,6 +962,12 @@ o backend faz uma segunda chamada pedindo **somente** o bloco `<proposta>`, sem 
 
 ### 11.7 Validação
 
+Arquivo: `src/coach/proposal-validation.service.ts` (`ProposalValidationService`), injetável e
+exportado pelo `CoachModule`. O método público recebe o `userId`, as propostas brutas do modelo e o
+mapa `número → sessionId` montado pelo contexto de quem chama (o chat ou o balanço semanal), e
+devolve as propostas validadas e as rejeições. Os dois caminhos usam a mesma regra: o `CoachService`
+só delega e não mantém cópia das validações, dos limites de §11.1 nem das mensagens abaixo.
+
 Códigos de rejeição:
 
 | Código | Motivo |
