@@ -251,16 +251,26 @@ revisão da semana atual quando ela ficou sem foco e notas; a resposta não espe
 
 1. O atleta abre uma semana do plano (`/training-plan`); só a semana expandida consulta o balanço.
 2. `GET /weekly-reviews?weekStart=` responde sem esperar a IA: deriva o estado (`no_plan`,
-   `not_started`, `waiting_anchor`, `pending`, `partial` ou `failed`) e devolve a revisão existente.
+   `not_started`, `waiting_anchor`, `pending`, `partial`, `final` ou `failed`) e devolve a revisão
+   existente.
 3. Com plano na semana, semana começada e **longão** (ou **prova**) concluído, a primeira leitura
    grava a revisão em `pending` e dispara o coach em background; a trava
-   `weekly-review:attempt:<planId>` impede duas gerações simultâneas.
-4. O backend calcula as métricas da semana a partir do banco (planejado contra realizado, longão,
+   `weekly-review:attempt:<planId>` impede duas gerações simultâneas. `POST /weekly-reviews/generate`
+   faz o mesmo pedido explícito desde o início da semana, antes da âncora.
+4. O hash do insumo (plano, sessões, atividades da semana, meta, perfil e semanas seguintes)
+   atualiza a mesma revisão quando muda; duas leituras com o mesmo insumo não chamam a IA. Ao
+   terminar o domingo, a primeira leitura regenera uma vez para produzir o texto final.
+5. O backend calcula as métricas da semana a partir do banco (planejado contra realizado, longão,
    qualidade, pace, atividades extras e conquista) com a janela `[weekStart, weekEnd)` e só corrida.
-5. O coach devolve a leitura em pt-BR; a revisão passa a `partial` e a próxima leitura já a devolve.
-6. O balanço não altera o plano: o texto e os números são conteúdo derivado (ADR-0002).
+6. O coach devolve a leitura em pt-BR. A revisão fica `partial` enquanto a semana está aberta e
+   `final`, com `finalizedAt` e o retrato das atividades, depois do domingo; nesse estado o texto, as
+   propostas e as decisões não mudam, mas uma atividade atrasada entra nas métricas com a nota em
+   pt-BR.
+7. Falha do coach deixa a revisão em `failed`, com mensagem em pt-BR e nova tentativa permitida
+   depois da trava de 60 s.
+8. O balanço não altera o plano: o texto e os números são conteúdo derivado (ADR-0002).
 
-Sem agendador nem cron: o artefato nasce na leitura e a resposta nunca bloqueia na IA.
+Sem agendador nem cron: o artefato nasce, é atualizado e finaliza na leitura ou no pedido explícito, e a resposta nunca bloqueia na IA.
 
 ---
 
@@ -313,7 +323,7 @@ Prefixo global: `/api/v1`. Swagger em `/api-doc` fora de produção. Rate limit 
 | Analytics | `GET /analytics/weekly` |
 | Achievements | `GET /achievements` |
 | Health | `GET /health/alerts`, `GET /health/policy?distanceKm=` |
-| Weekly reviews | `GET /weekly-reviews?weekStart=` |
+| Weekly reviews | `GET /weekly-reviews?weekStart=`, `POST /weekly-reviews/generate` |
 | Coach | `GET /coach/chat`, `POST /coach/chat`, `DELETE /coach/chat`, `POST /coach/chat/stream` |
 | Strava | `POST /strava/resync`, `GET /strava/webhook`, `POST /strava/webhook`, `GET /strava/subscription`, `POST /strava/subscription`, `DELETE /strava/subscription` |
 
@@ -403,7 +413,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 | Multiusuário/equipe | Não suportado. |
 | Outros esportes | Apenas `Run`/`TrailRun`/`VirtualRun` são considerados em fluxos de corrida; o restante é ignorado/removido. |
 | Consentimento de saúde | É armazenado e exibido, mas as políticas de idade são aplicadas independentemente do consentimento. |
-| Balanço semanal | Nasce na leitura, sem cron; abrir várias semanas elegíveis paga uma chamada premium por semana, limitada pelo hash de insumo e pela trava de 60 s. |
+| Balanço semanal | Nasce, atualiza e finaliza na leitura ou no pedido explícito, sem cron; abrir várias semanas elegíveis paga uma chamada premium por semana, limitada pelo hash de insumo e pela trava de 60 s. A finalização depende da primeira leitura depois do domingo, e a atividade que chega antes dela entra no retrato final sem a nota de atraso. |
 
 ---
 

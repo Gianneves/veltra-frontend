@@ -1050,6 +1050,18 @@ ADR-0002).
 - responde sem esperar a IA; quando dispara uma geração, a revisão é gravada `pending` antes da
   chamada e as leituras seguintes devolvem o mesmo `id`.
 
+`POST /weekly-reviews/generate`:
+
+- autenticada; o usuário vem de `AuthSessionService.resolveUserId(req)` e o plano é buscado por
+  `userId` + `weekStart`, como no `GET`;
+- o corpo é `{ weekStart }`, com a mesma leitura de data do `GET`; ausente, inválida ou não segunda →
+  `400 INVALID_WEEK`;
+- semana sem plano → `400 NO_PLAN`; semana futura → `200` com `state = "not_started"` e sem gerar;
+  revisão `final` → `200` com a revisão final, sem chamar a IA;
+- nos demais casos usa a mesma linha do plano (cria `pending` se não existir), grava `pending` antes
+  da chamada e dispara a geração em background; a resposta é a mesma forma do `GET`, com `200`;
+- o pedido explícito dispensa a âncora, mas não a semana começada, e nunca cria uma segunda revisão.
+
 Estados derivados: `no_plan`, `not_started`, `waiting_anchor`, `pending`, `partial`, `final` e
 `failed`. Sem plano, `no_plan` tem precedência mesmo em semana futura; com plano e semana futura,
 `not_started`; `waiting_anchor` quando a semana começou, a âncora não foi cumprida e não há revisão;
@@ -1059,13 +1071,40 @@ Estados derivados: `no_plan`, `not_started`, `waiting_anchor`, `pending`, `parti
 Âncora: a sessão `race` da semana, quando existe; senão a `long_run`. Cumprida é `completed = true`
 por pareamento (`LLD §8.9`). Sem `race` nem `long_run`, a âncora não existe.
 
-Geração na leitura: com plano, semana começada, âncora cumprida (ou semana já encerrada) e sem
-revisão, o service cria a linha `pending` e dispara `generateWeeklyReview` sem `await`. A chave
+Geração na leitura: com plano, semana começada e âncora cumprida (ou semana já encerrada), o service
+cria a linha `pending` quando não existe revisão e dispara `generateWeeklyReview` sem `await`. A chave
 `weekly-review:attempt:<planId>` (`SET NX`, 60 s, §16) impede duas gerações simultâneas; com o Redis
-fora, a geração segue sem trava. Sucesso grava `status = "partial"`, `content`, `generatedAt` e
-`inputHash`; `null` (sem fornecedor ou parsing inválido) ou exceção gravam `failed` e a leitura
-segue. A mensagem em pt-BR do estado `failed` é fixa e derivada do estado na resposta, não
-persistida.
+fora, a geração segue sem trava. Sucesso grava `content`, `generatedAt` e `inputHash` e deixa a
+revisão `partial` ou `final` (abaixo); `null` (sem fornecedor ou parsing inválido) ou exceção gravam
+`failed` e a leitura segue. A mensagem em pt-BR do estado `failed` é fixa e derivada do estado na
+resposta, não persistida.
+
+Ciclo de vida. A revisão já existente é atualizada na leitura quando:
+
+- o **hash de insumo** difere do `inputHash` gravado e a revisão ainda não é `final`. O hash é
+  calculado em toda leitura pela função pura usada na geração, sobre plano, sessões, atividades de
+  corrida da semana, meta, perfil, conquistas e até **três semanas seguintes** à avaliada; duas
+  leituras com o mesmo insumo não chamam a IA de novo. Atividade, pareamento, edição de sessão,
+  ajuste de volume, meta, perfil ou semana seguinte mudam o hash;
+- a semana terminou (`now >= weekEnd`) e a revisão ainda não é `final`: a primeira leitura depois do
+  domingo regenera uma vez para produzir o texto final;
+- a revisão está `failed` e passaram 60 s desde a última tentativa. A chave
+  `weekly-review:attempt:<planId>` arbitra a nova tentativa; dentro da janela, a leitura mantém
+  `failed` sem chamar a IA.
+
+Em uma atualização, a linha vai para `pending` antes da chamada e mantém `content`, `proposals` e
+`decisions` anteriores até a geração terminar. A revisão nunca regride de `final` para `partial`:
+desfazer a âncora ou editar a semana não faz uma revisão existente sumir nem voltar a
+`waiting_anchor`; ela só atualiza. Os estados `no_plan`, `not_started` e `waiting_anchor` continuam
+sem chamar a IA.
+
+Finalização. Quando a geração acontece com a semana encerrada, a revisão é gravada `final`,
+`finalizedAt` recebe o instante da primeira finalização e `includedActivityIds` recebe o retrato das
+atividades de corrida da semana. Depois disso, texto, propostas e decisões não mudam e as leituras
+seguintes não chamam a IA. As métricas continuam recalculadas a cada leitura a partir do banco;
+atividade que chegou depois do retrato entra nos números e em `lateActivities` (`{ count, note }`,
+com a nota em pt-BR), sem alterar `content`, `proposals` ou `decisions`. Sem `finalizedAt` ou sem
+atividade fora do retrato, `lateActivities` é `null`.
 
 Métricas. Calculadas em toda leitura por construtor puro, a partir do banco, nunca persistidas:
 
@@ -1326,7 +1365,7 @@ Arquivo: `src/achievements/achievement-rules.ts`.
 
 `RedisService` expõe `set`, `get`, `del`, `setNx`, `lpush`, `rpop` e `llen`.
 
-`AiProviderStateService` agrupa as chaves `ai:*` do estado do fornecedor. Toda leitura e escrita tolera Redis fora: a marca é ignorada e o principal volta a ser tentado a cada chamada, porque indisponibilidade de cache não pode derrubar a IA. A chave de aviso é consumida pelo `CoachService` quando a resposta do chat vem do alternativo e apagada quando o principal atende; com o Redis fora, o aviso é omitido em vez de arriscar repetição. A chave de tentativa do backfill é gravada pelo `TrainingPlansService` com `setNx` antes de disparar a revisão; com o Redis fora, a tentativa é liberada, porque perder o cache no máximo repete um backfill. A chave `weekly-review:attempt` é gravada pelo `WeeklyReviewsService` com a mesma tolerância: sem Redis, duas leituras próximas podem disparar duas gerações, sem corromper a linha única do plano.
+`AiProviderStateService` agrupa as chaves `ai:*` do estado do fornecedor. Toda leitura e escrita tolera Redis fora: a marca é ignorada e o principal volta a ser tentado a cada chamada, porque indisponibilidade de cache não pode derrubar a IA. A chave de aviso é consumida pelo `CoachService` quando a resposta do chat vem do alternativo e apagada quando o principal atende; com o Redis fora, o aviso é omitido em vez de arriscar repetição. A chave de tentativa do backfill é gravada pelo `TrainingPlansService` com `setNx` antes de disparar a revisão; com o Redis fora, a tentativa é liberada, porque perder o cache no máximo repete um backfill. A chave `weekly-review:attempt` é gravada pelo `WeeklyReviewsService` com a mesma tolerância: sem Redis, duas leituras próximas podem disparar duas gerações, sem corromper a linha única do plano. A mesma chave separa as tentativas de uma revisão `failed`: o service só volta a marcar `pending` depois de 60 s, e uma nova tentativa dentro da janela é ignorada.
 
 ---
 
@@ -1414,7 +1453,7 @@ Constantes visuais:
 | Página | Fontes de dados |
 | --- | --- |
 | Dashboard | `getActivities`, `getTrainingPlan`, `getPlanByWeek`, `getWeeklyStats`, `getHealthOverview`. |
-| Plano | `getAllPlans`, `regeneratePlan`, `updateSession`, `linkSessionActivity`, `getHealthPolicy`, `getWeeklyReview`. |
+| Plano | `getAllPlans`, `regeneratePlan`, `updateSession`, `linkSessionActivity`, `getHealthPolicy`, `getWeeklyReview`, `generateWeeklyReview`. |
 | Atividades | `getActivitiesPaginated`, `getActivityYears`. |
 | Detalhe | `getActivity`, `getActivityInsight`, `generateActivityInsight`, `getHealthOverview`. |
 | Análises | `getAllActivities` (apenas elevação total); gráficos usam constantes estáticas. |
@@ -1427,7 +1466,7 @@ Constantes visuais:
 
 Plano e Dashboard exibem o mesmo total planejado da semana, lido de `plannedWeeklyKm` do plano (em metros); nenhuma tela soma as sessões por conta própria. O realizado do Dashboard continua vindo de `getWeeklyStats` (`/analytics/weekly`, campo `totalDistance`) e aparece rotulado como realizado. A recusa de uma edição devolve `{ status, message, code }` e é exibida no cartão da sessão (`AGE_POLICY`, `DAY_COLLISION`, `REST_SESSION`); o cartão da proposta do coach mostra a mesma mensagem do servidor ao aplicar uma proposta.
 
-O balanço é pedido uma vez por semana, só quando a semana está expandida (`GET /weekly-reviews?weekStart=`); nenhuma lista carrega o balanço de todas as semanas. Enquanto o estado for `pending`, o cartão consulta de novo a cada 3 s, por até 60 s; depois disso mostra o estado com um botão de atualizar. `no_plan` e `not_started` não renderizam cartão.
+O balanço é pedido uma vez por semana, só quando a semana está expandida (`GET /weekly-reviews?weekStart=`); nenhuma lista carrega o balanço de todas as semanas. O cartão pede o balanço sob demanda (`POST /weekly-reviews/generate`) antes da âncora, durante a semana ou depois de uma falha. Enquanto o estado for `pending`, o cartão consulta de novo a cada 3 s, por até 60 s; depois disso mostra o estado com um botão de atualizar. `no_plan` e `not_started` não renderizam cartão.
 
 ---
 
@@ -1576,7 +1615,7 @@ O balanço semanal (`weekly_review`, §11.9) segue esta receita: contexto puro e
 - **Unidade de `plannedWeeklyKm`**: o nome diz “Km”, mas o valor está em metros e é derivado das sessões; quem ler o campo precisa tratar a unidade.
 - **Trava só nas rotas de edição**: `PUT .../sessions/:sessionId` e `PUT .../sessions/batch` travam a linha do plano; geração, pareamento e ajuste de volume não travam, então uma geração concorrente com uma edição pode sobrescrever a semana em edição.
 - **Custo do backfill em leitura**: cada plano da semana atual sem `focus` e `coachNotes` pode gerar uma revisão por minuto enquanto for aberto. A trava de 60 s, o recorte da semana atual e a condição de anotação ausente limitam o gasto; se o fornecedor nunca voltar, a leitura continua rápida porque o disparo não tem `await`.
-- **Balanço semanal sem cron**: o artefato nasce e finaliza na leitura, sem agendador. Abrir muitas semanas antigas elegíveis gera uma chamada premium por semana; o hash de insumo e a trava de 60 s limitam repetição com a mesma entrada, mas não há orçamento por atleta.
+- **Balanço semanal sem cron**: o artefato nasce, é atualizado e finaliza na leitura, ou no pedido explícito, sem agendador. Abrir muitas semanas antigas elegíveis gera uma chamada premium por semana; o hash de insumo e a trava de 60 s limitam repetição com a mesma entrada, mas não há orçamento por atleta. A finalização depende de alguém abrir a semana depois do domingo; uma atividade que chega antes dessa primeira leitura entra no retrato final sem a nota de atraso.
 - **Sem índice único de dia**: a garantia de dia único na edição é da validação no estado final dentro da transação; o armazenamento continua sem restrição, e a garantia de banco segue com a feature de migrations.
 - **Ordem de trava no ajuste de volume**: o ajuste grava as sessões antes de atualizar o plano, ao contrário da edição (plano → sessões); uma edição concorrente com o pareamento da mesma sessão pode, em tese, ser abortada pelo Postgres por deadlock, sem deixar dado inconsistente.
 

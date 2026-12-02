@@ -1,6 +1,6 @@
 # 03: Ciclo de vida do balanço
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** O balanço acompanha a semana: atualiza quando o insumo muda, nasce pelo pedido antes do longão, fica final no fim do domingo e mostra a atividade que chega depois com nota, sem reescrever texto nem decisões.
 
@@ -22,3 +22,4 @@
 - [ ] **CA4** · Falha de IA fica em `failed`, com mensagem em pt-BR e nova tentativa permitida depois da trava; com Redis fora, a geração segue sem trava e não corrompe dado.
 - [ ] **CA5** · A revisão não regride de `final` para `partial`; desfazer a âncora ou editar a semana não faz o balanço desaparecer.
 - [ ] **CA6** · `weekly-reviews.service.spec.ts` cobre os cenários acima; `npx jest` no spec tocado, `npx eslint` nos arquivos alterados, `npm run build` e `npx tsc --noEmit` no frontend passam.
+- [ ] **CA7** · Pedido explícito com `weekStart` ausente, inválido ou que não é segunda-feira devolve `400 INVALID_WEEK` sem chamar a IA.
