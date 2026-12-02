@@ -11,13 +11,16 @@ import {
 } from "lucide-react";
 import { getWeeklyReview } from "@/lib/api/weekly-reviews";
 import type {
+  WeeklyReviewContent,
+  WeeklyReviewMetrics,
   WeeklyReviewSessionStatus,
   WeeklyReviewState,
-  WeeklyReviewStatus,
   WeeklyReviewView,
 } from "@/lib/api/types";
-import { formatPace } from "@/lib/format";
+import { formatDistanceKm, formatPace } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { Button } from "./button";
+import { DataDisplay } from "./data-display";
 import { StatItem } from "./stat-item";
 
 const POLL_INTERVAL_MS = 3000;
@@ -30,44 +33,34 @@ const SESSION_STATUS_LABELS: Record<WeeklyReviewSessionStatus, string> = {
   pending: "pendente",
 };
 
-const STATUS_LABELS: Record<WeeklyReviewStatus, string> = {
-  pending: "gerando",
-  partial: "parcial",
-  final: "final",
-  failed: "falhou",
-};
-
 const STATE_LABELS: Partial<Record<WeeklyReviewState, string>> = {
   waiting_anchor: "aguardando longão",
   pending: "gerando",
   partial: "parcial",
-  final: "final",
   failed: "falhou",
 };
 
-function distanceInKm(meters: number): string {
-  return (meters / 1000).toFixed(1);
-}
-
 function statusTone(state: WeeklyReviewState): string {
-  if (state === "failed") return "bg-red-100 text-red-700";
-  if (state === "final") return "bg-primary/10 text-primary";
-  if (state === "pending") return "bg-amber-100 text-amber-700";
+  if (state === "failed") return "bg-error-container text-on-error-container";
+  if (state === "pending") return "bg-primary/10 text-primary";
   return "bg-surface-container-highest text-on-surface-variant";
 }
 
-function Metrics({ view }: { view: WeeklyReviewView }) {
-  const metrics = view.review?.metrics;
-  if (!metrics) return null;
-
+function Metrics({ metrics }: { metrics: WeeklyReviewMetrics }) {
   const longRun = metrics.longRun;
 
   return (
     <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-      <StatItem
-        label="Volume"
-        value={`${distanceInKm(metrics.actualKm)} / ${distanceInKm(metrics.plannedKm)} km`}
-      />
+      <div>
+        <DataDisplay
+          value={`${formatDistanceKm(metrics.actualKm)} / ${formatDistanceKm(metrics.plannedKm)}`}
+          unit="km"
+          size="sm"
+        />
+        <p className="mt-0.5 font-geist text-[10px] uppercase tracking-[0.05em] text-on-surface-variant">
+          Volume realizado / planejado
+        </p>
+      </div>
       <StatItem
         label="Sessões"
         value={`${metrics.completedSessions} / ${metrics.plannedSessions}`}
@@ -76,7 +69,7 @@ function Metrics({ view }: { view: WeeklyReviewView }) {
         label="Longão"
         value={
           longRun
-            ? `${distanceInKm(longRun.actualKm)} / ${distanceInKm(longRun.plannedKm)} km`
+            ? `${formatDistanceKm(longRun.actualKm)} / ${formatDistanceKm(longRun.plannedKm)} km`
             : "sem longão"
         }
       />
@@ -97,17 +90,14 @@ function Metrics({ view }: { view: WeeklyReviewView }) {
         value={`${metrics.extraActivities}`}
       />
       <StatItem
-        label="Longão"
+        label="Status do longão"
         value={longRun ? SESSION_STATUS_LABELS[longRun.status] : "-"}
       />
     </div>
   );
 }
 
-function Notes({ view }: { view: WeeklyReviewView }) {
-  const metrics = view.review?.metrics;
-  if (!metrics) return null;
-
+function Notes({ metrics }: { metrics: WeeklyReviewMetrics }) {
   const quality = metrics.quality;
   const swapped = quality.swapped > 0 ? ` · ${quality.swapped} trocada(s)` : "";
   const missed = quality.missed > 0 ? ` · ${quality.missed} omitida(s)` : "";
@@ -140,10 +130,7 @@ function Notes({ view }: { view: WeeklyReviewView }) {
   );
 }
 
-function ReviewContent({ view }: { view: WeeklyReviewView }) {
-  const content = view.review?.content;
-  if (!content) return null;
-
+function ReviewContent({ content }: { content: WeeklyReviewContent }) {
   return (
     <div className="mt-4 space-y-4">
       <p className="font-geist text-sm text-on-surface">{content.overview}</p>
@@ -180,7 +167,7 @@ function ReviewContent({ view }: { view: WeeklyReviewView }) {
               >
                 <AlertTriangle
                   size={14}
-                  className="mt-0.5 shrink-0 text-amber-600"
+                  className="mt-0.5 shrink-0 text-on-surface-variant"
                 />
                 {item}
               </li>
@@ -200,7 +187,7 @@ function ReviewContent({ view }: { view: WeeklyReviewView }) {
           {content.achievements.map((achievement) => (
             <span
               key={`${achievement.kind}-${achievement.name}-${achievement.date}`}
-              className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 font-geist text-[11px] text-amber-800"
+              className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 font-geist text-[11px] text-primary"
             >
               <Trophy size={12} />
               <span className="font-semibold">{achievement.name}</span>
@@ -271,18 +258,18 @@ export function WeeklyReviewCard({ weekStart }: { weekStart: string }) {
 
   if (error) {
     return (
-      <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-red-300 bg-red-50 px-4 py-3">
-        <p className="flex items-center gap-2 font-geist text-xs text-red-700">
+      <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-error/30 bg-error-container/40 px-4 py-3">
+        <p className="flex items-center gap-2 font-geist text-xs text-on-error-container">
           <AlertTriangle size={16} />
           Não foi possível carregar o balanço da semana.
         </p>
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={() => setReloadKey((key) => key + 1)}
-          className="inline-flex items-center gap-1 font-geist text-xs font-semibold text-red-700"
         >
           <RefreshCw size={14} /> Atualizar
-        </button>
+        </Button>
       </div>
     );
   }
@@ -304,14 +291,17 @@ export function WeeklyReviewCard({ weekStart }: { weekStart: string }) {
             statusTone(view.state),
           )}
         >
-          {view.review ? STATUS_LABELS[view.review.status] : STATE_LABELS[view.state] ?? view.state}
+          {STATE_LABELS[view.state] ?? view.state}
         </span>
       </div>
 
       {view.state === "waiting_anchor" && (
         <p className="font-geist text-xs text-on-surface-variant">
-          O balanço nasce quando o longão
-          {view.anchor.type === "race" ? " ou a prova" : ""} da semana for concluído.
+          {view.anchor.type === null
+            ? "O balanço desta semana nasce no fim do domingo."
+            : `O balanço nasce quando ${
+                view.anchor.type === "race" ? "a prova" : "o longão"
+              } da semana for concluído.`}
         </p>
       )}
 
@@ -322,39 +312,32 @@ export function WeeklyReviewCard({ weekStart }: { weekStart: string }) {
             Gerando o balanço da semana...
           </p>
           {!polling && (
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="sm"
               onClick={() => setReloadKey((key) => key + 1)}
-              className="inline-flex items-center gap-1 font-geist text-xs font-semibold text-primary"
             >
               <RefreshCw size={14} /> Atualizar
-            </button>
+            </Button>
           )}
         </div>
       )}
 
       {view.state === "failed" && (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="flex items-center gap-2 font-geist text-xs text-red-700">
-            <AlertTriangle size={16} />
-            Não foi possível gerar o balanço desta semana. Tente novamente em
-            instantes.
-          </p>
-          <button
-            type="button"
-            onClick={() => setReloadKey((key) => key + 1)}
-            className="inline-flex items-center gap-1 font-geist text-xs font-semibold text-primary"
-          >
-            <RefreshCw size={14} /> Tentar de novo
-          </button>
-        </div>
+        <p className="flex items-center gap-2 font-geist text-xs text-on-error-container">
+          <AlertTriangle size={16} />
+          Não foi possível gerar o balanço desta semana. Tente novamente em
+          instantes.
+        </p>
       )}
 
       {view.review && (
         <>
-          <Metrics view={view} />
-          <Notes view={view} />
-          <ReviewContent view={view} />
+          <Metrics metrics={view.review.metrics} />
+          <Notes metrics={view.review.metrics} />
+          {view.review.content && (
+            <ReviewContent content={view.review.content} />
+          )}
         </>
       )}
     </div>
