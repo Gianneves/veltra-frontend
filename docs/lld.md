@@ -1,6 +1,6 @@
 # LLD — Veltra (Low-Level Design)
 
-> **Última atualização:** 25/11/2026
+> **Última atualização:** 02/12/2026
 > **Escopo:** frontend `veltra-frontend` + backend `veltra-backend`
 > **Documento de contexto:** [HLD](./hld.md)
 > **Fonte de verdade:** este documento descreve a implementação **as-built**. Divergências entre código e documento devem ser resolvidas na mesma tarefa.
@@ -94,7 +94,7 @@ Ordem de configuração:
 - `TypeOrmModule.forRootAsync` lendo `DB_*`:
   - `autoLoadEntities` quando `DB_AUTOLOADENTITIES === "1"`.
   - `synchronize` quando `DB_SYNCHRONIZE === "1"`.
-- Módulos importados: `Users`, `Redis`, `Auth`, `Strava`, `Activities`, `Insights`, `Ai`, `Goals`, `TrainingPlans`, `Coach`, `Analytics`, `Achievements`, `StravaWebhook`, `Health`.
+- Módulos importados: `Users`, `Redis`, `Auth`, `Strava`, `Activities`, `Insights`, `Ai`, `Goals`, `TrainingPlans`, `Coach`, `Analytics`, `Achievements`, `StravaWebhook`, `Health`, `WeeklyReviews`.
 
 ### 3.3 Variáveis de ambiente do backend
 
@@ -269,13 +269,36 @@ Relação: `training_plans 1:N training_sessions` (cascade).
 | `rejections` | jsonb nullable | Rejeições. |
 | `createdAt` | timestamptz | Auditoria. |
 
+#### `weekly_reviews`
+
+| Coluna | Tipo | Observação |
+| --- | --- | --- |
+| `id` | uuid PK | UUID v7. |
+| `userId` | uuid | Escopo do atleta (sem FK explícita). |
+| `planId` | uuid unique | FK `training_plans` com `ON DELETE CASCADE`; uma revisão por plano. |
+| `weekStart` | varchar | ISO da segunda-feira, cópia de `training_plans.weekStart`. |
+| `status` | varchar | `pending`, `partial`, `final` ou `failed`. |
+| `content` | jsonb nullable | `overview`, `wentWell[]`, `toImprove[]`, `goalLink` e `achievements[]` (citação determinística). |
+| `proposals` | jsonb nullable | Até 5 propostas no formato do chat, com `key` estável e `weekStart` de destino. |
+| `decisions` | jsonb nullable | Lista append-only com retrato da proposta, decisão, motivo e data. |
+| `includedActivityIds` | jsonb nullable | IDs das atividades no retrato da finalização, para a nota de atraso. |
+| `inputHash` | varchar nullable | Hash do insumo da última geração. |
+| `generatedAt` | timestamptz nullable | Última geração bem-sucedida. |
+| `finalizedAt` | timestamptz nullable | Primeira finalização; depois dela, texto e propostas não mudam. |
+| `createdAt`, `updatedAt` | timestamptz | Auditoria. |
+
+Índices: único em `planId`; composto em `(userId, weekStart)`.
+
 ### 4.2 Observações de modelagem
 
-- `goals.userId`, `training_plans.userId` e `coach_conversations.userId` são colunas UUID sem `@ManyToOne`; o filtro é feito na query.
+- `goals.userId`, `training_plans.userId`, `weekly_reviews.userId` e `coach_conversations.userId` são colunas UUID sem `@ManyToOne`; o filtro é feito na query.
 - `activities.userId` e `training_sessions.activityId` usam `@JoinColumn`, então o nome físico da coluna é `userId`/`activityId`.
 - A coluna `embedding` declara `length: 1563`, mas o modelo `text-embedding-3-small` gera 1536 dimensões. Tratar como dívida técnica.
 - `plannedWeeklyKm` é o volume planejado da semana em **metros**, apesar do nome; é derivado das sessões não-descanso, recalculado em edição e no ajuste de volume e normalizado na leitura.
 - Sessão `rest` nunca é concluída nem recebe vínculo; distância e pace planejados são zero. Planos antigos com descanso concluído ou vinculado são normalizados apenas na leitura: o banco continua com o estado antigo e não há script nem migration.
+- `weekly_reviews.planId` é único e cascateia com o plano: regenerar uma semana futura remove o plano e, com ele, a revisão daquela semana. `weekStart` é copiado do plano para ordenar e responder sem juntar com `training_plans`.
+- As métricas do balanço não são persistidas: volume, aderência, longão, qualidade, pace e atraso são recalculados na leitura a partir do banco. Só texto, propostas e decisões são artefatos.
+- `weekly_reviews.decisions` guarda o retrato da proposta no momento da decisão; atualizar as propostas vigentes não apaga o que o atleta já decidiu. `includedActivityIds` é o retrato das atividades da finalização e o único sinal disponível para a nota de atividade atrasada, porque `activities` não registra a data de chegada.
 
 ---
 
@@ -1006,6 +1029,66 @@ O aviso aparece uma vez por atleta por episódio, não se repete nas mensagens s
 quando o principal volta a atender um chat. Se os dois fornecedores falharem, a mensagem de erro em
 pt-BR não recebe o aviso.
 
+### 11.9 Balanço semanal
+
+Artefato: `weekly_reviews` (§4.1), uma linha por plano (`planId` único), com `weekStart` copiado do
+plano. O balanço não é mensagem do chat e não altera sessão: texto, métricas e conquista citada são
+conteúdo derivado; qualquer mudança de plano continua exigindo a edição do atleta (`LLD §8.8`,
+ADR-0002).
+
+`GET /weekly-reviews?weekStart=`:
+
+- autenticada; o usuário vem de `AuthSessionService.resolveUserId(req)` e o plano é buscado por
+  `userId` + `weekStart`;
+- `weekStart` aceita `YYYY-MM-DD` ou ISO completo; a data é lida no calendário local do servidor,
+  precisa ser segunda-feira e é normalizada para 00:00 local em `toISOString()`, o mesmo formato de
+  `training_plans.weekStart`; ausente, inválida ou não segunda → `400 INVALID_WEEK`;
+- a resposta é `{ weekStart, state, anchor, review }`; `state` é derivado e `review` traz `id`,
+  `weekStart`, `status`, `generatedAt`, `finalizedAt`, `content`, `metrics`, `proposals`,
+  `decisions` e `lateActivities`, com `null` ou lista vazia enquanto a parte correspondente não
+  existe;
+- responde sem esperar a IA; quando dispara uma geração, a revisão é gravada `pending` antes da
+  chamada e as leituras seguintes devolvem o mesmo `id`.
+
+Estados derivados: `no_plan`, `not_started`, `waiting_anchor`, `pending`, `partial`, `final` e
+`failed`. Sem plano, `no_plan` tem precedência mesmo em semana futura; com plano e semana futura,
+`not_started`; `waiting_anchor` quando a semana começou, a âncora não foi cumprida e não há revisão;
+`final` quando a semana terminou e a revisão foi finalizada. `no_plan`, `not_started` e
+`waiting_anchor` não chamam a IA; `no_plan` e `not_started` não são persistidos.
+
+Âncora: a sessão `race` da semana, quando existe; senão a `long_run`. Cumprida é `completed = true`
+por pareamento (`LLD §8.9`). Sem `race` nem `long_run`, a âncora não existe.
+
+Geração na leitura: com plano, semana começada, âncora cumprida (ou semana já encerrada) e sem
+revisão, o service cria a linha `pending` e dispara `generateWeeklyReview` sem `await`. A chave
+`weekly-review:attempt:<planId>` (`SET NX`, 60 s, §16) impede duas gerações simultâneas; com o Redis
+fora, a geração segue sem trava. Sucesso grava `status = "partial"`, `content`, `generatedAt` e
+`inputHash`; `null` (sem fornecedor ou parsing inválido) ou exceção gravam `failed` e a leitura
+segue. A mensagem em pt-BR do estado `failed` é fixa e derivada do estado na resposta, não
+persistida.
+
+Métricas. Calculadas em toda leitura por construtor puro, a partir do banco, nunca persistidas:
+
+| Métrica | Regra |
+| --- | --- |
+| Planejado e realizado | Volume planejado da soma das sessões não-descanso (metros) e realizado das atividades de corrida (`RUN_SPORTS`) com `start_date` em `[weekStart, weekEnd)`; `rest` não entra. |
+| Sessões | `plannedSessions` e `completedSessions` contam sessões não-descanso. |
+| Longão e qualidade | Sessão `long_run` e sessões `interval`/`tempo`/`fartlek`: `done` quando `completed` e a aderência de `assessAdherence` é `no_plano`/`proximo`, `swapped` quando `diferente`, `missed` quando não concluída com a semana encerrada e `pending` enquanto a semana está aberta. Aderência ausente ou zero em sessão concluída conta como `done`. |
+| Pace | Razão entre tempo e distância das sessões pareadas, ponderada por km; `planned` usa a distância planejada e `actual` a realizada. `null` sem sessão pareada. |
+| Atividades extras | Corridas da semana sem vínculo com sessão; entram no volume realizado e são contadas à parte. |
+| Semana vazia / sem corrida | `noRuns` quando não há atividade de corrida na janela; `noRunSessions` quando o plano não tem sessão de corrida. |
+| Conquista | `AchievementsService` filtrado por `earnedDate`/`achievedAt` dentro da janela; a lista é montada pelo servidor e não depende da prosa do modelo. |
+
+Contexto e prompt. `weekly-review-context.ts` é puro e monta, a partir de plano, sessões,
+atividades, meta, perfil (`AthleteProfileService`), política de idade, alertas de saúde
+(`HealthAlertsService`), conquistas da semana e métricas, o JSON enviado ao modelo e o hash
+determinístico do insumo (mesma entrada em qualquer ordem → mesmo hash). A tarefa `weekly_review`
+(§12) usa tier premium (§12.1), temperatura 0.2, timeout 45 s e teto de 2.000 tokens. O parser exige
+`overview`, `wentWell[]`, `toImprove[]` e `goalLink`; saída inválida vira `failed`. O prompt proíbe
+diagnóstico, pede para reconhecer o que foi cumprido ou superado, citar a conquista quando o contexto
+trouxer, dizer que não houve corrida quando `noRuns` e que não havia o que comparar quando
+`noRunSessions`.
+
 ---
 
 ## 12. AI service
@@ -1026,6 +1109,7 @@ Arquivos: `src/ai/ai-provider.ts` (contrato da porta e erro tipado de indisponib
 | `generateCoachReplyStream` | `coach_reply` | auto (cheap/premium) | 0.3 | 60 s | 1.400 |
 | `generateActivityInsight` | `activity_insight` | auto (cheap/premium) | 0.3 | 30 s | 900 |
 | `generatePlanReview` | `plan_review` | premium | 0.2 | 45 s | 2.000 |
+| `generateWeeklyReview` | `weekly_review` | premium | 0.2 | 45 s | 2.000 |
 | `classifyActivityMatch` | `activity_match` | cheap | 0 | 20 s | 300 |
 
 Sem nenhum fornecedor configurado (`OPENAI_API_KEY` ou `DEEPSEEK_API_KEY`), as funções retornam
@@ -1079,6 +1163,7 @@ o `AiService` não o injeta e fala com a porta.
 - Regras (`decide`):
   - `activity_match`, `generic` → cheap;
   - `plan_review` → premium;
+  - `weekly_review` → premium;
   - `activity_insight` → premium se houver sinal de saúde ou contexto > 6.000 caracteres; senão cheap;
   - `coach_reply` → premium se houver sinal de saúde, intenção de mudar o plano, contexto > 8.000 caracteres ou histórico > 12 mensagens; senão cheap.
 - Sinais textuais: `PLAN_CHANGE_PATTERN` (mudar, ajustar, trocar, reduzir, ativar etc.) e `HEALTH_SIGNAL_PATTERN` (dor, lesão, sintoma, saúde, alerta etc.), disponíveis como funções exportadas (`hasPlanChangeIntent`, `hasHealthSignal`) além dos métodos da classe; o `AiService` usa as funções para montar `routing`.
@@ -1098,6 +1183,7 @@ o `AiService` não o injeta e fala com a porta.
 | --- | --- | --- |
 | Ingestão/resync de atividade | Por atividade nova | 1 embedding + 1 insight (se ainda não houver insight `completed`) |
 | Geração/regeneração de plano | Por meta/plano | 1 análise de plano (premium) + enriquecimento das sessões |
+| Balanço semanal | Por semana do plano, na primeira leitura elegível | 1 análise do balanço (premium) |
 | Chat do coach | Por mensagem | 1 resposta (+ eventual retry de proposta ou fallback premium) |
 | Pareamento de atividade | Quando o score heurístico é ambíguo | 1 classificação cheap (às vezes premium por escalonamento) |
 
@@ -1105,12 +1191,17 @@ o `AiService` não o injeta e fala com a porta.
 - Cada chamada da tabela começa pelo principal e pode ser atendida pelo alternativo quando o principal está marcado indisponível: o custo muda de fornecedor, não o fluxo. O embedding continua só no principal, então uma corrida sem OpenAI não ganha vetor e o fluxo segue (§6.3).
 - Não há orçamento por usuário nem cache de respostas do chat; insights e embeddings já são persistidos e reaproveitados.
 - O resync evita regenerar insight quando o registro está `completed`.
+- O balanço semanal não tem cron: o custo é pago na primeira leitura elegível de cada semana do
+  plano. O hash de insumo evita repetir com a mesma entrada e a trava de 60 s limita a corrida entre
+  leituras concorrentes; abrir muitas semanas antigas gera uma chamada por semana.
 
 Parsing:
 
 - `parseActivityInsight`: extrai o primeiro `{` até o último `}`, valida `summary`, `performance` e `workoutType`; `tips` vira array de até 6 strings.
 - `splitCoachReply`: descrito em 11.5.
 - `generatePlanReview`: JSON com `overview` e `weeks[]`.
+- `generateWeeklyReview`: JSON com `overview`, `wentWell[]`, `toImprove[]` e `goalLink`; a conquista
+  entra pelo campo determinístico montado pelo servidor, não pelo texto do modelo.
 
 ---
 
@@ -1231,10 +1322,11 @@ Arquivo: `src/achievements/achievement-rules.ts`.
 | `ai:provider:primary:down` | instante (ms) de expiração da indisponibilidade do fornecedor principal | `AI_FAILOVER_COOLDOWN_SECONDS` |
 | `ai:provider:notice:<userId>` | identificador do episódio (o instante de expiração de `ai:provider:primary:down`) em que o aviso único do chat já foi mostrado | 7 dias; apagada quando o principal atende |
 | `ai:plan-review:attempt:<planId>` | instante da tentativa de backfill da anotação do plano | 60 s |
+| `weekly-review:attempt:<planId>` | instante da tentativa de geração do balanço semanal | 60 s |
 
 `RedisService` expõe `set`, `get`, `del`, `setNx`, `lpush`, `rpop` e `llen`.
 
-`AiProviderStateService` agrupa as chaves `ai:*` do estado do fornecedor. Toda leitura e escrita tolera Redis fora: a marca é ignorada e o principal volta a ser tentado a cada chamada, porque indisponibilidade de cache não pode derrubar a IA. A chave de aviso é consumida pelo `CoachService` quando a resposta do chat vem do alternativo e apagada quando o principal atende; com o Redis fora, o aviso é omitido em vez de arriscar repetição. A chave de tentativa do backfill é gravada pelo `TrainingPlansService` com `setNx` antes de disparar a revisão; com o Redis fora, a tentativa é liberada, porque perder o cache no máximo repete um backfill.
+`AiProviderStateService` agrupa as chaves `ai:*` do estado do fornecedor. Toda leitura e escrita tolera Redis fora: a marca é ignorada e o principal volta a ser tentado a cada chamada, porque indisponibilidade de cache não pode derrubar a IA. A chave de aviso é consumida pelo `CoachService` quando a resposta do chat vem do alternativo e apagada quando o principal atende; com o Redis fora, o aviso é omitido em vez de arriscar repetição. A chave de tentativa do backfill é gravada pelo `TrainingPlansService` com `setNx` antes de disparar a revisão; com o Redis fora, a tentativa é liberada, porque perder o cache no máximo repete um backfill. A chave `weekly-review:attempt` é gravada pelo `WeeklyReviewsService` com a mesma tolerância: sem Redis, duas leituras próximas podem disparar duas gerações, sem corromper a linha única do plano.
 
 ---
 
@@ -1276,7 +1368,7 @@ Arquivo: `src/achievements/achievement-rules.ts`.
 
 Módulos por domínio:
 
-- `activities.ts`, `training.ts`, `insights.ts`, `coach.ts`, `achievements.ts`, `analytics.ts`, `goals.ts`, `health.ts`, `users.ts`, `auth.ts`.
+- `activities.ts`, `training.ts`, `insights.ts`, `coach.ts`, `achievements.ts`, `analytics.ts`, `goals.ts`, `health.ts`, `users.ts`, `auth.ts`, `weekly-reviews.ts`.
 - Muitos métodos capturam erro e retornam `null`/`[]` para simplificar estados de página.
 - `training.ts`: `updateSession`, `applySessionChange` e `applySessionsBatch` devolvem `{ ok, status?, code?, message? }`, com a mensagem do servidor quando o corpo do erro traz `code` (erro de regra); o fallback por status vale quando o corpo não é JSON ou não traz `code`.
 
@@ -1308,7 +1400,8 @@ Módulos por domínio:
 
 Componentes em `src/components/ui`:
 
-- `button`, `performance-card`, `data-display`, `stat-item`, `metric-chip`, `progress-bar`, `alert-dialog`, `insight-sections`, `health-alerts`.
+- `button`, `performance-card`, `data-display`, `stat-item`, `metric-chip`, `progress-bar`, `alert-dialog`, `insight-sections`, `health-alerts`, `weekly-review-card`.
+- `weekly-review-card`: cartão do balanço na semana expandida do plano, com métricas, leitura, conquista e os estados de carregamento, `waiting_anchor`, `pending`, `partial` e `failed`; consulta uma semana por vez e não carrega semanas fechadas.
 
 Constantes visuais:
 
@@ -1321,7 +1414,7 @@ Constantes visuais:
 | Página | Fontes de dados |
 | --- | --- |
 | Dashboard | `getActivities`, `getTrainingPlan`, `getPlanByWeek`, `getWeeklyStats`, `getHealthOverview`. |
-| Plano | `getAllPlans`, `regeneratePlan`, `updateSession`, `linkSessionActivity`, `getHealthPolicy`. |
+| Plano | `getAllPlans`, `regeneratePlan`, `updateSession`, `linkSessionActivity`, `getHealthPolicy`, `getWeeklyReview`. |
 | Atividades | `getActivitiesPaginated`, `getActivityYears`. |
 | Detalhe | `getActivity`, `getActivityInsight`, `generateActivityInsight`, `getHealthOverview`. |
 | Análises | `getAllActivities` (apenas elevação total); gráficos usam constantes estáticas. |
@@ -1333,6 +1426,8 @@ Constantes visuais:
 | Coach | `getConversations`, `getConversationMessages`, `streamCoachMessage`, `applySessionChange`, `applySessionsBatch`. |
 
 Plano e Dashboard exibem o mesmo total planejado da semana, lido de `plannedWeeklyKm` do plano (em metros); nenhuma tela soma as sessões por conta própria. O realizado do Dashboard continua vindo de `getWeeklyStats` (`/analytics/weekly`, campo `totalDistance`) e aparece rotulado como realizado. A recusa de uma edição devolve `{ status, message, code }` e é exibida no cartão da sessão (`AGE_POLICY`, `DAY_COLLISION`, `REST_SESSION`); o cartão da proposta do coach mostra a mesma mensagem do servidor ao aplicar uma proposta.
+
+O balanço é pedido uma vez por semana, só quando a semana está expandida (`GET /weekly-reviews?weekStart=`); nenhuma lista carrega o balanço de todas as semanas. Enquanto o estado for `pending`, o cartão consulta de novo a cada 3 s, por até 60 s; depois disso mostra o estado com um botão de atualizar. `no_plan` e `not_started` não renderizam cartão.
 
 ---
 
@@ -1452,6 +1547,10 @@ corrigir sem pedido explícito.
 5. Se gerar proposta, validar no service de domínio antes de expor.
 6. Documentar os limites, timeouts, tier e códigos de rejeição no LLD.
 
+O balanço semanal (`weekly_review`, §11.9) segue esta receita: contexto puro em
+`weekly-review-context.ts`, prompt e parser no `AiService`, tarefa declarada em `AiTask`, tier em
+`decide` e teto em `MAX_TOKENS_BY_TASK`, sem nenhuma escrita de sessão.
+
 ---
 
 ## 20. Lacunas e cuidados conhecidos
@@ -1477,6 +1576,7 @@ corrigir sem pedido explícito.
 - **Unidade de `plannedWeeklyKm`**: o nome diz “Km”, mas o valor está em metros e é derivado das sessões; quem ler o campo precisa tratar a unidade.
 - **Trava só nas rotas de edição**: `PUT .../sessions/:sessionId` e `PUT .../sessions/batch` travam a linha do plano; geração, pareamento e ajuste de volume não travam, então uma geração concorrente com uma edição pode sobrescrever a semana em edição.
 - **Custo do backfill em leitura**: cada plano da semana atual sem `focus` e `coachNotes` pode gerar uma revisão por minuto enquanto for aberto. A trava de 60 s, o recorte da semana atual e a condição de anotação ausente limitam o gasto; se o fornecedor nunca voltar, a leitura continua rápida porque o disparo não tem `await`.
+- **Balanço semanal sem cron**: o artefato nasce e finaliza na leitura, sem agendador. Abrir muitas semanas antigas elegíveis gera uma chamada premium por semana; o hash de insumo e a trava de 60 s limitam repetição com a mesma entrada, mas não há orçamento por atleta.
 - **Sem índice único de dia**: a garantia de dia único na edição é da validação no estado final dentro da transação; o armazenamento continua sem restrição, e a garantia de banco segue com a feature de migrations.
 - **Ordem de trava no ajuste de volume**: o ajuste grava as sessões antes de atualizar o plano, ao contrário da edição (plano → sessões); uma edição concorrente com o pareamento da mesma sessão pode, em tese, ser abortada pelo Postgres por deadlock, sem deixar dado inconsistente.
 

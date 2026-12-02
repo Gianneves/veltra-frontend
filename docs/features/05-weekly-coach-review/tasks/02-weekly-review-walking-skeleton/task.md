@@ -1,6 +1,6 @@
 # 02: Balanço da semana na leitura
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** Com um plano na semana atual e o longão concluído, abrir a semana em `/training-plan` e ver o balanço parcial — números, leitura em pt-BR e conquista da semana — gerado sem o atleta pedir.
 
@@ -20,3 +20,4 @@
 - [ ] **CA4** · O cartão aparece só em semana atual ou passada expandida, trata carregamento, vazio e erro, e existe no máximo uma revisão por plano; revisão de outro atleta não é devolvida.
 - [ ] **CA5** · Falha de IA termina em `failed` com mensagem em pt-BR e sem travar a leitura; a trava impede duas gerações simultâneas da mesma semana.
 - [ ] **CA6** · `weekly-reviews.service.spec.ts`, `weekly-review-context.spec.ts` e o parser em `ai.service.spec.ts` passam; `npx jest` nos specs tocados, `npx eslint` nos arquivos alterados, `npm run build` e `npx tsc --noEmit` no frontend passam.
+- [ ] **CA7** · `weekStart` ausente, inválido ou que não é segunda-feira devolve `400 INVALID_WEEK` e não dispara IA.
