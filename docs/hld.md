@@ -1,6 +1,6 @@
 # HLD — Veltra (High-Level Design)
 
-> **Última atualização:** 25/11/2026
+> **Última atualização:** 02/12/2026
 > **Escopo:** frontend `veltra-frontend` + backend `veltra-backend`
 > **Documento detalhado:** [LLD](./lld.md)
 > **Fonte de verdade:** este documento descreve o estado **as-built** do projeto. Se o código divergir, a divergência deve ser corrigida no código ou registrada aqui e no LLD.
@@ -108,7 +108,7 @@ flowchart LR
 | Login | `/login` | Entrada com Strava. |
 | Dashboard | `/dashboard` | Resumo semanal, progresso, próximo treino, alertas de saúde e últimas corridas. |
 | Perfil | `/profile` | Data de nascimento, consentimento de saúde e política de idade. |
-| Plano de treino | `/training-plan` | Semanas, sessões, edição, vínculo manual, regeneração e avisos de idade. |
+| Plano de treino | `/training-plan` | Semanas, sessões, edição, vínculo manual, regeneração, avisos de idade e balanço semanal da semana expandida. |
 | Atividades | `/activities` | Lista paginada, filtros por período/ano e agrupamento por mês. |
 | Detalhe da atividade | `/activities/[id]` | Métricas, voltas, insight do coach e alertas de saúde. |
 | Análises | `/analytics` | Cards de distância, ritmo, zonas de FC e elevação. |
@@ -139,6 +139,7 @@ Componentes transversais:
 | `goals` | CRUD de metas, milestones e regeneração do plano. | Training Plans |
 | `insights` | Insight por atividade, feed e aderência. | AI, Training Plans, Goals |
 | `coach` | Conversas, contexto do atleta, streaming e validação de propostas. | AI, Training Plans, Health |
+| `weekly-reviews` | Balanço semanal por semana do plano: estados, contexto, geração na leitura e métricas. | Training Plans, Activities, Goals, Achievements, Health, AI, Redis |
 | `analytics` | Estatísticas da semana atual. | Activities |
 | `achievements` | Troféus, melhores esforços e previsões. | Activities |
 | `health` | Alertas e políticas de segurança por idade. | Activities, Users |
@@ -222,11 +223,12 @@ revisão da semana atual quando ela ficou sem foco e notas; a resposta não espe
 
 ### 6.7 Roteamento de modelos de IA
 
-- Cada chamada declara uma tarefa (`activity_match`, `activity_insight`, `plan_review`, `coach_reply`, `generic`).
+- Cada chamada declara uma tarefa (`activity_match`, `activity_insight`, `plan_review`, `weekly_review`, `coach_reply`, `generic`).
 - O `AiModelRouter` decide entre tier **cheap** (`gpt-4o-mini` por padrão) e **premium** (`gpt-4o` por padrão) por heurísticas determinísticas, sem chamada extra à IA.
 - Regras:
   - pareamento de atividade e prompts genéricos → cheap;
   - análise de plano → premium (JSON multi-semana persistido no plano);
+  - balanço semanal → premium (leitura sobre a semana do plano e o histórico);
   - insight de corrida → premium quando há sinal de saúde ou contexto > 6.000 caracteres;
   - chat do coach → premium quando há sinal de saúde, intenção de mudar o plano, contexto > 8.000 caracteres ou histórico > 12 mensagens.
 - Se o tier cheap devolver conteúdo que não passa no parsing, a chamada é repetida uma vez no premium (`OPENAI_MODEL_ESCALATION`, padrão ligado) — só no fornecedor principal, que é o único com tier.
@@ -245,6 +247,21 @@ revisão da semana atual quando ela ficou sem foco e notas; a resposta não espe
 - Ajustes de plano por idade reduzem volume, longão e número de estímulos fortes.
 - O texto inclui disclaimer educativo e orientação para emergências (SAMU 192).
 
+### 6.9 Balanço semanal
+
+1. O atleta abre uma semana do plano (`/training-plan`); só a semana expandida consulta o balanço.
+2. `GET /weekly-reviews?weekStart=` responde sem esperar a IA: deriva o estado (`no_plan`,
+   `not_started`, `waiting_anchor`, `pending`, `partial` ou `failed`) e devolve a revisão existente.
+3. Com plano na semana, semana começada e **longão** (ou **prova**) concluído, a primeira leitura
+   grava a revisão em `pending` e dispara o coach em background; a trava
+   `weekly-review:attempt:<planId>` impede duas gerações simultâneas.
+4. O backend calcula as métricas da semana a partir do banco (planejado contra realizado, longão,
+   qualidade, pace, atividades extras e conquista) com a janela `[weekStart, weekEnd)` e só corrida.
+5. O coach devolve a leitura em pt-BR; a revisão passa a `partial` e a próxima leitura já a devolve.
+6. O balanço não altera o plano: o texto e os números são conteúdo derivado (ADR-0002).
+
+Sem agendador nem cron: o artefato nasce na leitura e a resposta nunca bloqueia na IA.
+
 ---
 
 ## 7. Modelo de dados (visão lógica)
@@ -258,6 +275,7 @@ erDiagram
   users ||--o{ training_plans : possui
   goals ||--o{ training_plans : orienta
   training_plans ||--o{ training_sessions : contem
+  training_plans ||--o| weekly_reviews : avalia
   activities ||--o| training_sessions : vincula
   users ||--o{ coach_conversations : conversa
   coach_conversations ||--o{ coach_messages : contem
@@ -272,6 +290,7 @@ erDiagram
 | `milestones` | Marcos de 25%, 50% e 75% da meta. | `id` UUID v7 |
 | `training_plans` | Plano de uma semana. | `id` UUID v7; `userId`, `goalId` |
 | `training_sessions` | Sessão de um dia do plano. | `id` UUID v7; `planId`, `activityId` |
+| `weekly_reviews` | Balanço semanal do coach para uma semana do plano. | `id` UUID v7; `planId` único; `userId`, `weekStart` |
 | `coach_conversations` | Conversa do coach. | `id` UUID v7 |
 | `coach_messages` | Mensagens e propostas/rejeições da conversa. | `id` UUID v7 |
 
@@ -294,6 +313,7 @@ Prefixo global: `/api/v1`. Swagger em `/api-doc` fora de produção. Rate limit 
 | Analytics | `GET /analytics/weekly` |
 | Achievements | `GET /achievements` |
 | Health | `GET /health/alerts`, `GET /health/policy?distanceKm=` |
+| Weekly reviews | `GET /weekly-reviews?weekStart=` |
 | Coach | `GET /coach/chat`, `POST /coach/chat`, `DELETE /coach/chat`, `POST /coach/chat/stream` |
 | Strava | `POST /strava/resync`, `GET /strava/webhook`, `POST /strava/webhook`, `GET /strava/subscription`, `POST /strava/subscription`, `DELETE /strava/subscription` |
 
@@ -333,9 +353,9 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 
 - Paginação de atividades.
 - Limites de contexto: 20 mensagens de histórico, 10 atividades recentes, 3 planos futuros, 5 propostas.
-- Timeouts de IA: 45 s (plano), 30 s (insight), 60 s (coach), 20 s (pareamento).
+- Timeouts de IA: 45 s (plano e balanço semanal), 30 s (insight), 60 s (coach), 20 s (pareamento).
 - A primeira chamada com o fornecedor principal fora paga o timeout antes da troca; dentro do cooldown, as chamadas vão direto ao alternativo.
-- Teto de tokens de saída por tarefa: 300 (pareamento), 700 (genérico), 900 (insight), 1.400 (coach), 2.000 (análise de plano).
+- Teto de tokens de saída por tarefa: 300 (pareamento), 700 (genérico), 900 (insight), 1.400 (coach), 2.000 (análise de plano e balanço semanal).
 - Índices únicos em `activities.activityStravaId`, `users.stravaId` e `insights.activityId`.
 
 ### Confiabilidade
@@ -383,6 +403,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 | Multiusuário/equipe | Não suportado. |
 | Outros esportes | Apenas `Run`/`TrailRun`/`VirtualRun` são considerados em fluxos de corrida; o restante é ignorado/removido. |
 | Consentimento de saúde | É armazenado e exibido, mas as políticas de idade são aplicadas independentemente do consentimento. |
+| Balanço semanal | Nasce na leitura, sem cron; abrir várias semanas elegíveis paga uma chamada premium por semana, limitada pelo hash de insumo e pela trava de 60 s. |
 
 ---
 

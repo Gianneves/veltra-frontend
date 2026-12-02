@@ -96,3 +96,8 @@ export function formatMonthLabel(value: string): string {
   });
   return formatted.charAt(0).toUpperCase() + formatted.slice(1);
 }
+
+export function formatDistanceKm(meters: number, fractionDigits = 1): string {
+  if (!Number.isFinite(meters)) return "0";
+  return (meters / 1000).toFixed(fractionDigits);
+}

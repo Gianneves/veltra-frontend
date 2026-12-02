@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { HealthDisclaimer } from "@/components/ui/health-alerts";
+import { WeeklyReviewCard } from "@/components/ui/weekly-review-card";
 import type { HealthPolicy } from "@/lib/api/types";
 import {
   DAY_ORDER,
@@ -662,6 +663,7 @@ export default function TrainingPlanPage() {
           const plannedKm = (plan.plannedWeeklyKm ?? 0) / 1000;
 
           const isCurrent = isCurrentWeek(plan.weekStart);
+          const isFuture = !isCurrent && !isPastWeek(plan.weekStart);
           const extras = extraActivities(plan);
 
           return (
@@ -699,6 +701,7 @@ export default function TrainingPlanPage() {
 
               {isExpanded && (
                 <div className="px-5 pb-5">
+                  {!isFuture && <WeeklyReviewCard weekStart={plan.weekStart} />}
                   {plan.coachNotes && (
                     <div className="mb-4 rounded-xl border border-surface-container-highest bg-surface-container-highest/60 p-4">
                       {plan.coachNotes.includes("Seu histórico mostra") && (
