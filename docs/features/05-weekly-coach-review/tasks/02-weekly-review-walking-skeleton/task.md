@@ -1,6 +1,6 @@
 # 02: Balanço da semana na leitura
 
-**Status:** em andamento
+**Status:** concluída
 
 **Objetivo:** Com um plano na semana atual e o longão concluído, abrir a semana em `/training-plan` e ver o balanço parcial — números, leitura em pt-BR e conquista da semana — gerado sem o atleta pedir.
 
@@ -14,10 +14,10 @@
 
 ## Critérios de aceite
 
-- [ ] **CA1** · Semana atual com plano e longão concluído: a primeira leitura devolve `pending` e a seguinte devolve `partial`, com `content` em pt-BR e `metrics` preenchidas, sem pedido explícito.
-- [ ] **CA2** · Sem plano → `no_plan`; semana futura → `not_started`; semana começada sem âncora → `waiting_anchor`; nesses três estados nenhuma chamada de IA acontece.
-- [ ] **CA3** · As métricas mostram volume planejado contra realizado, longão e qualidade (cumprido, omitido, trocado ou pendente), pace por sessão pareada, atividades extras, `noRuns` e `noRunSessions`; descanso não entra e a janela usa `RUN_SPORTS` e `start_date` em `[weekStart, weekEnd)`.
-- [ ] **CA4** · O cartão aparece só em semana atual ou passada expandida, trata carregamento, vazio e erro, e existe no máximo uma revisão por plano; revisão de outro atleta não é devolvida.
-- [ ] **CA5** · Falha de IA termina em `failed` com mensagem em pt-BR e sem travar a leitura; a trava impede duas gerações simultâneas da mesma semana.
-- [ ] **CA6** · `weekly-reviews.service.spec.ts`, `weekly-review-context.spec.ts` e o parser em `ai.service.spec.ts` passam; `npx jest` nos specs tocados, `npx eslint` nos arquivos alterados, `npm run build` e `npx tsc --noEmit` no frontend passam.
-- [ ] **CA7** · `weekStart` ausente, inválido ou que não é segunda-feira devolve `400 INVALID_WEEK` e não dispara IA.
+- [x] **CA1** · Semana atual com plano e longão concluído: a primeira leitura devolve `pending` e a seguinte devolve `partial`, com `content` em pt-BR e `metrics` preenchidas, sem pedido explícito.
+- [x] **CA2** · Sem plano → `no_plan`; semana futura → `not_started`; semana começada sem âncora → `waiting_anchor`; nesses três estados nenhuma chamada de IA acontece.
+- [x] **CA3** · As métricas mostram volume planejado contra realizado, longão e qualidade (cumprido, omitido, trocado ou pendente), pace por sessão pareada, atividades extras, `noRuns` e `noRunSessions`; descanso não entra e a janela usa `RUN_SPORTS` e `start_date` em `[weekStart, weekEnd)`.
+- [x] **CA4** · O cartão aparece só em semana atual ou passada expandida, trata carregamento, vazio e erro, e existe no máximo uma revisão por plano; revisão de outro atleta não é devolvida.
+- [x] **CA5** · Falha de IA termina em `failed` com mensagem em pt-BR e sem travar a leitura; a trava impede duas gerações simultâneas da mesma semana.
+- [x] **CA6** · `weekly-reviews.service.spec.ts`, `weekly-review-context.spec.ts` e o parser em `ai.service.spec.ts` passam; `npx jest` nos specs tocados, `npx eslint` nos arquivos alterados, `npm run build` e `npx tsc --noEmit` no frontend passam.
+- [x] **CA7** · `weekStart` ausente, inválido ou que não é segunda-feira devolve `400 INVALID_WEEK` e não dispara IA.
