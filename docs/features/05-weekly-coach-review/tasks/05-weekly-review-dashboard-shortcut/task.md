@@ -1,6 +1,6 @@
 # 05: Atalho do balanço no dashboard
 
-**Status:** em andamento
+**Status:** concluída
 
 **Objetivo:** O dashboard aponta para o balanço mais recente e abre a semana dele no plano; quando a semana atual não tem plano, mostra o caminho para criar ou gerar.
 
@@ -16,8 +16,8 @@
 
 ## Critérios de aceite
 
-- [ ] **CA1** · `GET /weekly-reviews/latest` devolve a revisão da semana atual quando existe, senão a de maior `weekStart`, senão `null`, junto do estado da semana atual; a resposta é escopada por usuário e dispara a semana atual quando elegível.
-- [ ] **CA2** · O cartão do dashboard abre `/training-plan?week=<weekStart>` já na semana do balanço, expandida; uma semana passada abre com o histórico visível.
-- [ ] **CA3** · Semana atual sem plano mostra o bloco vazio com o caminho para criar ou gerar o plano, sem inventar balanço.
-- [ ] **CA4** · Nenhuma página ou item de sidebar novo; carregamento, vazio e erro tratados em pt-BR.
-- [ ] **CA5** · O caso de `latest` está coberto no `weekly-reviews.service.spec.ts`; `npx jest` no spec tocado, `npx eslint` nos arquivos alterados, `npm run build` e `npx tsc --noEmit` no frontend passam.
+- [x] **CA1** · `GET /weekly-reviews/latest` devolve a revisão da semana atual quando existe, senão a de maior `weekStart`, senão `null`, junto do estado da semana atual; a resposta é escopada por usuário e dispara a semana atual quando elegível.
+- [x] **CA2** · O cartão do dashboard abre `/training-plan?week=<weekStart>` já na semana do balanço, expandida; uma semana passada abre com o histórico visível.
+- [x] **CA3** · Semana atual sem plano mostra o bloco vazio com o caminho para criar ou gerar o plano, sem inventar balanço.
+- [x] **CA4** · Nenhuma página ou item de sidebar novo; carregamento, vazio e erro tratados em pt-BR.
+- [x] **CA5** · O caso de `latest` está coberto no `weekly-reviews.service.spec.ts`; `npx jest` no spec tocado, `npx eslint` nos arquivos alterados, `npm run build` e `npx tsc --noEmit` no frontend passam.
