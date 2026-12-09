@@ -9,7 +9,7 @@ import {
   Sparkles,
   Trophy,
 } from "lucide-react";
-import { getWeeklyReview } from "@/lib/api/weekly-reviews";
+import { getWeeklyReview, generateWeeklyReview } from "@/lib/api/weekly-reviews";
 import type {
   WeeklyReviewContent,
   WeeklyReviewMetrics,
@@ -37,7 +37,14 @@ const STATE_LABELS: Partial<Record<WeeklyReviewState, string>> = {
   waiting_anchor: "aguardando longão",
   pending: "gerando",
   partial: "parcial",
+  final: "final",
   failed: "falhou",
+};
+
+const REQUEST_LABELS: Partial<Record<WeeklyReviewState, string>> = {
+  waiting_anchor: "Pedir balanço",
+  partial: "Atualizar balanço",
+  failed: "Tentar novamente",
 };
 
 function statusTone(state: WeeklyReviewState): string {
@@ -206,6 +213,8 @@ export function WeeklyReviewCard({ weekStart }: { weekStart: string }) {
   const [error, setError] = useState(false);
   const [polling, setPolling] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const [requesting, setRequesting] = useState(false);
+  const [requestError, setRequestError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -246,6 +255,27 @@ export function WeeklyReviewCard({ weekStart }: { weekStart: string }) {
       if (timer) clearTimeout(timer);
     };
   }, [weekStart, reloadKey]);
+
+  const requestReview = async () => {
+    setRequesting(true);
+    setRequestError(null);
+
+    try {
+      const data = await generateWeeklyReview(weekStart);
+      setView(data);
+
+      if (data.state === "pending") {
+        setReloadKey((key) => key + 1);
+      }
+    } catch (err) {
+      const apiError = err as { message?: string };
+      setRequestError(
+        apiError.message || "Não foi possível atualizar o balanço da semana.",
+      );
+    } finally {
+      setRequesting(false);
+    }
+  };
 
   if (loading && !view) {
     return (
@@ -331,10 +361,34 @@ export function WeeklyReviewCard({ weekStart }: { weekStart: string }) {
         </p>
       )}
 
+      {REQUEST_LABELS[view.state] && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            loading={requesting}
+            onClick={() => void requestReview()}
+          >
+            <Sparkles size={14} /> {REQUEST_LABELS[view.state]}
+          </Button>
+          {requestError && (
+            <p className="font-geist text-xs text-on-error-container">
+              {requestError}
+            </p>
+          )}
+        </div>
+      )}
+
       {view.review && (
         <>
           <Metrics metrics={view.review.metrics} />
           <Notes metrics={view.review.metrics} />
+          {view.review.lateActivities && (
+            <p className="mt-3 flex items-start gap-2 rounded-lg bg-primary/5 px-3 py-2 font-geist text-xs text-primary">
+              <RefreshCw size={14} className="mt-0.5 shrink-0" />
+              {view.review.lateActivities.note}
+            </p>
+          )}
           {view.review.content && (
             <ReviewContent content={view.review.content} />
           )}

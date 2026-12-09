@@ -10,3 +10,9 @@ export function getWeeklyReview(
     `/weekly-reviews?weekStart=${encodeURIComponent(weekStart)}`,
   );
 }
+
+export function generateWeeklyReview(
+  weekStart: string,
+): Promise<WeeklyReviewView> {
+  return api.post<WeeklyReviewView>("/weekly-reviews/generate", { weekStart });
+}
