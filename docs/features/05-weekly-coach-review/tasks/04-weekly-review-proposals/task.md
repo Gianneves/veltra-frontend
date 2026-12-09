@@ -1,6 +1,6 @@
 # 04: Propostas e decisões do balanço
 
-**Status:** em andamento
+**Status:** concluída
 
 **Objetivo:** O balanço propõe mudanças de sessão para as semanas seguintes e o atleta aplica ou rejeita cada uma, com o histórico do que decidiu preservado.
 
@@ -16,10 +16,10 @@
 
 ## Critérios de aceite
 
-- [ ] **CA1** · O balanço propõe até 5 mudanças, uma por sessão futura das até 3 semanas seguintes; a semana avaliada, as semanas passadas e os dias passados nunca recebem número. O descanso entra no contexto com número para ser ativado; a proposta que transforma um treino em descanso numera o treino, não o descanso resultante. Se o modelo propuser outra edição num descanso, vale a validação compartilhada do chat.
-- [ ] **CA2** · Proposta passada, com ativação de descanso incompleta (sem tipo, distância e pace), fora da faixa, acima da idade, vazia, malformada ou com colisão de dia é recusada com o código e a mensagem do chat, sem aparecer como aplicável.
-- [ ] **CA3** · Aplicar uma proposta válida altera só a sessão alvo pelo `PUT`, e só depois do sucesso a decisão `applied` é registrada; recusa do servidor mostra a mensagem em pt-BR e não registra decisão.
-- [ ] **CA4** · Rejeitar registra `rejected` com o motivo da proposta e, quando houver, o motivo escrito pelo atleta, mantendo o plano intacto; decisão em revisão de outro atleta devolve `404`; chave inexistente ou já decidida devolve `400`.
-- [ ] **CA5** · Atualizar as propostas de uma revisão parcial não apaga decisões anteriores; a revisão final mantém propostas congeladas e continua aceitando decisão.
-- [ ] **CA6** · O chat usa o cartão extraído com o mesmo diff, botões e mensagens de antes; o balanço usa o mesmo cartão e mostra o motivo da recusa do servidor.
-- [ ] **CA7** · `weekly-reviews.service.spec.ts` e `src/coach/coach.service.spec.ts` passam; `npx jest` nos specs tocados, `npx eslint` nos arquivos alterados, `npm run build` e `npx tsc --noEmit` no frontend passam.
+- [x] **CA1** · O balanço propõe até 5 mudanças, uma por sessão futura das até 3 semanas seguintes; a semana avaliada, as semanas passadas e os dias passados nunca recebem número. O descanso entra no contexto com número para ser ativado; a proposta que transforma um treino em descanso numera o treino, não o descanso resultante. Se o modelo propuser outra edição num descanso, vale a validação compartilhada do chat.
+- [x] **CA2** · Proposta passada, com ativação de descanso incompleta (sem tipo, distância e pace), fora da faixa, acima da idade, vazia, malformada ou com colisão de dia é recusada com o código e a mensagem do chat, sem aparecer como aplicável.
+- [x] **CA3** · Aplicar uma proposta válida altera só a sessão alvo pelo `PUT`, e só depois do sucesso a decisão `applied` é registrada; recusa do servidor mostra a mensagem em pt-BR e não registra decisão.
+- [x] **CA4** · Rejeitar registra `rejected` com o motivo da proposta e, quando houver, o motivo escrito pelo atleta, mantendo o plano intacto; decisão em revisão de outro atleta devolve `404`; chave inexistente ou já decidida devolve `400`.
+- [x] **CA5** · Atualizar as propostas de uma revisão parcial não apaga decisões anteriores; a revisão final mantém propostas congeladas e continua aceitando decisão.
+- [x] **CA6** · O chat usa o cartão extraído com o mesmo diff, botões e mensagens de antes; o balanço usa o mesmo cartão e mostra o motivo da recusa do servidor.
+- [x] **CA7** · `weekly-reviews.service.spec.ts` e `src/coach/coach.service.spec.ts` passam; `npx jest` nos specs tocados, `npx eslint` nos arquivos alterados, `npm run build` e `npx tsc --noEmit` no frontend passam.
