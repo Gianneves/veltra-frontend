@@ -223,6 +223,7 @@ export function WeeklyReviewCard({ weekStart }: { weekStart: string }) {
 
     setLoading(true);
     setError(false);
+    setRequestError(null);
 
     const load = async () => {
       try {

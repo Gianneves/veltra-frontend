@@ -1443,7 +1443,7 @@ Módulos por domínio:
 Componentes em `src/components/ui`:
 
 - `button`, `performance-card`, `data-display`, `stat-item`, `metric-chip`, `progress-bar`, `alert-dialog`, `insight-sections`, `health-alerts`, `weekly-review-card`.
-- `weekly-review-card`: cartão do balanço na semana expandida do plano, com métricas, leitura, conquista e os estados de carregamento, `waiting_anchor`, `pending`, `partial` e `failed`; consulta uma semana por vez e não carrega semanas fechadas.
+- `weekly-review-card`: cartão do balanço na semana expandida do plano, com métricas, leitura, conquista, a nota de atividade atrasada e os estados de carregamento, `waiting_anchor`, `pending`, `partial`, `final` e `failed`, com as ações de pedir o balanço, atualizar e tentar de novo; consulta uma semana por vez e volta a consultar enquanto o estado for `pending`.
 
 Constantes visuais:
 
