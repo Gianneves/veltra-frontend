@@ -13,6 +13,7 @@ import { getWeeklyReview, generateWeeklyReview, decideWeeklyReviewProposal } fro
 import { applySessionChange } from "@/lib/api/training";
 import type {
   WeeklyReviewContent,
+  WeeklyReviewDecision,
   WeeklyReviewMetrics,
   WeeklyReviewProposal,
   WeeklyReviewSessionStatus,
@@ -210,6 +211,92 @@ function ReviewContent({ content }: { content: WeeklyReviewContent }) {
   );
 }
 
+type PendingDecision = { key: string; action: "apply" | "reject" };
+
+function ProposalList({
+  proposals,
+  decisions,
+  canDecide,
+  decisionErrors,
+  pendingDecision,
+  onApply,
+  onReject,
+}: {
+  proposals: WeeklyReviewProposal[];
+  decisions: WeeklyReviewDecision[];
+  canDecide: boolean;
+  decisionErrors: Record<string, string>;
+  pendingDecision: PendingDecision | null;
+  onApply: (proposal: WeeklyReviewProposal) => void;
+  onReject: (proposal: WeeklyReviewProposal, reason: string) => void;
+}) {
+  const decisionByKey = new Map(
+    decisions.map((decision) => [decision.proposalKey, decision]),
+  );
+  const historical = decisions.filter(
+    (decision) =>
+      !proposals.some((proposal) => proposal.key === decision.proposalKey),
+  );
+
+  if (proposals.length === 0 && historical.length === 0) return null;
+
+  return (
+    <div className="mt-4 space-y-3">
+      <p className="font-geist text-[11px] font-semibold uppercase tracking-[0.05em] text-on-surface-variant">
+        Propostas para as próximas semanas
+      </p>
+      {proposals.map((proposal) => {
+        const decision = decisionByKey.get(proposal.key);
+        const error = decisionErrors[proposal.key];
+        const status: ProposalCardStatus | undefined = decision
+          ? decision.decision
+          : error
+            ? "error"
+            : undefined;
+        const pending = pendingDecision?.key === proposal.key;
+
+        return (
+          <ProposalCard
+            key={proposal.key}
+            before={proposal.before}
+            changes={proposal.changes}
+            reason={proposal.reason}
+            status={status}
+            errorMessage={error}
+            canDecide={canDecide}
+            applying={pending && pendingDecision?.action === "apply"}
+            rejecting={pending && pendingDecision?.action === "reject"}
+            onApply={() => onApply(proposal)}
+            onReject={(reason) => onReject(proposal, reason)}
+          />
+        );
+      })}
+
+      {historical.length > 0 && (
+        <div className="space-y-1 rounded-lg bg-surface-container-low px-3 py-2">
+          <p className="font-geist text-[10px] font-semibold uppercase tracking-[0.05em] text-on-surface-variant">
+            Decisões anteriores
+          </p>
+          {historical.map((decision) => (
+            <p
+              key={`${decision.proposalKey}-${decision.decidedAt}`}
+              className="font-geist text-xs text-on-surface-variant"
+            >
+              <span className="font-semibold text-on-surface">
+                {decision.reason.proposal}
+              </span>{" "}
+              — {decision.decision === "applied" ? "aplicada" : "rejeitada"}
+              {decision.reason.athlete
+                ? ` (motivo: ${decision.reason.athlete})`
+                : ""}
+            </p>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function WeeklyReviewCard({ weekStart }: { weekStart: string }) {
   const [view, setView] = useState<WeeklyReviewView | null>(null);
   const [loading, setLoading] = useState(true);
@@ -218,10 +305,9 @@ export function WeeklyReviewCard({ weekStart }: { weekStart: string }) {
   const [reloadKey, setReloadKey] = useState(0);
   const [requesting, setRequesting] = useState(false);
   const [requestError, setRequestError] = useState<string | null>(null);
-  const [pendingDecision, setPendingDecision] = useState<{
-    key: string;
-    action: "apply" | "reject";
-  } | null>(null);
+  const [pendingDecision, setPendingDecision] = useState<PendingDecision | null>(
+    null,
+  );
   const [decisionErrors, setDecisionErrors] = useState<Record<string, string>>(
     {},
   );
@@ -324,15 +410,15 @@ export function WeeklyReviewCard({ weekStart }: { weekStart: string }) {
       "applied",
     );
 
-    if (result.ok) {
-      setView(result.view);
-    } else {
+    if ("ok" in result) {
       setDecisionErrors((current) => ({
         ...current,
         [proposal.key]:
           result.message ??
           "A mudança foi aplicada, mas não foi possível registrar a decisão.",
       }));
+    } else {
+      setView(result);
     }
 
     setPendingDecision(null);
@@ -354,14 +440,14 @@ export function WeeklyReviewCard({ weekStart }: { weekStart: string }) {
       reason || undefined,
     );
 
-    if (result.ok) {
-      setView(result.view);
-    } else {
+    if ("ok" in result) {
       setDecisionErrors((current) => ({
         ...current,
         [proposal.key]:
           result.message ?? "Não foi possível registrar a rejeição.",
       }));
+    } else {
+      setView(result);
     }
 
     setPendingDecision(null);
@@ -482,79 +568,15 @@ export function WeeklyReviewCard({ weekStart }: { weekStart: string }) {
           {view.review.content && (
             <ReviewContent content={view.review.content} />
           )}
-          {(() => {
-            const proposals = view.review?.proposals ?? [];
-            const decisions = view.review?.decisions ?? [];
-            const decisionByKey = new Map(
-              decisions.map((decision) => [decision.proposalKey, decision]),
-            );
-            const historical = decisions.filter(
-              (decision) =>
-                !proposals.some(
-                  (proposal) => proposal.key === decision.proposalKey,
-                ),
-            );
-            const canDecide =
-              view.state === "partial" || view.state === "final";
-
-            if (proposals.length === 0 && historical.length === 0) return null;
-
-            return (
-              <div className="mt-4 space-y-3">
-                <p className="font-geist text-[11px] font-semibold uppercase tracking-[0.05em] text-on-surface-variant">
-                  Propostas para as próximas semanas
-                </p>
-                {proposals.map((proposal) => {
-                  const decision = decisionByKey.get(proposal.key);
-                  const error = decisionErrors[proposal.key];
-                  const status: ProposalCardStatus | undefined = decision
-                    ? decision.decision
-                    : error
-                      ? "error"
-                      : undefined;
-                  const pending = pendingDecision?.key === proposal.key;
-
-                  return (
-                    <ProposalCard
-                      key={proposal.key}
-                      before={proposal.before}
-                      changes={proposal.changes}
-                      reason={proposal.reason}
-                      status={status}
-                      errorMessage={error}
-                      canDecide={canDecide}
-                      applying={pending && pendingDecision?.action === "apply"}
-                      rejecting={pending && pendingDecision?.action === "reject"}
-                      onApply={() => void applyProposal(proposal)}
-                      onReject={(reason) => void rejectProposal(proposal, reason)}
-                    />
-                  );
-                })}
-
-                {historical.length > 0 && (
-                  <div className="space-y-1 rounded-lg bg-surface-container-low px-3 py-2">
-                    <p className="font-geist text-[10px] font-semibold uppercase tracking-[0.05em] text-on-surface-variant">
-                      Decisões anteriores
-                    </p>
-                    {historical.map((decision) => (
-                      <p
-                        key={`${decision.proposalKey}-${decision.decidedAt}`}
-                        className="font-geist text-xs text-on-surface-variant"
-                      >
-                        <span className="font-semibold text-on-surface">
-                          {decision.reason.proposal}
-                        </span>{" "}
-                        — {decision.decision === "applied" ? "aplicada" : "rejeitada"}
-                        {decision.reason.athlete
-                          ? ` (motivo: ${decision.reason.athlete})`
-                          : ""}
-                      </p>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })()}
+          <ProposalList
+            proposals={view.review?.proposals ?? []}
+            decisions={view.review?.decisions ?? []}
+            canDecide={view.state === "partial" || view.state === "final"}
+            decisionErrors={decisionErrors}
+            pendingDecision={pendingDecision}
+            onApply={(proposal) => void applyProposal(proposal)}
+            onReject={(proposal, reason) => void rejectProposal(proposal, reason)}
+          />
         </>
       )}
     </div>

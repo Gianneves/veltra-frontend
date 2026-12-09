@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Check, X } from "lucide-react";
-import { formatNumber, formatPace } from "@/lib/format";
+import { formatDistanceKm, formatPace } from "@/lib/format";
 import { typeLabels } from "@/lib/training-display";
 import type { CoachProposal, TrainingSessionType } from "@/lib/api/types";
 import { Button } from "./button";
@@ -17,8 +17,8 @@ function typeLabel(type: string): string {
   return typeLabels[type as TrainingSessionType] ?? type;
 }
 
-function formatDistanceKm(meters: number): string {
-  return `${formatNumber(meters / 1000, 1)} km`;
+function distanceLabel(meters: number): string {
+  return `${formatDistanceKm(meters)} km`;
 }
 
 function formatProposalPace(pace: number): string {
@@ -71,8 +71,8 @@ export function ProposalCard({
   if (!isDeactivation && changes.plannedDistance !== undefined) {
     rows.push({
       label: "Distância",
-      from: isActivation ? "—" : formatDistanceKm(before.plannedDistance),
-      to: formatDistanceKm(changes.plannedDistance),
+      from: isActivation ? "—" : distanceLabel(before.plannedDistance),
+      to: distanceLabel(changes.plannedDistance),
     });
   }
   if (!isDeactivation && changes.plannedPace !== undefined) {

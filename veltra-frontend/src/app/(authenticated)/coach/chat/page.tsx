@@ -39,8 +39,6 @@ const WELCOME: ChatMessage = {
   timestamp: "",
 };
 
-type ProposalStatus = ProposalCardStatus;
-
 const markdownComponents: Components = {
   p: ({ children }) => (
     <p className="mb-2 leading-relaxed last:mb-0">{children}</p>
@@ -115,7 +113,7 @@ export default function CoachChatPage() {
   const [proposals, setProposals] = useState<Record<string, CoachProposal[]>>({});
   const [rejections, setRejections] = useState<Record<string, CoachRejection[]>>({});
   const [proposalStatus, setProposalStatus] = useState<
-    Record<string, ProposalStatus>
+    Record<string, ProposalCardStatus>
   >({});
   const [proposalErrors, setProposalErrors] = useState<Record<string, string>>({});
   const [applyingKeys, setApplyingKeys] = useState<Record<string, boolean>>({});

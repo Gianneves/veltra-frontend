@@ -17,22 +17,24 @@ export function generateWeeklyReview(
   return api.post<WeeklyReviewView>("/weekly-reviews/generate", { weekStart });
 }
 
-export type DecideWeeklyReviewResult =
-  | { ok: true; view: WeeklyReviewView }
-  | { ok: false; status?: number; code?: string; message?: string };
+export type WeeklyReviewDecisionError = {
+  ok: false;
+  status?: number;
+  code?: string;
+  message?: string;
+};
 
 export async function decideWeeklyReviewProposal(
   reviewId: string,
   proposalKey: string,
   decision: "applied" | "rejected",
   reason?: string,
-): Promise<DecideWeeklyReviewResult> {
+): Promise<WeeklyReviewView | WeeklyReviewDecisionError> {
   try {
-    const view = await api.post<WeeklyReviewView>(
+    return await api.post<WeeklyReviewView>(
       `/weekly-reviews/${reviewId}/proposals/${proposalKey}/decision`,
       { decision, reason },
     );
-    return { ok: true, view };
   } catch (err) {
     const apiError = err as ApiError;
     return {
