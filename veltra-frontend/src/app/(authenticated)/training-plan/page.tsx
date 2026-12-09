@@ -10,6 +10,7 @@ import { getActivities } from "@/lib/api/activities";
 import { getHealthPolicy } from "@/lib/api/health";
 import {
   getAllPlans,
+  getAllPlansResult,
   linkSessionActivity,
   regeneratePlan,
   updateSession,
@@ -64,11 +65,28 @@ function isCurrentWeek(weekStart: string): boolean {
 }
 
 function isPastWeek(weekStart: string): boolean {
-  return dayTimestamp(new Date(weekStart)) < dayTimestamp(getCurrentWeekStart());
+  return (
+    dayTimestamp(parseWeekStart(weekStart)) <
+    dayTimestamp(getCurrentWeekStart())
+  );
 }
 
 function sameWeekDay(a: string | Date, b: string | Date): boolean {
-  return dayTimestamp(new Date(a)) === dayTimestamp(new Date(b));
+  return dayTimestamp(parseWeekStart(a)) === dayTimestamp(parseWeekStart(b));
+}
+
+function parseWeekStart(value: string | Date): Date {
+  if (typeof value === "string") {
+    const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    if (dateOnly) {
+      return new Date(
+        Number(dateOnly[1]),
+        Number(dateOnly[2]) - 1,
+        Number(dateOnly[3])
+      );
+    }
+  }
+  return new Date(value);
 }
 
 function weekLabel(weekStart: string): string {
@@ -434,6 +452,8 @@ function TrainingPlanContent() {
   const [regenerating, setRegenerating] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [initialized, setInitialized] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [healthPolicy, setHealthPolicy] = useState<HealthPolicy | null>(null);
 
   const pastPlans = plans.filter((p) => isPastWeek(p.weekStart));
@@ -460,27 +480,42 @@ function TrainingPlanContent() {
     setExpandedWeeks(new Set([index >= 0 ? index : 0]));
   };
 
-  useEffect(() => {
-    Promise.all([getAllPlans(), getActivities()]).then(([data, acts]) => {
-      setPlans(data);
-      setActivities(acts);
-      if (!initialized) {
-        const target = weekParam
-          ? data.find((p) => sameWeekDay(p.weekStart, weekParam))
-          : undefined;
+  const loadPlansData = async () => {
+    setLoading(true);
+    setLoadError(false);
+    const [result, acts] = await Promise.all([
+      getAllPlansResult(),
+      getActivities(),
+    ]);
+    setActivities(acts);
+    setLoading(false);
 
-        if (target) {
-          const past = isPastWeek(target.weekStart);
-          setShowHistory(past);
-          focusWeek(data, target.weekStart, past);
-        } else {
-          focusWeek(data, getCurrentWeekStart(), false);
-        }
-        setInitialized(true);
+    if (result.error) {
+      setLoadError(true);
+      return;
+    }
+
+    setPlans(result.plans);
+    if (!initialized) {
+      const target = weekParam
+        ? result.plans.find((p) => sameWeekDay(p.weekStart, weekParam))
+        : undefined;
+
+      if (target) {
+        const past = isPastWeek(target.weekStart);
+        setShowHistory(past);
+        focusWeek(result.plans, target.weekStart, past);
+      } else {
+        focusWeek(result.plans, getCurrentWeekStart(), false);
       }
-    });
+      setInitialized(true);
+    }
+  };
+
+  useEffect(() => {
+    void loadPlansData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialized]);
+  }, []);
 
   useEffect(() => {
     if (page > totalPages - 1) setPage(totalPages - 1);
@@ -589,6 +624,35 @@ function TrainingPlanContent() {
     setPlans(data);
     focusWeek(data, getCurrentWeekStart(), showHistory);
   };
+
+  if (loading) {
+    return (
+      <div>
+        <Header title="Plano de Treino" subtitle="Sua programação semanal" />
+        <p className="font-geist text-sm text-on-surface-variant">
+          Carregando seu plano...
+        </p>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div>
+        <Header title="Plano de Treino" subtitle="Sua programação semanal" />
+        <PerformanceCard label="Erro ao carregar o plano">
+          <div className="space-y-3">
+            <p className="font-geist text-sm text-on-surface-variant">
+              Não foi possível carregar seu plano de treino. Tente novamente.
+            </p>
+            <Button variant="outline" onClick={() => void loadPlansData()}>
+              Tentar novamente
+            </Button>
+          </div>
+        </PerformanceCard>
+      </div>
+    );
+  }
 
   if (plans.length === 0) {
     return (

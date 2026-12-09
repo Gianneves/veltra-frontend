@@ -37,7 +37,7 @@ const SESSION_STATUS_LABELS: Record<WeeklyReviewSessionStatus, string> = {
   pending: "pendente",
 };
 
-const STATE_LABELS: Partial<Record<WeeklyReviewState, string>> = {
+export const STATE_LABELS: Partial<Record<WeeklyReviewState, string>> = {
   waiting_anchor: "aguardando longão",
   pending: "gerando",
   partial: "parcial",
@@ -51,7 +51,7 @@ const REQUEST_LABELS: Partial<Record<WeeklyReviewState, string>> = {
   failed: "Tentar novamente",
 };
 
-function statusTone(state: WeeklyReviewState): string {
+export function statusTone(state: WeeklyReviewState): string {
   if (state === "failed") return "bg-error-container text-on-error-container";
   if (state === "pending") return "bg-primary/10 text-primary";
   return "bg-surface-container-highest text-on-surface-variant";
