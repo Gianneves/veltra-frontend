@@ -8,6 +8,7 @@ import {
   CalendarClock,
   CalendarDays,
   ChevronRight,
+  ClipboardList,
   Flame,
   Heart,
   HeartPulse,
@@ -23,11 +24,17 @@ import { getActivities } from "@/lib/api/activities";
 import { getHealthOverview } from "@/lib/api/health";
 import { getPlanByWeek, getTrainingPlan } from "@/lib/api/training";
 import { getWeeklyStats } from "@/lib/api/analytics";
+import { getLatestWeeklyReview } from "@/lib/api/weekly-reviews";
+import {
+  STATE_LABELS,
+  statusTone,
+} from "@/components/ui/weekly-review-card";
 import {
   formatActivityDate,
   formatPace,
   formatPaceFromMps,
   formatTime,
+  formatWeekRange,
 } from "@/lib/format";
 import {
   DAY_ORDER,
@@ -41,6 +48,7 @@ import type {
   HealthOverview,
   TrainingPlan,
   TrainingSession,
+  WeeklyReviewLatest,
   WeeklyStats,
 } from "@/lib/api/types";
 
@@ -74,6 +82,10 @@ export default function DashboardPage() {
   const [nextWeekPlan, setNextWeekPlan] = useState<TrainingPlan | null>(null);
   const [weekly, setWeekly] = useState<WeeklyStats | null>(null);
   const [health, setHealth] = useState<HealthOverview | null>(null);
+  const [latestWeeklyReview, setLatestWeeklyReview] =
+    useState<WeeklyReviewLatest | null>(null);
+  const [latestReviewLoading, setLatestReviewLoading] = useState(true);
+  const [latestReviewError, setLatestReviewError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -109,10 +121,34 @@ export default function DashboardPage() {
       if (active) setHealth(overview);
     });
 
+    getLatestWeeklyReview()
+      .then((data) => {
+        if (active) setLatestWeeklyReview(data);
+      })
+      .catch(() => {
+        if (active) {
+          setLatestReviewError("Não foi possível carregar o balanço semanal.");
+        }
+      })
+      .finally(() => {
+        if (active) setLatestReviewLoading(false);
+      });
+
     return () => {
       active = false;
     };
   }, []);
+
+  const retryLatestReview = () => {
+    setLatestReviewLoading(true);
+    setLatestReviewError("");
+    getLatestWeeklyReview()
+      .then(setLatestWeeklyReview)
+      .catch(() =>
+        setLatestReviewError("Não foi possível carregar o balanço semanal."),
+      )
+      .finally(() => setLatestReviewLoading(false));
+  };
 
   const todayOrder = (new Date().getDay() + 6) % 7;
 
@@ -154,6 +190,18 @@ export default function DashboardPage() {
     plannedWeekKm > 0
       ? Math.min(100, (weekDistanceKm / plannedWeekKm) * 100)
       : 0;
+
+  const latestReview = latestWeeklyReview?.review ?? null;
+  const showEmptyCurrentWeek = Boolean(
+    latestWeeklyReview &&
+      !latestReview &&
+      !latestWeeklyReview.currentWeek.hasPlan,
+  );
+  const showLatestReviewCard =
+    latestReviewLoading ||
+    latestReviewError !== "" ||
+    latestReview !== null ||
+    showEmptyCurrentWeek;
 
   return (
     <div>
@@ -324,6 +372,76 @@ export default function DashboardPage() {
           )}
         </PerformanceCard>
       </div>
+
+      {showLatestReviewCard && (
+        <PerformanceCard
+          label="Balanço Semanal"
+          icon={<ClipboardList size={14} className="text-primary" />}
+          className="mt-6"
+        >
+          {latestReviewLoading ? (
+            <p className="font-geist text-sm text-on-surface-variant">
+              Carregando o balanço da semana...
+            </p>
+          ) : latestReviewError ? (
+            <div className="space-y-3">
+              <p className="font-geist text-sm text-on-surface-variant">
+                {latestReviewError}
+              </p>
+              <button
+                type="button"
+                onClick={retryLatestReview}
+                className="font-geist text-sm font-medium text-primary transition-colors hover:text-primary-hover"
+              >
+                Tentar novamente
+              </button>
+            </div>
+          ) : latestReview && latestWeeklyReview?.weekStart ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="font-sora text-sm font-semibold text-on-surface">
+                  {formatWeekRange(latestWeeklyReview.weekStart)}
+                </span>
+                <span
+                  className={cn(
+                    "rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
+                    statusTone(latestReview.status),
+                  )}
+                >
+                  {STATE_LABELS[latestReview.status] ?? latestReview.status}
+                </span>
+              </div>
+              <Link
+                href={`/training-plan?week=${encodeURIComponent(latestWeeklyReview.weekStart)}`}
+                className="inline-flex items-center gap-1 font-geist text-sm font-medium text-primary transition-colors hover:text-primary-hover"
+              >
+                Abrir no plano <ArrowRight size={16} />
+              </Link>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <p className="font-geist text-sm text-on-surface-variant">
+                Esta semana ainda não tem plano de treino, então não há balanço
+                para mostrar. Defina sua meta ou gere o plano para começar.
+              </p>
+              <div className="flex flex-wrap items-center gap-4">
+                <Link
+                  href="/goal"
+                  className="inline-flex items-center gap-1 font-geist text-sm font-medium text-primary transition-colors hover:text-primary-hover"
+                >
+                  Definir meta <ArrowRight size={16} />
+                </Link>
+                <Link
+                  href="/training-plan"
+                  className="inline-flex items-center gap-1 font-geist text-sm font-medium text-primary transition-colors hover:text-primary-hover"
+                >
+                  Ir para o plano <ArrowRight size={16} />
+                </Link>
+              </div>
+            </div>
+          )}
+        </PerformanceCard>
+      )}
 
       {health && health.alerts.length > 0 && (
         <PerformanceCard

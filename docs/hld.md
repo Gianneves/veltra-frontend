@@ -1,6 +1,6 @@
 # HLD — Veltra (High-Level Design)
 
-> **Última atualização:** 10/11/2026
+> **Última atualização:** 09/12/2026
 > **Escopo:** frontend `veltra-frontend` + backend `veltra-backend`
 > **Documento detalhado:** [LLD](./lld.md)
 > **Fonte de verdade:** este documento descreve o estado **as-built** do projeto. Se o código divergir, a divergência deve ser corrigida no código ou registrada aqui e no LLD.
@@ -71,7 +71,8 @@ flowchart LR
   B -->|sessão, cache, fila| R[(Redis)]
   B -->|OAuth / REST| S[Strava]
   S -->|Webhook| B
-  B -->|LangChain| O[OpenAI<br/>roteamento cheap/premium + embeddings]
+  B -->|LangChain| O[OpenAI<br/>principal: roteamento cheap/premium + embeddings]
+  B -->|LangChain| O2[DeepSeek<br/>alternativo de texto, sem embeddings]
   B -->|Swagger /api-doc| D[Documentação da API]
 ```
 
@@ -83,7 +84,7 @@ flowchart LR
 | **Borda HTTP** | Controllers NestJS, DTOs com `class-validator`, `ValidationPipe`, CORS, cookies e rate limiting. |
 | **Domínio** | Services por módulo (planos, metas, insights, coach, saúde, conquistas, analytics). |
 | **Persistência** | Entidades TypeORM, repositórios e transações. |
-| **Integrações** | Strava (OAuth, API, webhook), OpenAI/LangChain, Redis. |
+| **Integrações** | Strava (OAuth, API, webhook), OpenAI/LangChain (fornecedor principal de IA), DeepSeek (alternativo de texto), Redis. |
 | **Assíncrono** | Worker interno do webhook Strava consumindo fila Redis. |
 
 ### Princípios arquiteturais
@@ -105,9 +106,9 @@ flowchart LR
 | Área | Rota | Responsabilidade |
 |---|---|---|
 | Login | `/login` | Entrada com Strava. |
-| Dashboard | `/dashboard` | Resumo semanal, progresso, próximo treino, alertas de saúde e últimas corridas. |
+| Dashboard | `/dashboard` | Resumo semanal, progresso, próximo treino, alertas de saúde, últimas corridas e atalho para o balanço semanal mais recente. |
 | Perfil | `/profile` | Data de nascimento, consentimento de saúde e política de idade. |
-| Plano de treino | `/training-plan` | Semanas, sessões, edição, vínculo manual, regeneração e avisos de idade. |
+| Plano de treino | `/training-plan` | Semanas, sessões, edição, vínculo manual, regeneração, avisos de idade e balanço semanal da semana expandida. |
 | Atividades | `/activities` | Lista paginada, filtros por período/ano e agrupamento por mês. |
 | Detalhe da atividade | `/activities/[id]` | Métricas, voltas, insight do coach e alertas de saúde. |
 | Análises | `/analytics` | Cards de distância, ritmo, zonas de FC e elevação. |
@@ -138,10 +139,11 @@ Componentes transversais:
 | `goals` | CRUD de metas, milestones e regeneração do plano. | Training Plans |
 | `insights` | Insight por atividade, feed e aderência. | AI, Training Plans, Goals |
 | `coach` | Conversas, contexto do atleta, streaming e validação de propostas. | AI, Training Plans, Health |
+| `weekly-reviews` | Balanço semanal por semana do plano: estados, contexto, geração na leitura e métricas. | Training Plans, Activities, Goals, Achievements, Health, AI, Redis |
 | `analytics` | Estatísticas da semana atual. | Activities |
 | `achievements` | Troféus, melhores esforços e previsões. | Activities |
 | `health` | Alertas e políticas de segurança por idade. | Activities, Users |
-| `ai` | Prompts, roteamento de modelos, chamadas OpenAI/LangChain, limites de tokens e parsing. | OpenAI |
+| `ai` | Prompts, porta de fornecedor, roteamento de modelos, chamada do OpenAI com o DeepSeek como alternativa, estado do failover, limites de tokens e parsing. | OpenAI, DeepSeek, Redis |
 | `redis` | Wrapper de cache, locks e filas. | Redis |
 
 ---
@@ -187,6 +189,10 @@ Componentes transversais:
 8. Persiste plano + sessões e, em background, enriquece com notas da IA.
 9. Faz backfill de atividades recentes para vincular ao novo plano.
 
+Na leitura, `GET /training-plans/current` e `GET /training-plans` podem disparar em background a
+revisão da semana atual quando ela ficou sem foco e notas; a resposta não espera a IA e a trava
+`ai:plan-review:attempt:<planId>` limita a uma tentativa por minuto (LLD §8.1, §8.2 e §16).
+
 ### 6.4 Insight por corrida
 
 1. Ao abrir a atividade, o frontend consulta `GET /activities/:id/insight`.
@@ -217,15 +223,20 @@ Componentes transversais:
 
 ### 6.7 Roteamento de modelos de IA
 
-- Cada chamada declara uma tarefa (`activity_match`, `activity_insight`, `plan_review`, `coach_reply`, `generic`).
+- Cada chamada declara uma tarefa (`activity_match`, `activity_insight`, `plan_review`, `weekly_review`, `coach_reply`, `generic`).
 - O `AiModelRouter` decide entre tier **cheap** (`gpt-4o-mini` por padrão) e **premium** (`gpt-4o` por padrão) por heurísticas determinísticas, sem chamada extra à IA.
 - Regras:
   - pareamento de atividade e prompts genéricos → cheap;
   - análise de plano → premium (JSON multi-semana persistido no plano);
+  - balanço semanal → premium (leitura sobre a semana do plano e o histórico);
   - insight de corrida → premium quando há sinal de saúde ou contexto > 6.000 caracteres;
   - chat do coach → premium quando há sinal de saúde, intenção de mudar o plano, contexto > 8.000 caracteres ou histórico > 12 mensagens.
-- Se o tier cheap devolver conteúdo que não passa no parsing, a chamada é repetida uma vez no premium (`OPENAI_MODEL_ESCALATION`, padrão ligado).
-- Cada tarefa tem teto de tokens de saída; o uso retornado pela OpenAI é registrado em log (`[ai] task=... tier=... usage=...`).
+- Se o tier cheap devolver conteúdo que não passa no parsing, a chamada é repetida uma vez no premium (`OPENAI_MODEL_ESCALATION`, padrão ligado) — só no fornecedor principal, que é o único com tier.
+- Fornecedor: toda chamada de texto começa no OpenAI (principal) e troca para o DeepSeek (alternativo) quando a falha é de transporte, timeout, HTTP `401`, `402`, `403`, `429` ou `5xx`, ou resposta vazia em chamada sem streaming. Falha de parsing e HTTP fora dessa lista não trocam de fornecedor.
+- Indisponibilidade: depois da falha que troca, o principal fica marcado por `AI_FAILOVER_COOLDOWN_SECONDS` (padrão 60 s) e as chamadas seguintes vão direto ao alternativo; vencido o prazo, a chamada seguinte sonda o OpenAI e, se ele responder, a marca é apagada e o atendimento volta sozinho. Se o alternativo também falhar, a chamada devolve o erro que o fluxo já trata e a marca é apagada.
+- Degradação: com o Redis fora, a marca é ignorada e o OpenAI é tentado a cada chamada; sem `OPENAI_API_KEY`, o DeepSeek atende desde a primeira chamada; sem nenhuma das duas, o fluxo segue sem IA.
+- O DeepSeek usa um modelo único (`DEEPSEEK_MODEL`, padrão `deepseek-chat`) em `https://api.deepseek.com`, sem tier, sem metadado de uso no streaming e sem embeddings — o vetor da corrida continua só no OpenAI.
+- Cada tarefa tem teto de tokens de saída; o uso retornado pelo fornecedor é registrado em log com quem atendeu (`[ai] task=... tier=... model=... provider=... usage=...`).
 - Modos: `OPENAI_MODEL_ROUTING=auto|cheap|premium` (padrão `auto`). Nomes dos modelos vêm de `OPENAI_MODEL_CHEAP` e `OPENAI_MODEL_PREMIUM`.
 
 ### 6.8 Saúde e segurança
@@ -235,6 +246,45 @@ Componentes transversais:
 - Regras de distância por idade definem mínimo recomendado e necessidade de liberação médica.
 - Ajustes de plano por idade reduzem volume, longão e número de estímulos fortes.
 - O texto inclui disclaimer educativo e orientação para emergências (SAMU 192).
+
+### 6.9 Balanço semanal
+
+1. O atleta abre uma semana do plano (`/training-plan`); só a semana expandida consulta o balanço.
+2. `GET /weekly-reviews?weekStart=` responde sem esperar a IA: deriva o estado (`no_plan`,
+   `not_started`, `waiting_anchor`, `pending`, `partial`, `final` ou `failed`) e devolve a revisão
+   existente.
+3. Com plano na semana, semana começada e **longão** (ou **prova**) concluído, a primeira leitura
+   grava a revisão em `pending` e dispara o coach em background; a trava
+   `weekly-review:attempt:<planId>` impede duas gerações simultâneas. `POST /weekly-reviews/generate`
+   faz o mesmo pedido explícito desde o início da semana, antes da âncora.
+4. O hash do insumo (plano, sessões, atividades da semana, meta, perfil e semanas seguintes)
+   atualiza a mesma revisão quando muda; duas leituras com o mesmo insumo não chamam a IA. Ao
+   terminar o domingo, a primeira leitura regenera uma vez para produzir o texto final.
+5. O backend calcula as métricas da semana a partir do banco (planejado contra realizado, longão,
+   qualidade, pace, atividades extras e conquista) com a janela `[weekStart, weekEnd)` e só corrida.
+6. O coach devolve a leitura em pt-BR. A revisão fica `partial` enquanto a semana está aberta e
+   `final`, com `finalizedAt` e o retrato das atividades, depois do domingo; nesse estado o texto, as
+   propostas e as decisões não mudam, mas uma atividade atrasada entra nas métricas com a nota em
+   pt-BR.
+7. Falha do coach deixa a revisão em `failed`, com mensagem em pt-BR e nova tentativa permitida
+   depois da trava de 60 s.
+8. Quando os dados da semana pedem outro rumo, o balanço propõe até 5 mudanças de sessão para as
+   três semanas seguintes, com as sessões futuras numeradas no contexto; a semana avaliada e as
+   semanas ou dias passados nunca recebem número. As propostas passam pela mesma validação do chat e
+   são recusadas com os mesmos códigos, sem aparecer como aplicáveis.
+9. Aplicar uma proposta reusa `PUT /training-plans/:planId/sessions/:sessionId` e, só depois do
+   sucesso, registra a decisão `applied`; rejeitar registra `rejected` com motivo opcional. O
+   histórico de decisões é append-only e sobrevive à atualização das propostas; regenerar troca as
+   propostas vigentes, não o que o atleta já decidiu.
+10. O balanço não altera o plano: o texto, os números e as propostas são conteúdo derivado
+    (ADR-0002); qualquer mudança de sessão continua exigindo a edição do atleta.
+11. O dashboard consulta `GET /weekly-reviews/latest`: devolve a revisão da semana atual quando ela
+    existe, senão a de maior semana, junto do estado da semana atual. O cartão abre
+    `/training-plan?week=<weekStart>` já naquela semana, com o histórico visível quando ela é
+    passada; quando a semana atual não tem plano, mostra o caminho para criar ou gerar o plano, sem
+    inventar balanço.
+
+Sem agendador nem cron: o artefato nasce, é atualizado e finaliza na leitura ou no pedido explícito, e a resposta nunca bloqueia na IA.
 
 ---
 
@@ -249,6 +299,7 @@ erDiagram
   users ||--o{ training_plans : possui
   goals ||--o{ training_plans : orienta
   training_plans ||--o{ training_sessions : contem
+  training_plans ||--o| weekly_reviews : avalia
   activities ||--o| training_sessions : vincula
   users ||--o{ coach_conversations : conversa
   coach_conversations ||--o{ coach_messages : contem
@@ -263,6 +314,7 @@ erDiagram
 | `milestones` | Marcos de 25%, 50% e 75% da meta. | `id` UUID v7 |
 | `training_plans` | Plano de uma semana. | `id` UUID v7; `userId`, `goalId` |
 | `training_sessions` | Sessão de um dia do plano. | `id` UUID v7; `planId`, `activityId` |
+| `weekly_reviews` | Balanço semanal do coach para uma semana do plano. | `id` UUID v7; `planId` único; `userId`, `weekStart` |
 | `coach_conversations` | Conversa do coach. | `id` UUID v7 |
 | `coach_messages` | Mensagens e propostas/rejeições da conversa. | `id` UUID v7 |
 
@@ -285,6 +337,7 @@ Prefixo global: `/api/v1`. Swagger em `/api-doc` fora de produção. Rate limit 
 | Analytics | `GET /analytics/weekly` |
 | Achievements | `GET /achievements` |
 | Health | `GET /health/alerts`, `GET /health/policy?distanceKm=` |
+| Weekly reviews | `GET /weekly-reviews?weekStart=`, `GET /weekly-reviews/latest`, `POST /weekly-reviews/generate`, `POST /weekly-reviews/:reviewId/proposals/:proposalKey/decision` |
 | Coach | `GET /coach/chat`, `POST /coach/chat`, `DELETE /coach/chat`, `POST /coach/chat/stream` |
 | Strava | `POST /strava/resync`, `GET /strava/webhook`, `POST /strava/webhook`, `GET /strava/subscription`, `POST /strava/subscription`, `DELETE /strava/subscription` |
 
@@ -324,8 +377,9 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 
 - Paginação de atividades.
 - Limites de contexto: 20 mensagens de histórico, 10 atividades recentes, 3 planos futuros, 5 propostas.
-- Timeouts de IA: 45 s (plano), 30 s (insight), 60 s (coach), 20 s (pareamento).
-- Teto de tokens de saída por tarefa: 300 (pareamento), 700 (genérico), 900 (insight), 1.400 (coach), 2.000 (análise de plano).
+- Timeouts de IA: 45 s (plano e balanço semanal), 30 s (insight), 60 s (coach), 20 s (pareamento).
+- A primeira chamada com o fornecedor principal fora paga o timeout antes da troca; dentro do cooldown, as chamadas vão direto ao alternativo.
+- Teto de tokens de saída por tarefa: 300 (pareamento), 700 (genérico), 900 (insight), 1.400 (coach), 2.000 (análise de plano e balanço semanal).
 - Índices únicos em `activities.activityStravaId`, `users.stravaId` e `insights.activityId`.
 
 ### Confiabilidade
@@ -333,11 +387,12 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 - Fila Redis com deduplicação, retentativas e lista de falhas.
 - Worker interno do webhook com lock de processamento por instância.
 - Operações em lote de sessões usando transação.
+- IA com fornecedor alternativo automático e volta ao principal depois do cooldown; o estado vive no Redis e a leitura/escrita dele degrada sem derrubar a IA.
 
 ### Observabilidade
 
 - Logs via `console.error`/`console.warn` em falhas de IA, fila e Strava.
-- Uso de tokens das chamadas de IA é registrado em `console.info` (`[ai] task=... tier=... usage=...`).
+- Uso de tokens das chamadas de IA é registrado em `console.info` (`[ai] task=... tier=... model=... provider=... usage=...`), com o fornecedor que atendeu.
 - **Lacuna:** não há métricas, tracing ou logging estruturado, nem orçamento/limite de gasto por usuário.
 
 ### CI/CD
@@ -363,6 +418,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 | Gráficos de Análises | Distância semanal, evolução de ritmo e zonas de FC usam dados estáticos de demonstração; apenas a elevação total é calculada das atividades. |
 | Busca semântica | O embedding só é gerado no cadastro manual da atividade (`POST /activities`); importações via webhook/resync usam `upsert` e não geram embedding. Não há endpoint de busca por similaridade. |
 | Dimensão do embedding | O modelo `text-embedding-3-small` gera 1536 dimensões; a entidade declara `vector` com `length: 1563` (inconsistência a revisar). |
+| Fornecedor alternativo de IA | O DeepSeek atende texto quando o OpenAI está fora ou sem saldo, com volta automática ao principal; embeddings e busca semântica continuam só no OpenAI, e a qualidade do texto alternativo é melhor-esforço, sem métrica. |
 | Testes do backend | Três suítes têm falha pré-existente de DI: `auth.service.spec`, `auth.controller.spec`, `users.service.spec`. `insights.service.spec` já passa. |
 | Lint do frontend | Não há configuração de ESLint; `npm run lint` (`next lint`) fica interativo. |
 | Lint do backend | O baseline tem erros pré-existentes; o CI faz lint apenas dos arquivos TS alterados. |
@@ -371,6 +427,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 | Multiusuário/equipe | Não suportado. |
 | Outros esportes | Apenas `Run`/`TrailRun`/`VirtualRun` são considerados em fluxos de corrida; o restante é ignorado/removido. |
 | Consentimento de saúde | É armazenado e exibido, mas as políticas de idade são aplicadas independentemente do consentimento. |
+| Balanço semanal | Nasce, atualiza e finaliza na leitura ou no pedido explícito, sem cron; abrir várias semanas elegíveis paga uma chamada premium por semana, limitada pelo hash de insumo e pela trava de 60 s. A finalização depende da primeira leitura depois do domingo, e a atividade que chega antes dela entra no retrato final sem a nota de atraso. |
 
 ---
 

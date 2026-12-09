@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState, useEffect } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Header } from "@/components/header";
 import { PerformanceCard } from "@/components/ui/performance-card";
 import { DataDisplay } from "@/components/ui/data-display";
@@ -10,6 +10,7 @@ import { getActivities } from "@/lib/api/activities";
 import { getHealthPolicy } from "@/lib/api/health";
 import {
   getAllPlans,
+  getAllPlansResult,
   linkSessionActivity,
   regeneratePlan,
   updateSession,
@@ -21,6 +22,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { HealthDisclaimer } from "@/components/ui/health-alerts";
+import { WeeklyReviewCard } from "@/components/ui/weekly-review-card";
 import type { HealthPolicy } from "@/lib/api/types";
 import {
   DAY_ORDER,
@@ -59,11 +61,32 @@ function getCurrentWeekStart(): Date {
 }
 
 function isCurrentWeek(weekStart: string): boolean {
-  return new Date(weekStart).getTime() === getCurrentWeekStart().getTime();
+  return sameWeekDay(weekStart, getCurrentWeekStart());
 }
 
 function isPastWeek(weekStart: string): boolean {
-  return new Date(weekStart).getTime() < getCurrentWeekStart().getTime();
+  return (
+    dayTimestamp(parseWeekStart(weekStart)) <
+    dayTimestamp(getCurrentWeekStart())
+  );
+}
+
+function sameWeekDay(a: string | Date, b: string | Date): boolean {
+  return dayTimestamp(parseWeekStart(a)) === dayTimestamp(parseWeekStart(b));
+}
+
+function parseWeekStart(value: string | Date): Date {
+  if (typeof value === "string") {
+    const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    if (dateOnly) {
+      return new Date(
+        Number(dateOnly[1]),
+        Number(dateOnly[2]) - 1,
+        Number(dateOnly[3])
+      );
+    }
+  }
+  return new Date(value);
 }
 
 function weekLabel(weekStart: string): string {
@@ -401,7 +424,26 @@ function dayTimestamp(date: Date): number {
 }
 
 export default function TrainingPlanPage() {
+  return (
+    <Suspense
+      fallback={
+        <div>
+          <Header title="Plano de Treino" subtitle="Sua programação semanal" />
+          <p className="font-geist text-sm text-on-surface-variant">
+            Carregando seu plano...
+          </p>
+        </div>
+      }
+    >
+      <TrainingPlanContent />
+    </Suspense>
+  );
+}
+
+function TrainingPlanContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const weekParam = searchParams.get("week");
   const [plans, setPlans] = useState<TrainingPlan[]>([]);
   const [activities, setActivities] = useState<Activity[]>([]);
   const [expandedWeeks, setExpandedWeeks] = useState<Set<number>>(new Set([0]));
@@ -410,6 +452,8 @@ export default function TrainingPlanPage() {
   const [regenerating, setRegenerating] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [initialized, setInitialized] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [healthPolicy, setHealthPolicy] = useState<HealthPolicy | null>(null);
 
   const pastPlans = plans.filter((p) => isPastWeek(p.weekStart));
@@ -423,26 +467,55 @@ export default function TrainingPlanPage() {
     Math.ceil(visiblePlans.length / WEEKS_PER_PAGE)
   );
 
-  const focusCurrentWeek = (data: TrainingPlan[], withHistory: boolean) => {
+  const focusWeek = (
+    data: TrainingPlan[],
+    target: string | Date,
+    withHistory: boolean
+  ) => {
     const future = data.filter((p) => !isPastWeek(p.weekStart));
     const list = withHistory || future.length === 0 ? data : future;
-    const index = list.findIndex((p) => isCurrentWeek(p.weekStart));
+    const index = list.findIndex((p) => sameWeekDay(p.weekStart, target));
 
     setPage(index >= 0 ? Math.floor(index / WEEKS_PER_PAGE) : 0);
     setExpandedWeeks(new Set([index >= 0 ? index : 0]));
   };
 
-  useEffect(() => {
-    Promise.all([getAllPlans(), getActivities()]).then(([data, acts]) => {
-      setPlans(data);
-      setActivities(acts);
-      if (!initialized) {
-        focusCurrentWeek(data, false);
-        setInitialized(true);
+  const loadPlansData = async () => {
+    setLoading(true);
+    setLoadError(false);
+    const [result, acts] = await Promise.all([
+      getAllPlansResult(),
+      getActivities(),
+    ]);
+    setActivities(acts);
+    setLoading(false);
+
+    if (result.error) {
+      setLoadError(true);
+      return;
+    }
+
+    setPlans(result.plans);
+    if (!initialized) {
+      const target = weekParam
+        ? result.plans.find((p) => sameWeekDay(p.weekStart, weekParam))
+        : undefined;
+
+      if (target) {
+        const past = isPastWeek(target.weekStart);
+        setShowHistory(past);
+        focusWeek(result.plans, target.weekStart, past);
+      } else {
+        focusWeek(result.plans, getCurrentWeekStart(), false);
       }
-    });
+      setInitialized(true);
+    }
+  };
+
+  useEffect(() => {
+    void loadPlansData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialized]);
+  }, []);
 
   useEffect(() => {
     if (page > totalPages - 1) setPage(totalPages - 1);
@@ -455,7 +528,7 @@ export default function TrainingPlanPage() {
   const handleToggleHistory = () => {
     const next = !showHistory;
     setShowHistory(next);
-    focusCurrentWeek(plans, next);
+    focusWeek(plans, getCurrentWeekStart(), next);
   };
 
   const toggleWeek = (index: number) => {
@@ -549,8 +622,37 @@ export default function TrainingPlanPage() {
     setRegenOpen(false);
     const data = await getAllPlans();
     setPlans(data);
-    focusCurrentWeek(data, showHistory);
+    focusWeek(data, getCurrentWeekStart(), showHistory);
   };
+
+  if (loading) {
+    return (
+      <div>
+        <Header title="Plano de Treino" subtitle="Sua programação semanal" />
+        <p className="font-geist text-sm text-on-surface-variant">
+          Carregando seu plano...
+        </p>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div>
+        <Header title="Plano de Treino" subtitle="Sua programação semanal" />
+        <PerformanceCard label="Erro ao carregar o plano">
+          <div className="space-y-3">
+            <p className="font-geist text-sm text-on-surface-variant">
+              Não foi possível carregar seu plano de treino. Tente novamente.
+            </p>
+            <Button variant="outline" onClick={() => void loadPlansData()}>
+              Tentar novamente
+            </Button>
+          </div>
+        </PerformanceCard>
+      </div>
+    );
+  }
 
   if (plans.length === 0) {
     return (
@@ -652,6 +754,30 @@ export default function TrainingPlanPage() {
         </div>
       )}
 
+      {!currentPlan && (
+        <PerformanceCard label="Semana sem plano" className="mb-6">
+          <div className="space-y-3">
+            <p className="font-geist text-sm text-on-surface-variant">
+              Esta semana ainda não tem plano de treino. Defina sua meta ou gere
+              o plano para voltar a treinar com a programação do coach.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" onClick={() => router.push("/goal")}>
+                Definir meta
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => setRegenOpen(true)}
+                disabled={regenerating}
+              >
+                <RefreshCw size={16} className={regenerating ? "animate-spin" : ""} />
+                Regerar plano
+              </Button>
+            </div>
+          </div>
+        </PerformanceCard>
+      )}
+
       <div className="space-y-3">
         {visiblePlans
           .slice(page * WEEKS_PER_PAGE, (page + 1) * WEEKS_PER_PAGE)
@@ -662,6 +788,7 @@ export default function TrainingPlanPage() {
           const plannedKm = (plan.plannedWeeklyKm ?? 0) / 1000;
 
           const isCurrent = isCurrentWeek(plan.weekStart);
+          const isFuture = !isCurrent && !isPastWeek(plan.weekStart);
           const extras = extraActivities(plan);
 
           return (
@@ -699,6 +826,7 @@ export default function TrainingPlanPage() {
 
               {isExpanded && (
                 <div className="px-5 pb-5">
+                  {!isFuture && <WeeklyReviewCard weekStart={plan.weekStart} />}
                   {plan.coachNotes && (
                     <div className="mb-4 rounded-xl border border-surface-container-highest bg-surface-container-highest/60 p-4">
                       {plan.coachNotes.includes("Seu histórico mostra") && (

@@ -1,6 +1,6 @@
 # LLD — Veltra (Low-Level Design)
 
-> **Última atualização:** 18/11/2026
+> **Última atualização:** 09/12/2026
 > **Escopo:** frontend `veltra-frontend` + backend `veltra-backend`
 > **Documento de contexto:** [HLD](./hld.md)
 > **Fonte de verdade:** este documento descreve a implementação **as-built**. Divergências entre código e documento devem ser resolvidas na mesma tarefa.
@@ -94,7 +94,7 @@ Ordem de configuração:
 - `TypeOrmModule.forRootAsync` lendo `DB_*`:
   - `autoLoadEntities` quando `DB_AUTOLOADENTITIES === "1"`.
   - `synchronize` quando `DB_SYNCHRONIZE === "1"`.
-- Módulos importados: `Users`, `Redis`, `Auth`, `Strava`, `Activities`, `Insights`, `Ai`, `Goals`, `TrainingPlans`, `Coach`, `Analytics`, `Achievements`, `StravaWebhook`, `Health`.
+- Módulos importados: `Users`, `Redis`, `Auth`, `Strava`, `Activities`, `Insights`, `Ai`, `Goals`, `TrainingPlans`, `Coach`, `Analytics`, `Achievements`, `StravaWebhook`, `Health`, `WeeklyReviews`.
 
 ### 3.3 Variáveis de ambiente do backend
 
@@ -108,12 +108,14 @@ Ordem de configuração:
 | `STRAVA_CLIENT_ID`, `STRAVA_CLIENT_SECRET`, `STRAVA_REDIRECT_URI` | OAuth e API Strava. |
 | `STRAVA_WEBHOOK_VERIFY_TOKEN`, `STRAVA_WEBHOOK_CALLBACK_URL` | Assinatura e verificação do webhook. |
 | `SECRET_KEY_JWT` | Assinatura do JWT; ausente do `.env.example`, cai em `insecure-dev-secret`. |
-| `OPENAI_API_KEY` | IA e embeddings. |
+| `OPENAI_API_KEY` | Fornecedor principal de IA e embeddings. |
 | `OPENAI_MODEL_ROUTING` | `auto` (padrão), `cheap` ou `premium`; modo de seleção de modelo. |
 | `OPENAI_MODEL_CHEAP` | Modelo do tier barato (padrão `gpt-4o-mini`). |
 | `OPENAI_MODEL_PREMIUM` | Modelo do tier premium (padrão `gpt-4o`). |
 | `OPENAI_MODEL_ESCALATION` | `false` desliga o retry no premium quando o parsing falha (padrão ligado). |
-| `DEEPSEEK_API_KEY` | Fornecedor alternativo de IA da `F04`; existe no `.env` local e no `.env.example`, ainda sem uso no código. |
+| `DEEPSEEK_MODEL` | Modelo do fornecedor alternativo de IA (padrão `deepseek-chat`). |
+| `DEEPSEEK_API_KEY` | Fornecedor alternativo de IA da `F04`; atende quando o principal falha ou fica sem saldo. |
+| `AI_FAILOVER_COOLDOWN_SECONDS` | Segundos em que o principal fica marcado indisponível depois de uma falha (padrão `60`; valor `<= 0` desliga o cooldown). |
 | `ENCRYPTION_KEY` | Existe só no `.env` local (não versionado), **ausente do `.env.example`** e **sem uso no código atual**. |
 
 ---
@@ -267,13 +269,36 @@ Relação: `training_plans 1:N training_sessions` (cascade).
 | `rejections` | jsonb nullable | Rejeições. |
 | `createdAt` | timestamptz | Auditoria. |
 
+#### `weekly_reviews`
+
+| Coluna | Tipo | Observação |
+| --- | --- | --- |
+| `id` | uuid PK | UUID v7. |
+| `userId` | uuid | Escopo do atleta (sem FK explícita). |
+| `planId` | uuid unique | FK `training_plans` com `ON DELETE CASCADE`; uma revisão por plano. |
+| `weekStart` | varchar | ISO da segunda-feira, cópia de `training_plans.weekStart`. |
+| `status` | varchar | `pending`, `partial`, `final` ou `failed`. |
+| `content` | jsonb nullable | `overview`, `wentWell[]`, `toImprove[]`, `goalLink` e `achievements[]` (citação determinística). |
+| `proposals` | jsonb nullable | Até 5 propostas validadas `{ key, sessionId, planId, weekStart, before, changes, reason }`; `key` é o hash hexadecimal curto de `sessionId`, `changes` e `generatedAt`, e `weekStart` é o ISO da semana de destino. |
+| `decisions` | jsonb nullable | Lista append-only `{ proposalKey, sessionId, planId, weekStart, changes, decision, reason: { proposal, athlete? }, decidedAt }`; o retrato preserva a proposta mesmo depois de regenerada. |
+| `includedActivityIds` | jsonb nullable | IDs das atividades no retrato da finalização, para a nota de atraso. |
+| `inputHash` | varchar nullable | Hash do insumo da última geração. |
+| `generatedAt` | timestamptz nullable | Última geração bem-sucedida. |
+| `finalizedAt` | timestamptz nullable | Primeira finalização; depois dela, texto e propostas não mudam. |
+| `createdAt`, `updatedAt` | timestamptz | Auditoria. |
+
+Índices: único em `planId`; composto em `(userId, weekStart)`.
+
 ### 4.2 Observações de modelagem
 
-- `goals.userId`, `training_plans.userId` e `coach_conversations.userId` são colunas UUID sem `@ManyToOne`; o filtro é feito na query.
+- `goals.userId`, `training_plans.userId`, `weekly_reviews.userId` e `coach_conversations.userId` são colunas UUID sem `@ManyToOne`; o filtro é feito na query.
 - `activities.userId` e `training_sessions.activityId` usam `@JoinColumn`, então o nome físico da coluna é `userId`/`activityId`.
 - A coluna `embedding` declara `length: 1563`, mas o modelo `text-embedding-3-small` gera 1536 dimensões. Tratar como dívida técnica.
 - `plannedWeeklyKm` é o volume planejado da semana em **metros**, apesar do nome; é derivado das sessões não-descanso, recalculado em edição e no ajuste de volume e normalizado na leitura.
 - Sessão `rest` nunca é concluída nem recebe vínculo; distância e pace planejados são zero. Planos antigos com descanso concluído ou vinculado são normalizados apenas na leitura: o banco continua com o estado antigo e não há script nem migration.
+- `weekly_reviews.planId` é único e cascateia com o plano: regenerar uma semana futura remove o plano e, com ele, a revisão daquela semana. `weekStart` é copiado do plano para ordenar e responder sem juntar com `training_plans`.
+- As métricas do balanço não são persistidas: volume, aderência, longão, qualidade, pace e atraso são recalculados na leitura a partir do banco. Só texto, propostas e decisões são artefatos.
+- `weekly_reviews.decisions` guarda o retrato da proposta no momento da decisão; atualizar as propostas vigentes não apaga o que o atleta já decidiu. A geração substitui `proposals` e nunca escreve `decisions`, e a `key` muda quando a proposta é regerada porque o `generatedAt` entra no hash. `includedActivityIds` é o retrato das atividades da finalização e o único sinal disponível para a nota de atividade atrasada, porque `activities` não registra a data de chegada.
 
 ---
 
@@ -487,6 +512,12 @@ Leitura: `findCurrent`, `findAll` e `findByWeek` normalizam sessão de descanso 
 distância/pace zero, realizados nulos) e devolvem `plannedWeeklyKm` como a soma das distâncias
 planejadas das sessões não-descanso, em metros; a normalização não grava no banco.
 
+Backfill da anotação: `findCurrent` e `findAll` disparam, sem `await`, a revisão da semana atual
+(§8.2) quando o plano está sem `focus` e sem `coachNotes` e há fornecedor de IA configurado; a
+resposta é a mesma e chega antes da revisão. `findAll` avalia só o plano cuja `weekStart` é a
+segunda-feira da semana corrente, dentro da lista já carregada, e `findByWeek` não dispara. A chave
+`ai:plan-review:attempt:<planId>` (§16) limita a uma tentativa por plano a cada 60 s.
+
 `PUT /training-plans/:planId/sessions/:sessionId/activity` recusa vínculo de atividade com sessão de
 descanso com `400` e `code: "REST_SESSION"`; desvincular continua permitido.
 
@@ -523,8 +554,37 @@ estado final, para não apagar dia, tipo ou distância nem corromper `plannedWee
    - Cria as sessões.
    - Persiste plano e sessões.
 10. Junta notas da primeira semana: calibração, padrão, meta e idade.
-11. Dispara enriquecimento por IA em background.
+11. Dispara enriquecimento por IA em background, que grava apenas anotações (abaixo).
 12. Faz backfill de atividades recentes (desde `startWeek - 1 dia`, até 50, só corrida, sem vínculo existente).
+
+Enriquecimento por IA (passo 11). É anotação, não mudança de plano (ADR-0002, HLD §9.7): monta
+o contexto do atleta pelo construtor puro `buildPlanReviewContext`
+(`src/training-plans/plan-review-context.ts`), compartilhado com o backfill da leitura, chama
+`AiService.generatePlanReview` e entrega a revisão ao construtor puro `buildPlanAnnotations`
+(`src/training-plans/plan-annotations.ts`). O construtor devolve somente as atualizações de `focus`,
+`coachNotes` (notas do plano) e `notes` (dicas do coach nas sessões), e o service apenas as aplica
+pelo mesmo `applyPlanAnnotations`, sem tocar distância, pace, dia, tipo ou conclusão. Ele trunca
+`focus` em 120 caracteres, `coachNotes` em 1.200 e `notes` em 500. A revisão de uma semana é casada
+pelo `weekStart` do plano; dica sem texto e revisão de semana sem plano não geram atualização. Sem
+nenhum fornecedor configurado, sem plano ou sem revisão, nada é gravado. Prompt, modelo e fluxo de
+propostas não fazem parte deste caminho.
+
+Backfill na leitura. Quando `findCurrent` ou `findAll` encontram o plano da semana atual sem `focus`
+e sem `coachNotes`, o backfill roda em background, sem alterar a resposta: resolve a meta por
+`plan.goalId` com escopo de usuário, refaz o perfil com `{ recentOnly: true }` e recalcula paces e
+`assessment` para o horizonte que resta até a meta
+(`max(ceil((targetDate − plan.weekStart) / 7 dias), 1)`). O contexto cobre só essa semana — o
+`weekStart` do plano, volume e longão somados das sessões persistidas e as sessões com dia, tipo, km e
+pace; `phase` sai nulo e `workouts` vazio porque a fase e os nomes de treino de qualidade não são
+persistidos. Usa o mesmo `generatePlanReview` e o mesmo `buildPlanAnnotations`, com `weekOneNotes`
+vazio, porque as notas de padrão e de meta só existem na geração. Aplica só `focus`, `coachNotes` e
+`notes`, via `applyPlanAnnotations`. Sem meta encontrada, sem fornecedor ou sem revisão, nada é
+gravado; falha de IA, banco ou Redis vai para o log e a leitura seguinte tenta de novo depois da
+trava.
+
+O `coachNotes` da primeira semana é montado com as notas de padrão e meta do passo anterior, o
+`overview` e o `rationale` da revisão; quando a revisão chega, essa escrita sobrescreve o valor do
+passo 10, e as notas de calibração e de idade permanecem apenas na geração.
 
 ### 8.3 Cálculo de paces
 
@@ -925,6 +985,16 @@ o backend faz uma segunda chamada pedindo **somente** o bloco `<proposta>`, sem 
 
 ### 11.7 Validação
 
+Arquivo: `src/coach/proposal-validation.service.ts` (`ProposalValidationService`), injetável e
+exportado pelo `CoachModule`. O método público recebe o `userId`, as propostas brutas do modelo e o
+mapa `número → sessionId` montado pelo contexto de quem chama (o chat ou o balanço semanal), e
+devolve as propostas validadas e as rejeições. Os dois caminhos usam a mesma regra: o `CoachService`
+só delega e não mantém cópia das validações, dos limites de §11.1 nem das mensagens abaixo.
+
+A mensagem do bloco malformado do chat (quando o modelo descreve mudanças sem um bloco válido) é
+exportada pelo `ProposalValidationService` e reusada pelo `CoachService` e pelo balanço; ela não muda
+de texto.
+
 Códigos de rejeição:
 
 | Código | Motivo |
@@ -943,6 +1013,9 @@ Regras adicionais:
 - Desativar treino: distância/pace enviados são ignorados.
 - Colisão de dia é avaliada no estado final do plano, não apenas dentro do lote.
 - Sessão repetida no mesmo pedido: só a primeira é considerada.
+- Lacuna conhecida (pré-existente): quando só a distância é reprovada pela política de idade, a
+  proposta hoje é aceita com `changes` vazio e `AGE_CAP` não é emitido. Corrigir a regra é tarefa
+  própria; a extração preserva o comportamento atual.
 
 ### 11.8 Streaming
 
@@ -956,11 +1029,176 @@ Regras adicionais:
 
 No frontend, `streamCoachMessage` lê o body via `ReadableStream`, separa frames por `\n\n` e faz o parse de `event:`/`data:`.
 
+Quando a resposta vem do fornecedor alternativo e é a primeira de um episódio de falha, o
+`CoachService` acrescenta ao final do texto a linha fixa em pt-BR de aviso de instabilidade. A linha
+é gravada junto com a mensagem e chega em `message.content` no `done`; não há campo nem evento novo.
+O aviso aparece uma vez por atleta por episódio, não se repete nas mensagens seguintes e é apagado
+quando o principal volta a atender um chat. Se os dois fornecedores falharem, a mensagem de erro em
+pt-BR não recebe o aviso.
+
+### 11.9 Balanço semanal
+
+Artefato: `weekly_reviews` (§4.1), uma linha por plano (`planId` único), com `weekStart` copiado do
+plano. O balanço não é mensagem do chat e não altera sessão: texto, métricas e conquista citada são
+conteúdo derivado; qualquer mudança de plano continua exigindo a edição do atleta (`LLD §8.8`,
+ADR-0002).
+
+`GET /weekly-reviews?weekStart=`:
+
+- autenticada; o usuário vem de `AuthSessionService.resolveUserId(req)` e o plano é buscado por
+  `userId` + `weekStart`;
+- `weekStart` aceita `YYYY-MM-DD` ou ISO completo; a data é lida no calendário local do servidor,
+  precisa ser segunda-feira e é normalizada para 00:00 local em `toISOString()`, o mesmo formato de
+  `training_plans.weekStart`; ausente, inválida ou não segunda → `400 INVALID_WEEK`;
+- a resposta é `{ weekStart, state, anchor, review }`; `state` é derivado e `review` traz `id`,
+  `weekStart`, `status`, `generatedAt`, `finalizedAt`, `content`, `metrics`, `proposals`,
+  `decisions` e `lateActivities`, com `null` ou lista vazia enquanto a parte correspondente não
+  existe;
+- responde sem esperar a IA; quando dispara uma geração, a revisão é gravada `pending` antes da
+  chamada e as leituras seguintes devolvem o mesmo `id`.
+
+`POST /weekly-reviews/generate`:
+
+- autenticada; o usuário vem de `AuthSessionService.resolveUserId(req)` e o plano é buscado por
+  `userId` + `weekStart`, como no `GET`;
+- o corpo é `{ weekStart }`, com a mesma leitura de data do `GET`; ausente, inválida ou não segunda →
+  `400 INVALID_WEEK`;
+- semana sem plano → `400 NO_PLAN`; semana futura → `200` com `state = "not_started"` e sem gerar;
+  revisão `final` → `200` com a revisão final, sem chamar a IA;
+- nos demais casos usa a mesma linha do plano (cria `pending` se não existir), grava `pending` antes
+  da chamada e dispara a geração em background; a resposta é a mesma forma do `GET`, com `200`;
+- o pedido explícito dispensa a âncora, mas não a semana começada, e nunca cria uma segunda revisão.
+
+`GET /weekly-reviews/latest`:
+
+- autenticada; o usuário vem de `AuthSessionService.resolveUserId(req)` e não há parâmetro de
+  entrada;
+- resolve a semana atual (segunda a domingo, horário local do servidor) e faz a mesma leitura do
+  `GET` por semana para ela, inclusive o disparo em background quando elegível; `currentWeek` traz
+  `{ weekStart, hasPlan, state }`, com `state` derivado igual ao daquela semana e `hasPlan` falso
+  quando não existe plano;
+- `review` é a revisão da semana atual quando ela existe; senão, a revisão persistida de maior
+  `weekStart` do atleta; senão, `null`. `weekStart` é a semana da revisão devolvida ou `null`;
+- a resposta é `{ review, weekStart, currentWeek }`, com `review` na mesma forma interna do `GET`
+  por semana, e responde `200` sem esperar a IA; não tem erro de entrada além do `401` de sessão
+  ausente, e a montagem da revisão mais recente mantém o `404` de integridade da visão.
+
+Estados derivados: `no_plan`, `not_started`, `waiting_anchor`, `pending`, `partial`, `final` e
+`failed`. Sem plano, `no_plan` tem precedência mesmo em semana futura; com plano e semana futura,
+`not_started`; `waiting_anchor` quando a semana começou, a âncora não foi cumprida e não há revisão;
+`final` quando a semana terminou e a revisão foi finalizada. `no_plan`, `not_started` e
+`waiting_anchor` não chamam a IA; `no_plan` e `not_started` não são persistidos.
+
+Âncora: a sessão `race` da semana, quando existe; senão a `long_run`. Cumprida é `completed = true`
+por pareamento (`LLD §8.9`). Sem `race` nem `long_run`, a âncora não existe.
+
+Geração na leitura: com plano, semana começada e âncora cumprida (ou semana já encerrada), o service
+cria a linha `pending` quando não existe revisão e dispara `generateWeeklyReview` sem `await`. A chave
+`weekly-review:attempt:<planId>` (`SET NX`, 60 s, §16) impede duas gerações simultâneas; com o Redis
+fora, a geração segue sem trava. Sucesso grava `content`, `generatedAt` e `inputHash` e deixa a
+revisão `partial` ou `final` (abaixo); `null` (sem fornecedor ou parsing inválido) ou exceção gravam
+`failed` e a leitura segue. A mensagem em pt-BR do estado `failed` é fixa e derivada do estado na
+resposta, não persistida.
+
+Ciclo de vida. A revisão já existente é atualizada na leitura quando:
+
+- o **hash de insumo** difere do `inputHash` gravado e a revisão ainda não é `final`. O hash é
+  calculado em toda leitura pela função pura usada na geração, sobre plano, sessões, atividades de
+  corrida da semana, meta, perfil, conquistas e até **três semanas seguintes** à avaliada; duas
+  leituras com o mesmo insumo não chamam a IA de novo. Atividade, pareamento, edição de sessão,
+  ajuste de volume, meta, perfil ou semana seguinte mudam o hash;
+- a semana terminou (`now >= weekEnd`) e a revisão ainda não é `final`: a primeira leitura depois do
+  domingo regenera uma vez para produzir o texto final;
+- a revisão está `failed` e passaram 60 s desde a última tentativa. A chave
+  `weekly-review:attempt:<planId>` arbitra a nova tentativa; dentro da janela, a leitura mantém
+  `failed` sem chamar a IA.
+
+Em uma atualização, a linha vai para `pending` antes da chamada e mantém `content`, `proposals` e
+`decisions` anteriores até a geração terminar. A revisão nunca regride de `final` para `partial`:
+desfazer a âncora ou editar a semana não faz uma revisão existente sumir nem voltar a
+`waiting_anchor`; ela só atualiza. Os estados `no_plan`, `not_started` e `waiting_anchor` continuam
+sem chamar a IA.
+
+Finalização. Quando a geração acontece com a semana encerrada, a revisão é gravada `final`,
+`finalizedAt` recebe o instante da primeira finalização e `includedActivityIds` recebe o retrato das
+atividades de corrida da semana. Depois disso, texto, propostas e decisões não mudam e as leituras
+seguintes não chamam a IA. As métricas continuam recalculadas a cada leitura a partir do banco;
+atividade que chegou depois do retrato entra nos números e em `lateActivities` (`{ count, note }`,
+com a nota em pt-BR), sem alterar `content`, `proposals` ou `decisions`. Sem `finalizedAt` ou sem
+atividade fora do retrato, `lateActivities` é `null`.
+
+Métricas. Calculadas em toda leitura por construtor puro, a partir do banco, nunca persistidas:
+
+| Métrica | Regra |
+| --- | --- |
+| Planejado e realizado | Volume planejado da soma das sessões não-descanso (metros) e realizado das atividades de corrida (`RUN_SPORTS`) com `start_date` em `[weekStart, weekEnd)`; `rest` não entra. |
+| Sessões | `plannedSessions` e `completedSessions` contam sessões não-descanso. |
+| Longão e qualidade | Sessão `long_run` e sessões `interval`/`tempo`/`fartlek`: `done` quando `completed` e a aderência de `assessAdherence` é `no_plano`/`proximo`, `swapped` quando `diferente`, `missed` quando não concluída com a semana encerrada e `pending` enquanto a semana está aberta. Aderência ausente ou zero em sessão concluída conta como `done`. |
+| Pace | Razão entre tempo e distância das sessões pareadas, ponderada por km; `planned` usa a distância planejada e `actual` a realizada. `null` sem sessão pareada. |
+| Atividades extras | Corridas da semana sem vínculo com sessão; entram no volume realizado e são contadas à parte. |
+| Semana vazia / sem corrida | `noRuns` quando não há atividade de corrida na janela; `noRunSessions` quando o plano não tem sessão de corrida. |
+| Conquista | `AchievementsService` filtrado por `earnedDate`/`achievedAt` dentro da janela; a lista é montada pelo servidor e não depende da prosa do modelo. |
+
+Contexto e prompt. `weekly-review-context.ts` é puro e monta, a partir de plano, sessões,
+atividades, meta, perfil (`AthleteProfileService`), política de idade, alertas de saúde
+(`HealthAlertsService`), conquistas da semana e métricas, o JSON enviado ao modelo e o hash
+determinístico do insumo (mesma entrada em qualquer ordem → mesmo hash). A tarefa `weekly_review`
+(§12) usa tier premium (§12.1), temperatura 0.2, timeout 45 s e teto de 2.000 tokens. O parser exige
+`overview`, `wentWell[]`, `toImprove[]` e `goalLink`; saída inválida vira `failed`. O prompt proíbe
+diagnóstico, pede para reconhecer o que foi cumprido ou superado, citar a conquista quando o contexto
+trouxer, dizer que não houve corrida quando `noRuns` e que não havia o que comparar quando
+`noRunSessions`.
+
+Propostas. O contexto inclui `proximasSemanas`, com as sessões futuras das até três semanas
+seguintes à avaliada numeradas em ordem de `weekStart` e `dayOrder`. A semana avaliada, as semanas
+anteriores e os dias já passados não recebem número. O descanso entra numerado para ativação; uma
+mudança de dia/notas que não o ative segue a mesma validação do chat e pode ser aceita. A proposta
+que transforma um treino em descanso numera o treino, não o descanso resultante. O prompt pede
+`proposals[]` na mesma saída JSON do texto, com o formato do
+bloco `<proposta>` (até 5 itens, uma sessão por item, `type`/`plannedDistance`/`plannedPace`/`day`/
+`notes` e `reason`). O parser reusa `sanitizeChanges` e `parseProposalItem`, limita a
+`MAX_COACH_PROPOSALS` e separa as propostas malformadas do texto válido. O service chama
+`ProposalValidationService.validateProposals(userId, raw, mapa número → sessionId)` (§11.7); a
+proposta aceita ganha `key`, `planId` e `weekStart` de destino e entra em `proposals`; a recusada é
+descartada e registrada no log com o código e a mensagem do chat, sem campo de rejeição na resposta.
+Se o parser marcar o bloco como malformado, o service registra a rejeição `MALFORMED` com a mensagem
+compartilhada de §11.7 e não persiste proposta alguma daquele bloco.
+A `key` é os 12 primeiros caracteres hexadecimais do SHA-256 canônico de `{ sessionId, changes,
+generatedAt }`, segura para a URL e estável enquanto aquela geração existir. A geração substitui
+`proposals`; uma revisão `final` mantém as propostas congeladas.
+
+Decisões. `POST /weekly-reviews/:reviewId/proposals/:proposalKey/decision`:
+
+- autenticada; revisão buscada por `id` + `userId`, com `404` para revisão inexistente, malformada ou
+  de outro atleta;
+- o corpo é `{ decision: "applied" | "rejected", reason?: string }`; `decision` é obrigatório e
+  `reason` é limitado a 500 caracteres, validado por DTO;
+- chave já presente em `decisions` → `400 PROPOSAL_DECIDED`; chave fora de `proposals` →
+  `400 PROPOSAL_NOT_FOUND`;
+- a decisão é anexada a `decisions` como `{ proposalKey, sessionId, planId, weekStart, changes,
+  decision, reason: { proposal, athlete? }, decidedAt }`; o motivo da proposta vem do retrato e o do
+  atleta só existe quando ele escreve;
+- a resposta é a mesma visão do `GET` (`{ weekStart, state, anchor, review }`), montada sem disparar
+  geração; `proposals` e o plano não mudam;
+- a revisão `final` continua aceitando decisão; `pending` e `failed` mantêm as propostas anteriores
+  visíveis, mas o cartão só oferece ação em `partial` e `final`;
+- a geração nunca escreve `decisions`, então o histórico append-only sobrevive à atualização das
+  propostas. Aplicar é uma sequência do cliente: `PUT /training-plans/:planId/sessions/:sessionId`
+  (§8.8) e, só no sucesso, a decisão `applied`. O servidor da decisão não altera sessão; a falha da
+  segunda chamada deixa o plano alterado sem histórico (§20).
+
 ---
 
 ## 12. AI service
 
-Arquivos: `src/ai/ai.service.ts` (prompts, parsing e chamadas) e `src/ai/model-router.ts` (seleção de modelo).
+Arquivos: `src/ai/ai-provider.ts` (contrato da porta e erro tipado de indisponibilidade),
+`src/ai/provider-runtime.ts` (timeout e tradução de falha comuns aos adaptadores),
+`src/ai/openai-provider.ts` (adaptador do fornecedor principal, roteamento e embeddings),
+`src/ai/deepseek-provider.ts` (adaptador do fornecedor alternativo),
+`src/ai/ai-failover.service.ts` (ordem dos fornecedores, troca, cooldown, sonda e volta),
+`src/ai/ai-provider-state.service.ts` (chaves `ai:*` do estado do fornecedor),
+`src/ai/ai.service.ts` (prompts, sinais, parsing, escalonamento e log) e `src/ai/model-router.ts`
+(seleção de modelo).
 
 | Função | Tarefa | Tier padrão | Temperatura | Timeout | Max tokens |
 | --- | --- | --- | --- | --- | --- |
@@ -969,25 +1207,73 @@ Arquivos: `src/ai/ai.service.ts` (prompts, parsing e chamadas) e `src/ai/model-r
 | `generateCoachReplyStream` | `coach_reply` | auto (cheap/premium) | 0.3 | 60 s | 1.400 |
 | `generateActivityInsight` | `activity_insight` | auto (cheap/premium) | 0.3 | 30 s | 900 |
 | `generatePlanReview` | `plan_review` | premium | 0.2 | 45 s | 2.000 |
+| `generateWeeklyReview` | `weekly_review` | premium | 0.2 | 45 s | 2.000 |
 | `classifyActivityMatch` | `activity_match` | cheap | 0 | 20 s | 300 |
 
-Sem `OPENAI_API_KEY`, as funções retornam `null` (e o fluxo segue sem IA).
+Sem nenhum fornecedor configurado (`OPENAI_API_KEY` ou `DEEPSEEK_API_KEY`), as funções retornam
+`null` (e o fluxo segue sem IA). Cada texto da tabela pode ser atendido pelo fornecedor alternativo,
+com o mesmo prompt, temperatura, teto de tokens e timeout; o embedding é a exceção e continua só no
+principal.
+
+**Porta (`AiProvider`).** Todo texto gerado por IA é pedido pela porta `src/ai/ai-provider.ts`; o
+`AiFailoverService` (`src/ai/ai-failover.service.ts`) é a implementação registrada na porta e
+escolhe entre o `OpenAiProvider` (`src/ai/openai-provider.ts`), principal, e o `DeepSeekProvider`
+(`src/ai/deepseek-provider.ts`), alternativo. O `AiService` monta prompt e mensagens, pede o tier à
+porta e delega transporte, teto e timeout ao adaptador; nenhum service de domínio importa SDK de
+fornecedor.
+
+| Peça | Conteúdo |
+| --- | --- |
+| `AiProviderRequest` | `task`, `messages` (`{ role: 'system' \| 'user' \| 'assistant', content }`), `temperature`, `maxTokens`, `timeoutMs` e `routing` com os sinais de §12.1 |
+| `AiProviderResult` | `text`, `decision` (`tier`, `model`, `reason`), `usage` e `provider` (`openai` ou `deepseek`) |
+| `AiProvider` | métodos `decide(request)`, `complete(request, tier)`, `stream(request, tier)` com `onToken`, `canEscalate(provider)` e `isConfigured()` |
+| `AiProviderUnavailableError` | `provider`, `reason` (`http`, `transport`, `timeout` ou `empty`), `status` e `cause` |
+
+- O adaptador converte `messages` em `SystemMessage`/`HumanMessage`/`AIMessage`, aplica `maxTokens`
+  ao `ChatOpenAI` e aborta a chamada em `timeoutMs`; valor `<= 0` desliga o timeout. Timeout e
+  tradução de falha vivem em `provider-runtime.ts` e valem para os dois adaptadores.
+- Transporte, timeout e resposta HTTP não-2xx viram `AiProviderUnavailableError`. A política de
+  troca de fornecedor não vive no adaptador: o `AiFailoverService` classifica a falha (§12.1).
+- Resposta `2xx` vazia não vira erro no adaptador: em `complete`, o failover a trata como
+  indisponibilidade (`reason: 'empty'`) e troca de fornecedor; no streaming, o texto vazio segue o
+  fluxo.
+- `decide` usa `AiModelRouter.decide` e emite o log de decisão
+  (`[ai] task=... tier=... model=... reason=...`); o failover delega `decide` ao principal — o tier
+  é uma escolha do OpenAI — e `canEscalate(provider)` ao adaptador que atendeu ou falhou.
+- `isConfigured()` responde pela chave de cada adaptador e é o gate de "há IA configurada" usado
+  pelo `AiService` e pelo `enrichPlanWithAi`.
+- Embeddings ficam **fora** da porta: `OpenAiProvider.createEmbedding(text)`
+  (`text-embedding-3-small`) é chamado por `AiService.createEmbedding`, e a falha dele não
+  interrompe o fluxo da corrida (§6.3). O alternativo não gera vetor.
+- `AiModule` registra `AiModelRouter`, `OpenAiProvider`, `DeepSeekProvider`,
+  `AiProviderStateService` e `AiFailoverService`, registra a porta como
+  `useExisting: AiFailoverService`, importa `RedisModule` e exporta `AiService` e
+  `AiProviderStateService`.
 
 ### 12.1 Roteamento de modelos
 
-`AiModelRouter` (`src/ai/model-router.ts`) escolhe o tier antes da chamada, sem custo adicional de classificação:
+`AiModelRouter` (`src/ai/model-router.ts`) escolhe o tier antes da chamada, sem custo adicional de
+classificação. Depois da porta, o router é usado **só pelo adaptador principal** (`OpenAiProvider`):
+o `AiService` não o injeta e fala com a porta.
 
 - `OPENAI_MODEL_ROUTING=auto` (padrão): decide por tarefa/complexidade; `cheap` ou `premium` forçam o tier.
 - Nomes: `OPENAI_MODEL_CHEAP` (padrão `gpt-4o-mini`) e `OPENAI_MODEL_PREMIUM` (padrão `gpt-4o`).
 - Regras (`decide`):
   - `activity_match`, `generic` → cheap;
   - `plan_review` → premium;
+  - `weekly_review` → premium;
   - `activity_insight` → premium se houver sinal de saúde ou contexto > 6.000 caracteres; senão cheap;
   - `coach_reply` → premium se houver sinal de saúde, intenção de mudar o plano, contexto > 8.000 caracteres ou histórico > 12 mensagens; senão cheap.
-- Sinais textuais: `PLAN_CHANGE_PATTERN` (mudar, ajustar, trocar, reduzir, ativar etc.) e `HEALTH_SIGNAL_PATTERN` (dor, lesão, sintoma, saúde, alerta etc.).
-- `RunnableBranch` do LangChain roteia para `ChatOpenAI` cheap ou premium preservando streaming.
-- Escalonamento: em `invokeParsed`, se o cheap devolver saída que não passa no parser, uma única nova chamada usa o premium (`OPENAI_MODEL_ESCALATION=false` desliga). No streaming, o fallback premium só ocorre se nenhum token foi emitido.
-- Uso: `console.info('[ai] task=... tier=... model=... usage=...')` quando a OpenAI retorna `usage_metadata`.
+- Sinais textuais: `PLAN_CHANGE_PATTERN` (mudar, ajustar, trocar, reduzir, ativar etc.) e `HEALTH_SIGNAL_PATTERN` (dor, lesão, sintoma, saúde, alerta etc.), disponíveis como funções exportadas (`hasPlanChangeIntent`, `hasHealthSignal`) além dos métodos da classe; o `AiService` usa as funções para montar `routing`.
+- O adaptador cria o `ChatOpenAI` do tier decidido com `createModel(tier, task, temperature, maxTokens)`; o streaming continua suportado pelo `stream` do modelo.
+- Teto por tarefa: `MAX_TOKENS_BY_TASK` é exportado; o `AiService` envia o teto no pedido e o adaptador o aplica ao modelo, sem segunda tabela.
+- Escalonamento: em `invokeParsed`, se o cheap devolver saída que não passa no parser, uma única nova chamada usa o premium (`OPENAI_MODEL_ESCALATION=false` desliga). No streaming, o fallback premium só ocorre se nenhum token foi emitido. O escalonamento existe só no principal: `canEscalate(provider)` responde `false` para o alternativo, que tem um modelo único.
+- Fornecedor: a chamada começa no principal e o `AiFailoverService` troca para o alternativo quando a falha é de transporte, timeout, HTTP `401`, `402`, `403`, `429` ou `5xx`, ou resposta vazia em `complete`. HTTP fora dessa lista e falha de parsing não trocam de fornecedor.
+- Indisponibilidade: depois da falha que troca, o principal fica marcado em `ai:provider:primary:down` por `AI_FAILOVER_COOLDOWN_SECONDS` e as chamadas dentro do prazo vão direto ao alternativo. Vencido o prazo, a chamada seguinte sonda o principal; no sucesso, a marca é apagada e ele volta a atender; na falha, a marca é renovada.
+- Falha dupla: com o alternativo também falhando, a chamada devolve o erro do alternativo, a marca é apagada e a chamada seguinte volta a tentar o principal primeiro. No streaming, a troca só acontece antes do primeiro token; depois dele, o texto parcial é mantido e o fluxo termina como hoje.
+- Configuração: sem `OPENAI_API_KEY`, o alternativo atende desde a primeira chamada e nenhuma marca é gravada; com apenas o principal configurado, ele é tentado mesmo com a marca; com o Redis fora, a marca é ignorada e o principal é tentado a cada chamada.
+- Alternativo: modelo único (`DEEPSEEK_MODEL`, padrão `deepseek-chat`) em `https://api.deepseek.com`, sem tier e com `streamUsage: false` no streaming; a temperatura, o teto e o timeout são os do pedido.
+- Uso: `console.info('[ai] task=... tier=... model=... provider=... usage=...')` quando o fornecedor retorna `usage_metadata`; a linha de decisão continua sendo a do roteador do principal.
 
 ### 12.2 Onde o custo é consumido
 
@@ -995,18 +1281,25 @@ Sem `OPENAI_API_KEY`, as funções retornam `null` (e o fluxo segue sem IA).
 | --- | --- | --- |
 | Ingestão/resync de atividade | Por atividade nova | 1 embedding + 1 insight (se ainda não houver insight `completed`) |
 | Geração/regeneração de plano | Por meta/plano | 1 análise de plano (premium) + enriquecimento das sessões |
+| Balanço semanal | Por semana do plano, na primeira leitura elegível | 1 análise do balanço (premium) |
 | Chat do coach | Por mensagem | 1 resposta (+ eventual retry de proposta ou fallback premium) |
 | Pareamento de atividade | Quando o score heurístico é ambíguo | 1 classificação cheap (às vezes premium por escalonamento) |
 
 - O histórico do chat é limitado a 20 mensagens, mas o contexto inclui perfil, metas, 3 planos futuros e 10 atividades recentes.
+- Cada chamada da tabela começa pelo principal e pode ser atendida pelo alternativo quando o principal está marcado indisponível: o custo muda de fornecedor, não o fluxo. O embedding continua só no principal, então uma corrida sem OpenAI não ganha vetor e o fluxo segue (§6.3).
 - Não há orçamento por usuário nem cache de respostas do chat; insights e embeddings já são persistidos e reaproveitados.
 - O resync evita regenerar insight quando o registro está `completed`.
+- O balanço semanal não tem cron: o custo é pago na primeira leitura elegível de cada semana do
+  plano. O hash de insumo evita repetir com a mesma entrada e a trava de 60 s limita a corrida entre
+  leituras concorrentes; abrir muitas semanas antigas gera uma chamada por semana.
 
 Parsing:
 
 - `parseActivityInsight`: extrai o primeiro `{` até o último `}`, valida `summary`, `performance` e `workoutType`; `tips` vira array de até 6 strings.
 - `splitCoachReply`: descrito em 11.5.
 - `generatePlanReview`: JSON com `overview` e `weeks[]`.
+- `generateWeeklyReview`: JSON com `overview`, `wentWell[]`, `toImprove[]` e `goalLink`; a conquista
+  entra pelo campo determinístico montado pelo servidor, não pelo texto do modelo.
 
 ---
 
@@ -1124,8 +1417,14 @@ Arquivo: `src/achievements/achievement-rules.ts`.
 | `strava:events` | fila de eventos | sem TTL |
 | `strava:events:failed` | eventos que falharam | sem TTL |
 | `strava:evt:<...>` | deduplicação de webhook | 1 h |
+| `ai:provider:primary:down` | instante (ms) de expiração da indisponibilidade do fornecedor principal | `AI_FAILOVER_COOLDOWN_SECONDS` |
+| `ai:provider:notice:<userId>` | identificador do episódio (o instante de expiração de `ai:provider:primary:down`) em que o aviso único do chat já foi mostrado | 7 dias; apagada quando o principal atende |
+| `ai:plan-review:attempt:<planId>` | instante da tentativa de backfill da anotação do plano | 60 s |
+| `weekly-review:attempt:<planId>` | instante da tentativa de geração do balanço semanal | 60 s |
 
 `RedisService` expõe `set`, `get`, `del`, `setNx`, `lpush`, `rpop` e `llen`.
+
+`AiProviderStateService` agrupa as chaves `ai:*` do estado do fornecedor. Toda leitura e escrita tolera Redis fora: a marca é ignorada e o principal volta a ser tentado a cada chamada, porque indisponibilidade de cache não pode derrubar a IA. A chave de aviso é consumida pelo `CoachService` quando a resposta do chat vem do alternativo e apagada quando o principal atende; com o Redis fora, o aviso é omitido em vez de arriscar repetição. A chave de tentativa do backfill é gravada pelo `TrainingPlansService` com `setNx` antes de disparar a revisão; com o Redis fora, a tentativa é liberada, porque perder o cache no máximo repete um backfill. A chave `weekly-review:attempt` é gravada pelo `WeeklyReviewsService` com a mesma tolerância: sem Redis, duas leituras próximas podem disparar duas gerações, sem corromper a linha única do plano. A mesma chave separa as tentativas de uma revisão `failed`: o service só volta a marcar `pending` depois de 60 s, e uma nova tentativa dentro da janela é ignorada.
 
 ---
 
@@ -1167,9 +1466,10 @@ Arquivo: `src/achievements/achievement-rules.ts`.
 
 Módulos por domínio:
 
-- `activities.ts`, `training.ts`, `insights.ts`, `coach.ts`, `achievements.ts`, `analytics.ts`, `goals.ts`, `health.ts`, `users.ts`, `auth.ts`.
+- `activities.ts`, `training.ts`, `insights.ts`, `coach.ts`, `achievements.ts`, `analytics.ts`, `goals.ts`, `health.ts`, `users.ts`, `auth.ts`, `weekly-reviews.ts`.
 - Muitos métodos capturam erro e retornam `null`/`[]` para simplificar estados de página.
-- `training.ts`: `updateSession`, `applySessionChange` e `applySessionsBatch` devolvem `{ ok, status?, code?, message? }`, com a mensagem do servidor quando o corpo do erro traz `code` (erro de regra); o fallback por status vale quando o corpo não é JSON ou não traz `code`.
+- `training.ts`: `updateSession`, `applySessionChange` e `applySessionsBatch` devolvem `{ ok, status?, code?, message? }`, com a mensagem do servidor quando o corpo do erro traz `code` (erro de regra); o fallback por status vale quando o corpo não é JSON ou não traz `code`. `getAllPlansResult` devolve `{ plans, error }` para a página do plano distinguir falha de lista vazia; `getAllPlans` continua devolvendo só a lista.
+- `weekly-reviews.ts`: `getWeeklyReview`, `getLatestWeeklyReview`, `generateWeeklyReview` e `decideWeeklyReviewProposal`; `getLatestWeeklyReview` devolve a revisão mais recente e o estado da semana atual para o dashboard, e a decisão devolve a visão atualizada ou `{ ok, status?, code?, message? }`, com a mensagem do servidor para `PROPOSAL_NOT_FOUND`, `PROPOSAL_DECIDED` e `404`.
 
 ### 17.4 Chat do coach
 
@@ -1182,7 +1482,10 @@ Módulos por domínio:
 `coach/chat/page.tsx`:
 
 - Exibe mensagens em markdown (`react-markdown` + `remark-gfm`).
+- O aviso único de instabilidade chega dentro de `message.content`; a página continua renderizando o
+  markdown e nenhum campo, componente ou evento muda.
 - Renderiza cards de proposta com diff e botões aplicar/descartar.
+- O card de proposta vive em `components/ui/proposal-card.tsx`, é reusado pelo balanço e mantém o mesmo diff, botões e mensagens; no chat, `Descartar` continua sendo local.
 - Aplica uma proposta via `applySessionChange` ou todas via `applySessionsBatch`.
 - Mostra rejeições e mensagens de erro.
 
@@ -1197,7 +1500,9 @@ Módulos por domínio:
 
 Componentes em `src/components/ui`:
 
-- `button`, `performance-card`, `data-display`, `stat-item`, `metric-chip`, `progress-bar`, `alert-dialog`, `insight-sections`, `health-alerts`.
+- `button`, `performance-card`, `data-display`, `stat-item`, `metric-chip`, `progress-bar`, `alert-dialog`, `insight-sections`, `health-alerts`, `weekly-review-card`, `proposal-card`.
+- `weekly-review-card`: cartão do balanço na semana expandida do plano, com métricas, leitura, conquista, a nota de atividade atrasada, as propostas das semanas seguintes com aplicar/rejeitar e o histórico de decisões, além dos estados de carregamento, `waiting_anchor`, `pending`, `partial`, `final` e `failed`, com as ações de pedir o balanço, atualizar e tentar de novo; consulta uma semana por vez e volta a consultar enquanto o estado for `pending`.
+- `proposal-card`: diff de uma proposta (`before` e `changes`), motivo, estados `applied`, `discarded`, `rejected` e `error`; recebe só os campos de exibição e callbacks, e o motivo opcional de rejeição aparece quando a tela habilita.
 
 Constantes visuais:
 
@@ -1209,8 +1514,8 @@ Constantes visuais:
 
 | Página | Fontes de dados |
 | --- | --- |
-| Dashboard | `getActivities`, `getTrainingPlan`, `getPlanByWeek`, `getWeeklyStats`, `getHealthOverview`. |
-| Plano | `getAllPlans`, `regeneratePlan`, `updateSession`, `linkSessionActivity`, `getHealthPolicy`. |
+| Dashboard | `getActivities`, `getTrainingPlan`, `getPlanByWeek`, `getWeeklyStats`, `getHealthOverview`, `getLatestWeeklyReview`. |
+| Plano | `getAllPlans`, `regeneratePlan`, `updateSession`, `linkSessionActivity`, `getHealthPolicy`, `getWeeklyReview`, `generateWeeklyReview`, `decideWeeklyReviewProposal`, `applySessionChange`. |
 | Atividades | `getActivitiesPaginated`, `getActivityYears`. |
 | Detalhe | `getActivity`, `getActivityInsight`, `generateActivityInsight`, `getHealthOverview`. |
 | Análises | `getAllActivities` (apenas elevação total); gráficos usam constantes estáticas. |
@@ -1222,6 +1527,10 @@ Constantes visuais:
 | Coach | `getConversations`, `getConversationMessages`, `streamCoachMessage`, `applySessionChange`, `applySessionsBatch`. |
 
 Plano e Dashboard exibem o mesmo total planejado da semana, lido de `plannedWeeklyKm` do plano (em metros); nenhuma tela soma as sessões por conta própria. O realizado do Dashboard continua vindo de `getWeeklyStats` (`/analytics/weekly`, campo `totalDistance`) e aparece rotulado como realizado. A recusa de uma edição devolve `{ status, message, code }` e é exibida no cartão da sessão (`AGE_POLICY`, `DAY_COLLISION`, `REST_SESSION`); o cartão da proposta do coach mostra a mesma mensagem do servidor ao aplicar uma proposta.
+
+O balanço é pedido uma vez por semana, só quando a semana está expandida (`GET /weekly-reviews?weekStart=`); nenhuma lista carrega o balanço de todas as semanas. O cartão pede o balanço sob demanda (`POST /weekly-reviews/generate`) antes da âncora, durante a semana ou depois de uma falha. Enquanto o estado for `pending`, o cartão consulta de novo a cada 3 s, por até 60 s; depois disso mostra o estado com um botão de atualizar. `no_plan` e `not_started` não renderizam cartão. As propostas aparecem no cartão em `partial` e `final`: aplicar chama `applySessionChange` e, no sucesso, registra `applied`; rejeitar registra `rejected` com motivo opcional. A decisão atualiza a mesma visão, e as decisões já tomadas aparecem no lugar dos botões.
+
+O Dashboard consulta `getLatestWeeklyReview` uma vez: com `review`, mostra o cartão de descoberta com a semana e o estado e liga para `/training-plan?week=<weekStart>`; sem revisão e com `currentWeek.hasPlan` falso, mostra o bloco vazio com os caminhos para criar a meta (`/goal`) e gerar o plano (`/training-plan`); sem revisão e com plano, não renderiza cartão. O Plano lê `?week=` na carga, ativa o histórico quando a semana é passada e expande a semana indicada, na página em que ela estiver; parâmetro ausente, inválido ou fora dos planos cai no comportamento atual de focar a semana atual. A comparação de semana normaliza `YYYY-MM-DD` como data local, para o parâmetro não deslocar de dia em fusos negativos. A carga da lista no Plano tem estado de carregamento em pt-BR e, quando `getAllPlansResult` sinaliza falha, um erro com "Tentar novamente"; lista vazia continua com o bloco "Nenhum plano ainda". Quando a semana atual não tem plano, o Plano mostra o bloco vazio com os caminhos para criar ou gerar o plano, sem inventar balanço.
 
 ---
 
@@ -1341,6 +1650,10 @@ corrigir sem pedido explícito.
 5. Se gerar proposta, validar no service de domínio antes de expor.
 6. Documentar os limites, timeouts, tier e códigos de rejeição no LLD.
 
+O balanço semanal (`weekly_review`, §11.9) segue esta receita: contexto puro em
+`weekly-review-context.ts`, prompt e parser no `AiService`, tarefa declarada em `AiTask`, tier em
+`decide` e teto em `MAX_TOKENS_BY_TASK`, sem nenhuma escrita de sessão.
+
 ---
 
 ## 20. Lacunas e cuidados conhecidos
@@ -1348,6 +1661,7 @@ corrigir sem pedido explícito.
 - **Dados estáticos em Análises**: os gráficos de distância semanal, ritmo e zonas de FC ainda usam constantes de demonstração.
 - **Embedding sem busca**: o vetor é gerado apenas no `create` manual (`POST /activities`); webhook/resync usam `upsert` com `generateAI = false` e não geram embedding. Não há consulta por similaridade.
 - **Dimensão do vetor**: `1563` na entidade vs `1536` do modelo.
+- **Embedding só no principal**: o fornecedor alternativo não gera vetor; com o principal fora, a corrida não ganha embedding e o fluxo segue. A busca semântica continua fora de escopo.
 - **Sincronização no login**: `UsersService.createOrUpdate` importa todo o histórico; em contas grandes pode demorar.
 - **Worker do webhook**: roda no processo da API; não há garantia de processamento único entre múltiplas instâncias (a fila Redis evita perda, mas não coordena concorrência).
 - **Eventos falhos**: ficam em `strava:events:failed` sem painel/retry automático.
@@ -1355,7 +1669,7 @@ corrigir sem pedido explícito.
 - **Atividade legada sem dono**: como `findByStravaId` e `upsert` resolvem pelo par `activityStravaId` + dono, uma atividade gravada sem `userId` (legado anterior ao escopo por usuário) fica invisível para a ingestão: não é atualizada nem apagada pelo webhook, e o ID bloqueia a criação de um registro novo por causa da coluna única. Não há script nem migration para reatribuí-la.
 - **Consentimento de saúde**: as políticas de idade são aplicadas mesmo sem consentimento registrado.
 - **`ENCRYPTION_KEY`**: variável existente só no `.env` local (ausente do `.env.example`), sem uso no código.
-- **Observabilidade**: apenas logs de erro; sem métricas ou tracing.
+- **Observabilidade**: apenas logs (`console.info`, `console.warn` e `console.error`); o log de uso de IA registra o fornecedor que atendeu (`provider=...`), mas não há métricas, tracing nem alerta de disponibilidade por fornecedor.
 - **Testes do backend**: baseline com 3 suítes falhando por DI (`insights.service.spec` já passa); o CI as ignora até serem corrigidas.
 - **Lint do backend**: baseline com erros pré-existentes; o CI faz lint apenas dos arquivos TS alterados.
 - **Lint do frontend**: não configurado.
@@ -1364,6 +1678,10 @@ corrigir sem pedido explícito.
 - **Descanso legado**: planos já gravados com sessão de descanso concluída ou com vínculo são normalizados apenas na leitura; o banco continua com o estado antigo e não há script nem migration.
 - **Unidade de `plannedWeeklyKm`**: o nome diz “Km”, mas o valor está em metros e é derivado das sessões; quem ler o campo precisa tratar a unidade.
 - **Trava só nas rotas de edição**: `PUT .../sessions/:sessionId` e `PUT .../sessions/batch` travam a linha do plano; geração, pareamento e ajuste de volume não travam, então uma geração concorrente com uma edição pode sobrescrever a semana em edição.
+- **Custo do backfill em leitura**: cada plano da semana atual sem `focus` e `coachNotes` pode gerar uma revisão por minuto enquanto for aberto. A trava de 60 s, o recorte da semana atual e a condição de anotação ausente limitam o gasto; se o fornecedor nunca voltar, a leitura continua rápida porque o disparo não tem `await`.
+- **Balanço semanal sem cron**: o artefato nasce, é atualizado e finaliza na leitura, ou no pedido explícito, sem agendador. Abrir muitas semanas antigas elegíveis gera uma chamada premium por semana; o hash de insumo e a trava de 60 s limitam repetição com a mesma entrada, mas não há orçamento por atleta. A finalização depende de alguém abrir a semana depois do domingo; uma atividade que chega antes dessa primeira leitura entra no retrato final sem a nota de atraso.
+- **Aplicação de proposta não atômica**: o `PUT` da sessão muda o plano e a decisão `applied` é registrada numa segunda chamada; se a segunda falhar, o plano mudou sem histórico. A tela permite reenviar enquanto a proposta vigente existir, e um endpoint próprio de aplicação ficou descartado.
+- **Proposta que envelhece**: a proposta é validada na geração, mas pode apontar para uma sessão editada ou passada antes do clique. A tela só oferece semanas futuras e o `PUT` revalida dia, idade, volume e qualidade, mas não recusa sessão passada; o chat tem a mesma lacuna.
 - **Sem índice único de dia**: a garantia de dia único na edição é da validação no estado final dentro da transação; o armazenamento continua sem restrição, e a garantia de banco segue com a feature de migrations.
 - **Ordem de trava no ajuste de volume**: o ajuste grava as sessões antes de atualizar o plano, ao contrário da edição (plano → sessões); uma edição concorrente com o pareamento da mesma sessão pode, em tese, ser abortada pelo Postgres por deadlock, sem deixar dado inconsistente.
 
