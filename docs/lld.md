@@ -1009,6 +1009,9 @@ Regras adicionais:
 - Desativar treino: distância/pace enviados são ignorados.
 - Colisão de dia é avaliada no estado final do plano, não apenas dentro do lote.
 - Sessão repetida no mesmo pedido: só a primeira é considerada.
+- Lacuna conhecida (pré-existente): quando só a distância é reprovada pela política de idade, a
+  proposta hoje é aceita com `changes` vazio e `AGE_CAP` não é emitido. Corrigir a regra é tarefa
+  própria; a extração preserva o comportamento atual.
 
 ### 11.8 Streaming
 

@@ -1,6 +1,6 @@
 # 01: Validação de propostas compartilhada
 
-**Status:** em andamento
+**Status:** concluída
 
 **Objetivo:** O chat e o balanço semanal validam propostas com a mesma regra, os mesmos códigos e as mesmas mensagens, sem duas cópias da validação.
 
@@ -14,7 +14,7 @@
 
 ## Critérios de aceite
 
-- [ ] **CA1** · O chat continua aceitando e recusando as mesmas propostas, com os mesmos códigos (`INVALID_SESSION`, `PAST_OR_REST`, `OUT_OF_RANGE`, `AGE_CAP`, `EMPTY_CHANGES`, `MALFORMED`, `DAY_COLLISION`) e as mesmas mensagens em pt-BR.
-- [ ] **CA2** · A validação é um serviço injetável, usado pelo `CoachService` e exportado pelo módulo `coach`, pronto para o balanço consumir com o mapa de sessões montado pelo contexto.
-- [ ] **CA3** · `src/coach/coach.service.spec.ts` passa sem mudança de expectativa; `npx jest src/coach/coach.service.spec.ts`, `npx eslint` nos arquivos tocados e `npm run build` passam.
-- [ ] **CA4** · Nenhuma regra de validação permanece duplicada no `CoachService`; a regra exposta é única e os limites não mudam.
+- [x] **CA1** · O chat continua aceitando e recusando as mesmas propostas, com os mesmos códigos (`INVALID_SESSION`, `PAST_OR_REST`, `OUT_OF_RANGE`, `AGE_CAP`, `EMPTY_CHANGES`, `MALFORMED`, `DAY_COLLISION`) e as mesmas mensagens em pt-BR.
+- [x] **CA2** · A validação é um serviço injetável, usado pelo `CoachService` e exportado pelo módulo `coach`, pronto para o balanço consumir com o mapa de sessões montado pelo contexto.
+- [x] **CA3** · `src/coach/coach.service.spec.ts` passa sem mudança de expectativa; `npx jest src/coach/coach.service.spec.ts`, `npx eslint` nos arquivos tocados e `npm run build` passam.
+- [x] **CA4** · Nenhuma regra de validação permanece duplicada no `CoachService`; a regra exposta é única e os limites não mudam.

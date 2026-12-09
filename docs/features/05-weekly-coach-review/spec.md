@@ -510,6 +510,7 @@ por `04`. O formato do link `?week=` nasce em `05` (único consumidor).
 | `weekly-review-context` (puro) | `src/weekly-reviews/weekly-review-context.spec.ts` | métricas, aderência de longão/qualidade, pace, hash determinístico, conquista da semana, mapa de propostas |
 | `AiService` (parser da tarefa já existente) | `src/ai/ai.service.spec.ts` | JSON válido, JSON inválido, limite de 5 propostas, campos de texto |
 | `CoachService` (spec existente) | `src/coach/coach.service.spec.ts` | a extração da validação não muda aceitação, recusas nem mensagens |
+| `ProposalValidationService` (serviço compartilhado) | `src/coach/proposal-validation.service.spec.ts` | aceitação direta com o mapa de sessões e cada código de rejeição do chat |
 
 Nenhum spec novo no frontend (não há runner) e nenhum teste de integração novo no CI (`LLD §18.4`).
 
@@ -616,6 +617,9 @@ O frontend é verificado com `npx tsc --noEmit` e o roteiro abaixo (rules de tes
   outro fuso pode ver o balanço finalizar antes ou depois do seu domingo.
 - **Redis fora.** A trava é ignorada e duas leituras próximas podem gerar duas revisões; o dado não
   é corrompido, só há custo repetido.
+- **`AGE_CAP` inalcançável.** A validação atual aceita a proposta cuja única mudança foi reprovada
+  pela política de idade, com `changes` vazio, em vez de emitir `AGE_CAP`; a extração da tarefa `01`
+  preserva esse comportamento e a correção fica para uma tarefa própria.
 
 ### Questões em aberto
 
