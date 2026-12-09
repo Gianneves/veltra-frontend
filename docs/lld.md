@@ -1,6 +1,6 @@
 # LLD — Veltra (Low-Level Design)
 
-> **Última atualização:** 02/12/2026
+> **Última atualização:** 09/12/2026
 > **Escopo:** frontend `veltra-frontend` + backend `veltra-backend`
 > **Documento de contexto:** [HLD](./hld.md)
 > **Fonte de verdade:** este documento descreve a implementação **as-built**. Divergências entre código e documento devem ser resolvidas na mesma tarefa.
@@ -279,8 +279,8 @@ Relação: `training_plans 1:N training_sessions` (cascade).
 | `weekStart` | varchar | ISO da segunda-feira, cópia de `training_plans.weekStart`. |
 | `status` | varchar | `pending`, `partial`, `final` ou `failed`. |
 | `content` | jsonb nullable | `overview`, `wentWell[]`, `toImprove[]`, `goalLink` e `achievements[]` (citação determinística). |
-| `proposals` | jsonb nullable | Até 5 propostas no formato do chat, com `key` estável e `weekStart` de destino. |
-| `decisions` | jsonb nullable | Lista append-only com retrato da proposta, decisão, motivo e data. |
+| `proposals` | jsonb nullable | Até 5 propostas validadas `{ key, sessionId, planId, weekStart, before, changes, reason }`; `key` é o hash hexadecimal curto de `sessionId`, `changes` e `generatedAt`, e `weekStart` é o ISO da semana de destino. |
+| `decisions` | jsonb nullable | Lista append-only `{ proposalKey, sessionId, planId, weekStart, changes, decision, reason: { proposal, athlete? }, decidedAt }`; o retrato preserva a proposta mesmo depois de regenerada. |
 | `includedActivityIds` | jsonb nullable | IDs das atividades no retrato da finalização, para a nota de atraso. |
 | `inputHash` | varchar nullable | Hash do insumo da última geração. |
 | `generatedAt` | timestamptz nullable | Última geração bem-sucedida. |
@@ -298,7 +298,7 @@ Relação: `training_plans 1:N training_sessions` (cascade).
 - Sessão `rest` nunca é concluída nem recebe vínculo; distância e pace planejados são zero. Planos antigos com descanso concluído ou vinculado são normalizados apenas na leitura: o banco continua com o estado antigo e não há script nem migration.
 - `weekly_reviews.planId` é único e cascateia com o plano: regenerar uma semana futura remove o plano e, com ele, a revisão daquela semana. `weekStart` é copiado do plano para ordenar e responder sem juntar com `training_plans`.
 - As métricas do balanço não são persistidas: volume, aderência, longão, qualidade, pace e atraso são recalculados na leitura a partir do banco. Só texto, propostas e decisões são artefatos.
-- `weekly_reviews.decisions` guarda o retrato da proposta no momento da decisão; atualizar as propostas vigentes não apaga o que o atleta já decidiu. `includedActivityIds` é o retrato das atividades da finalização e o único sinal disponível para a nota de atividade atrasada, porque `activities` não registra a data de chegada.
+- `weekly_reviews.decisions` guarda o retrato da proposta no momento da decisão; atualizar as propostas vigentes não apaga o que o atleta já decidiu. A geração substitui `proposals` e nunca escreve `decisions`, e a `key` muda quando a proposta é regerada porque o `generatedAt` entra no hash. `includedActivityIds` é o retrato das atividades da finalização e o único sinal disponível para a nota de atividade atrasada, porque `activities` não registra a data de chegada.
 
 ---
 
@@ -991,6 +991,10 @@ mapa `número → sessionId` montado pelo contexto de quem chama (o chat ou o ba
 devolve as propostas validadas e as rejeições. Os dois caminhos usam a mesma regra: o `CoachService`
 só delega e não mantém cópia das validações, dos limites de §11.1 nem das mensagens abaixo.
 
+A mensagem do bloco malformado do chat (quando o modelo descreve mudanças sem um bloco válido) é
+exportada pelo `ProposalValidationService` e reusada pelo `CoachService` e pelo balanço; ela não muda
+de texto.
+
 Códigos de rejeição:
 
 | Código | Motivo |
@@ -1130,6 +1134,44 @@ determinístico do insumo (mesma entrada em qualquer ordem → mesmo hash). A ta
 diagnóstico, pede para reconhecer o que foi cumprido ou superado, citar a conquista quando o contexto
 trouxer, dizer que não houve corrida quando `noRuns` e que não havia o que comparar quando
 `noRunSessions`.
+
+Propostas. O contexto inclui `proximasSemanas`, com as sessões futuras das até três semanas
+seguintes à avaliada numeradas em ordem de `weekStart` e `dayOrder`. A semana avaliada, as semanas
+anteriores e os dias já passados não recebem número. O descanso entra numerado para ativação; uma
+mudança de dia/notas que não o ative segue a mesma validação do chat e pode ser aceita. A proposta
+que transforma um treino em descanso numera o treino, não o descanso resultante. O prompt pede
+`proposals[]` na mesma saída JSON do texto, com o formato do
+bloco `<proposta>` (até 5 itens, uma sessão por item, `type`/`plannedDistance`/`plannedPace`/`day`/
+`notes` e `reason`). O parser reusa `sanitizeChanges` e `parseProposalItem`, limita a
+`MAX_COACH_PROPOSALS` e separa as propostas malformadas do texto válido. O service chama
+`ProposalValidationService.validateProposals(userId, raw, mapa número → sessionId)` (§11.7); a
+proposta aceita ganha `key`, `planId` e `weekStart` de destino e entra em `proposals`; a recusada é
+descartada e registrada no log com o código e a mensagem do chat, sem campo de rejeição na resposta.
+Se o parser marcar o bloco como malformado, o service registra a rejeição `MALFORMED` com a mensagem
+compartilhada de §11.7 e não persiste proposta alguma daquele bloco.
+A `key` é os 12 primeiros caracteres hexadecimais do SHA-256 canônico de `{ sessionId, changes,
+generatedAt }`, segura para a URL e estável enquanto aquela geração existir. A geração substitui
+`proposals`; uma revisão `final` mantém as propostas congeladas.
+
+Decisões. `POST /weekly-reviews/:reviewId/proposals/:proposalKey/decision`:
+
+- autenticada; revisão buscada por `id` + `userId`, com `404` para revisão inexistente, malformada ou
+  de outro atleta;
+- o corpo é `{ decision: "applied" | "rejected", reason?: string }`; `decision` é obrigatório e
+  `reason` é limitado a 500 caracteres, validado por DTO;
+- chave já presente em `decisions` → `400 PROPOSAL_DECIDED`; chave fora de `proposals` →
+  `400 PROPOSAL_NOT_FOUND`;
+- a decisão é anexada a `decisions` como `{ proposalKey, sessionId, planId, weekStart, changes,
+  decision, reason: { proposal, athlete? }, decidedAt }`; o motivo da proposta vem do retrato e o do
+  atleta só existe quando ele escreve;
+- a resposta é a mesma visão do `GET` (`{ weekStart, state, anchor, review }`), montada sem disparar
+  geração; `proposals` e o plano não mudam;
+- a revisão `final` continua aceitando decisão; `pending` e `failed` mantêm as propostas anteriores
+  visíveis, mas o cartão só oferece ação em `partial` e `final`;
+- a geração nunca escreve `decisions`, então o histórico append-only sobrevive à atualização das
+  propostas. Aplicar é uma sequência do cliente: `PUT /training-plans/:planId/sessions/:sessionId`
+  (§8.8) e, só no sucesso, a decisão `applied`. O servidor da decisão não altera sessão; a falha da
+  segunda chamada deixa o plano alterado sem histórico (§20).
 
 ---
 
@@ -1413,6 +1455,7 @@ Módulos por domínio:
 - `activities.ts`, `training.ts`, `insights.ts`, `coach.ts`, `achievements.ts`, `analytics.ts`, `goals.ts`, `health.ts`, `users.ts`, `auth.ts`, `weekly-reviews.ts`.
 - Muitos métodos capturam erro e retornam `null`/`[]` para simplificar estados de página.
 - `training.ts`: `updateSession`, `applySessionChange` e `applySessionsBatch` devolvem `{ ok, status?, code?, message? }`, com a mensagem do servidor quando o corpo do erro traz `code` (erro de regra); o fallback por status vale quando o corpo não é JSON ou não traz `code`.
+- `weekly-reviews.ts`: `getWeeklyReview`, `generateWeeklyReview` e `decideWeeklyReviewProposal`; a decisão devolve a visão atualizada ou `{ ok, status?, code?, message? }`, com a mensagem do servidor para `PROPOSAL_NOT_FOUND`, `PROPOSAL_DECIDED` e `404`.
 
 ### 17.4 Chat do coach
 
@@ -1428,6 +1471,7 @@ Módulos por domínio:
 - O aviso único de instabilidade chega dentro de `message.content`; a página continua renderizando o
   markdown e nenhum campo, componente ou evento muda.
 - Renderiza cards de proposta com diff e botões aplicar/descartar.
+- O card de proposta vive em `components/ui/proposal-card.tsx`, é reusado pelo balanço e mantém o mesmo diff, botões e mensagens; no chat, `Descartar` continua sendo local.
 - Aplica uma proposta via `applySessionChange` ou todas via `applySessionsBatch`.
 - Mostra rejeições e mensagens de erro.
 
@@ -1442,8 +1486,9 @@ Módulos por domínio:
 
 Componentes em `src/components/ui`:
 
-- `button`, `performance-card`, `data-display`, `stat-item`, `metric-chip`, `progress-bar`, `alert-dialog`, `insight-sections`, `health-alerts`, `weekly-review-card`.
-- `weekly-review-card`: cartão do balanço na semana expandida do plano, com métricas, leitura, conquista, a nota de atividade atrasada e os estados de carregamento, `waiting_anchor`, `pending`, `partial`, `final` e `failed`, com as ações de pedir o balanço, atualizar e tentar de novo; consulta uma semana por vez e volta a consultar enquanto o estado for `pending`.
+- `button`, `performance-card`, `data-display`, `stat-item`, `metric-chip`, `progress-bar`, `alert-dialog`, `insight-sections`, `health-alerts`, `weekly-review-card`, `proposal-card`.
+- `weekly-review-card`: cartão do balanço na semana expandida do plano, com métricas, leitura, conquista, a nota de atividade atrasada, as propostas das semanas seguintes com aplicar/rejeitar e o histórico de decisões, além dos estados de carregamento, `waiting_anchor`, `pending`, `partial`, `final` e `failed`, com as ações de pedir o balanço, atualizar e tentar de novo; consulta uma semana por vez e volta a consultar enquanto o estado for `pending`.
+- `proposal-card`: diff de uma proposta (`before` e `changes`), motivo, estados `applied`, `discarded`, `rejected` e `error`; recebe só os campos de exibição e callbacks, e o motivo opcional de rejeição aparece quando a tela habilita.
 
 Constantes visuais:
 
@@ -1456,7 +1501,7 @@ Constantes visuais:
 | Página | Fontes de dados |
 | --- | --- |
 | Dashboard | `getActivities`, `getTrainingPlan`, `getPlanByWeek`, `getWeeklyStats`, `getHealthOverview`. |
-| Plano | `getAllPlans`, `regeneratePlan`, `updateSession`, `linkSessionActivity`, `getHealthPolicy`, `getWeeklyReview`, `generateWeeklyReview`. |
+| Plano | `getAllPlans`, `regeneratePlan`, `updateSession`, `linkSessionActivity`, `getHealthPolicy`, `getWeeklyReview`, `generateWeeklyReview`, `decideWeeklyReviewProposal`, `applySessionChange`. |
 | Atividades | `getActivitiesPaginated`, `getActivityYears`. |
 | Detalhe | `getActivity`, `getActivityInsight`, `generateActivityInsight`, `getHealthOverview`. |
 | Análises | `getAllActivities` (apenas elevação total); gráficos usam constantes estáticas. |
@@ -1469,7 +1514,7 @@ Constantes visuais:
 
 Plano e Dashboard exibem o mesmo total planejado da semana, lido de `plannedWeeklyKm` do plano (em metros); nenhuma tela soma as sessões por conta própria. O realizado do Dashboard continua vindo de `getWeeklyStats` (`/analytics/weekly`, campo `totalDistance`) e aparece rotulado como realizado. A recusa de uma edição devolve `{ status, message, code }` e é exibida no cartão da sessão (`AGE_POLICY`, `DAY_COLLISION`, `REST_SESSION`); o cartão da proposta do coach mostra a mesma mensagem do servidor ao aplicar uma proposta.
 
-O balanço é pedido uma vez por semana, só quando a semana está expandida (`GET /weekly-reviews?weekStart=`); nenhuma lista carrega o balanço de todas as semanas. O cartão pede o balanço sob demanda (`POST /weekly-reviews/generate`) antes da âncora, durante a semana ou depois de uma falha. Enquanto o estado for `pending`, o cartão consulta de novo a cada 3 s, por até 60 s; depois disso mostra o estado com um botão de atualizar. `no_plan` e `not_started` não renderizam cartão.
+O balanço é pedido uma vez por semana, só quando a semana está expandida (`GET /weekly-reviews?weekStart=`); nenhuma lista carrega o balanço de todas as semanas. O cartão pede o balanço sob demanda (`POST /weekly-reviews/generate`) antes da âncora, durante a semana ou depois de uma falha. Enquanto o estado for `pending`, o cartão consulta de novo a cada 3 s, por até 60 s; depois disso mostra o estado com um botão de atualizar. `no_plan` e `not_started` não renderizam cartão. As propostas aparecem no cartão em `partial` e `final`: aplicar chama `applySessionChange` e, no sucesso, registra `applied`; rejeitar registra `rejected` com motivo opcional. A decisão atualiza a mesma visão, e as decisões já tomadas aparecem no lugar dos botões.
 
 ---
 
@@ -1619,6 +1664,8 @@ O balanço semanal (`weekly_review`, §11.9) segue esta receita: contexto puro e
 - **Trava só nas rotas de edição**: `PUT .../sessions/:sessionId` e `PUT .../sessions/batch` travam a linha do plano; geração, pareamento e ajuste de volume não travam, então uma geração concorrente com uma edição pode sobrescrever a semana em edição.
 - **Custo do backfill em leitura**: cada plano da semana atual sem `focus` e `coachNotes` pode gerar uma revisão por minuto enquanto for aberto. A trava de 60 s, o recorte da semana atual e a condição de anotação ausente limitam o gasto; se o fornecedor nunca voltar, a leitura continua rápida porque o disparo não tem `await`.
 - **Balanço semanal sem cron**: o artefato nasce, é atualizado e finaliza na leitura, ou no pedido explícito, sem agendador. Abrir muitas semanas antigas elegíveis gera uma chamada premium por semana; o hash de insumo e a trava de 60 s limitam repetição com a mesma entrada, mas não há orçamento por atleta. A finalização depende de alguém abrir a semana depois do domingo; uma atividade que chega antes dessa primeira leitura entra no retrato final sem a nota de atraso.
+- **Aplicação de proposta não atômica**: o `PUT` da sessão muda o plano e a decisão `applied` é registrada numa segunda chamada; se a segunda falhar, o plano mudou sem histórico. A tela permite reenviar enquanto a proposta vigente existir, e um endpoint próprio de aplicação ficou descartado.
+- **Proposta que envelhece**: a proposta é validada na geração, mas pode apontar para uma sessão editada ou passada antes do clique. A tela só oferece semanas futuras e o `PUT` revalida dia, idade, volume e qualidade, mas não recusa sessão passada; o chat tem a mesma lacuna.
 - **Sem índice único de dia**: a garantia de dia único na edição é da validação no estado final dentro da transação; o armazenamento continua sem restrição, e a garantia de banco segue com a feature de migrations.
 - **Ordem de trava no ajuste de volume**: o ajuste grava as sessões antes de atualizar o plano, ao contrário da edição (plano → sessões); uma edição concorrente com o pareamento da mesma sessão pode, em tese, ser abortada pelo Postgres por deadlock, sem deixar dado inconsistente.
 

@@ -1,6 +1,6 @@
 # 04: Propostas e decisões do balanço
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** O balanço propõe mudanças de sessão para as semanas seguintes e o atleta aplica ou rejeita cada uma, com o histórico do que decidiu preservado.
 
@@ -16,8 +16,8 @@
 
 ## Critérios de aceite
 
-- [ ] **CA1** · O balanço propõe até 5 mudanças, uma por sessão futura das até 3 semanas seguintes; a semana avaliada, semanas passadas e descanso como destino de mudança nunca recebem número.
-- [ ] **CA2** · Proposta passada, de descanso, fora da faixa, acima da idade, vazia, malformada ou com colisão de dia é recusada com o código e a mensagem do chat, sem aparecer como aplicável.
+- [ ] **CA1** · O balanço propõe até 5 mudanças, uma por sessão futura das até 3 semanas seguintes; a semana avaliada, as semanas passadas e os dias passados nunca recebem número. O descanso entra no contexto com número para ser ativado; a proposta que transforma um treino em descanso numera o treino, não o descanso resultante. Se o modelo propuser outra edição num descanso, vale a validação compartilhada do chat.
+- [ ] **CA2** · Proposta passada, com ativação de descanso incompleta (sem tipo, distância e pace), fora da faixa, acima da idade, vazia, malformada ou com colisão de dia é recusada com o código e a mensagem do chat, sem aparecer como aplicável.
 - [ ] **CA3** · Aplicar uma proposta válida altera só a sessão alvo pelo `PUT`, e só depois do sucesso a decisão `applied` é registrada; recusa do servidor mostra a mensagem em pt-BR e não registra decisão.
 - [ ] **CA4** · Rejeitar registra `rejected` com o motivo da proposta e, quando houver, o motivo escrito pelo atleta, mantendo o plano intacto; decisão em revisão de outro atleta devolve `404`; chave inexistente ou já decidida devolve `400`.
 - [ ] **CA5** · Atualizar as propostas de uma revisão parcial não apaga decisões anteriores; a revisão final mantém propostas congeladas e continua aceitando decisão.

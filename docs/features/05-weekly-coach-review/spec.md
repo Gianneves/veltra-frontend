@@ -181,8 +181,9 @@ critérios 8, 9, 14, 15.
 
 Cada proposta altera **uma sessão futura** de uma das até **3 semanas seguintes**, o mesmo limite de
 contexto que o chat usa (`LLD §11.1 — Limites`), e tem no máximo **5 itens** por balanço. Sessão da
-semana avaliada e semana passada nunca recebem número de proposta; descanso só entra como alvo de
-ativação, com as mesmas regras do chat.
+semana avaliada e semana passada nunca recebem número de proposta; o descanso entra numerado para
+ativação, e a validação é a mesma do chat — uma mudança de dia/notas que não ative o descanso segue a
+regra do chat.
 
 A validação é **a mesma** do chat (`LLD §11.7 — Validação`), com os mesmos códigos
 (`INVALID_SESSION`, `PAST_OR_REST`, `OUT_OF_RANGE`, `AGE_CAP`, `EMPTY_CHANGES`, `MALFORMED`,
@@ -528,9 +529,9 @@ Nenhum spec novo no frontend (não há runner) e nenhum teste de integração no
 - Falha de IA → `failed`, mensagem, nova tentativa respeitando a trava; Redis fora → geração segue,
   sem trava (pode repetir).
 - Revisão de outro atleta não é encontrada; decisão em revisão alheia devolve `404`.
-- Proposta válida é aceita; passada, de descanso, fora de faixa, acima da idade, vazia, malformada e
-  com colisão de dia devolvem os códigos do chat; proposta para a semana avaliada ou passada nunca
-  recebe número.
+- Proposta válida é aceita; passada, com ativação de descanso incompleta, fora de faixa, acima da
+  idade, vazia, malformada e com colisão de dia devolvem os códigos do chat; proposta para a semana
+  avaliada ou passada nunca recebe número.
 - Decisão `applied`/`rejected` fica no histórico; refrescar as propostas não apaga decisão anterior.
 - Métricas: volume planejado contra realizado; longão e qualidade cumpridos, omitidos, trocados e
   pendentes; pace por sessão pareada; atividade extra separada; semana sem corrida e semana sem

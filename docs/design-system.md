@@ -70,7 +70,8 @@ Em `veltra-frontend/src/components/ui`:
 | `alert-dialog` | Confirmação de ação destrutiva. |
 | `insight-sections` | Renderiza o insight do coach em seções. |
 | `health-alerts` | Lista de alertas de saúde e o aviso de consentimento. |
-| `weekly-review-card` | Balanço semanal na semana expandida do plano, com métricas, leitura, estados de carregamento, `waiting_anchor`, `pending`, `partial`, `final` e `failed`, a nota de atividade atrasada e as ações de pedir o balanço e tentar de novo. |
+| `weekly-review-card` | Balanço semanal na semana expandida do plano, com métricas, leitura, estados de carregamento, `waiting_anchor`, `pending`, `partial`, `final` e `failed`, a nota de atividade atrasada, as propostas das semanas seguintes com aplicar/rejeitar, o histórico de decisões e as ações de pedir o balanço e tentar de novo. |
+| `proposal-card` | Diff de uma proposta com motivo, botões aplicar/rejeitar (ou descartar no chat) e estado `applied`, `discarded`, `rejected` ou `error`; usado pelo chat e pelo balanço. |
 
 Componentes de estrutura ficam fora de `ui`: `sidebar`, `header` e o layout autenticado.
 

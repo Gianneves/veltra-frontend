@@ -1,6 +1,6 @@
 # HLD — Veltra (High-Level Design)
 
-> **Última atualização:** 02/12/2026
+> **Última atualização:** 09/12/2026
 > **Escopo:** frontend `veltra-frontend` + backend `veltra-backend`
 > **Documento detalhado:** [LLD](./lld.md)
 > **Fonte de verdade:** este documento descreve o estado **as-built** do projeto. Se o código divergir, a divergência deve ser corrigida no código ou registrada aqui e no LLD.
@@ -268,7 +268,16 @@ revisão da semana atual quando ela ficou sem foco e notas; a resposta não espe
    pt-BR.
 7. Falha do coach deixa a revisão em `failed`, com mensagem em pt-BR e nova tentativa permitida
    depois da trava de 60 s.
-8. O balanço não altera o plano: o texto e os números são conteúdo derivado (ADR-0002).
+8. Quando os dados da semana pedem outro rumo, o balanço propõe até 5 mudanças de sessão para as
+   três semanas seguintes, com as sessões futuras numeradas no contexto; a semana avaliada e as
+   semanas ou dias passados nunca recebem número. As propostas passam pela mesma validação do chat e
+   são recusadas com os mesmos códigos, sem aparecer como aplicáveis.
+9. Aplicar uma proposta reusa `PUT /training-plans/:planId/sessions/:sessionId` e, só depois do
+   sucesso, registra a decisão `applied`; rejeitar registra `rejected` com motivo opcional. O
+   histórico de decisões é append-only e sobrevive à atualização das propostas; regenerar troca as
+   propostas vigentes, não o que o atleta já decidiu.
+10. O balanço não altera o plano: o texto, os números e as propostas são conteúdo derivado
+    (ADR-0002); qualquer mudança de sessão continua exigindo a edição do atleta.
 
 Sem agendador nem cron: o artefato nasce, é atualizado e finaliza na leitura ou no pedido explícito, e a resposta nunca bloqueia na IA.
 
@@ -323,7 +332,7 @@ Prefixo global: `/api/v1`. Swagger em `/api-doc` fora de produção. Rate limit 
 | Analytics | `GET /analytics/weekly` |
 | Achievements | `GET /achievements` |
 | Health | `GET /health/alerts`, `GET /health/policy?distanceKm=` |
-| Weekly reviews | `GET /weekly-reviews?weekStart=`, `POST /weekly-reviews/generate` |
+| Weekly reviews | `GET /weekly-reviews?weekStart=`, `POST /weekly-reviews/generate`, `POST /weekly-reviews/:reviewId/proposals/:proposalKey/decision` |
 | Coach | `GET /coach/chat`, `POST /coach/chat`, `DELETE /coach/chat`, `POST /coach/chat/stream` |
 | Strava | `POST /strava/resync`, `GET /strava/webhook`, `POST /strava/webhook`, `GET /strava/subscription`, `POST /strava/subscription`, `DELETE /strava/subscription` |
 
