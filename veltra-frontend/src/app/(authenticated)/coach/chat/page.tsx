@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Check, MessageSquarePlus, Send, TriangleAlert, X } from "lucide-react";
+import { Check, MessageSquarePlus, Send, TriangleAlert } from "lucide-react";
 import { Header } from "@/components/header";
 import {
   AlertDialog,
@@ -24,15 +24,12 @@ import {
   streamCoachMessage,
 } from "@/lib/api/coach";
 import { applySessionChange, applySessionsBatch } from "@/lib/api/training";
-import { formatNumber, formatPace } from "@/lib/format";
-import { typeLabels } from "@/lib/training-display";
-import type {
-  ChatMessage,
-  CoachProposal,
-  CoachRejection,
-  TrainingSessionType,
-} from "@/lib/api/types";
 import { cn } from "@/lib/utils";
+import {
+  ProposalCard,
+  type ProposalCardStatus,
+} from "@/components/ui/proposal-card";
+import type { ChatMessage, CoachProposal, CoachRejection } from "@/lib/api/types";
 
 const WELCOME: ChatMessage = {
   id: "welcome",
@@ -42,7 +39,7 @@ const WELCOME: ChatMessage = {
   timestamp: "",
 };
 
-type ProposalStatus = "applied" | "discarded" | "error";
+type ProposalStatus = ProposalCardStatus;
 
 const markdownComponents: Components = {
   p: ({ children }) => (
@@ -83,142 +80,6 @@ const markdownComponents: Components = {
     </code>
   ),
 };
-
-function typeLabel(type: string): string {
-  return typeLabels[type as TrainingSessionType] ?? type;
-}
-
-function formatDistanceKm(meters: number): string {
-  return `${formatNumber(meters / 1000, 1)} km`;
-}
-
-function formatProposalPace(pace: number): string {
-  return pace > 0 ? `${formatPace(pace)}/km` : "livre";
-}
-
-function ProposalCard({
-  proposal,
-  status,
-  errorMessage,
-  applying,
-  onApply,
-  onDiscard,
-}: {
-  proposal: CoachProposal;
-  status?: ProposalStatus;
-  errorMessage?: string;
-  applying: boolean;
-  onApply: () => void;
-  onDiscard: () => void;
-}) {
-  const { before, changes } = proposal;
-  const isDeactivation = changes.type === "rest" && before.type !== "rest";
-  const isActivation = before.type === "rest" && changes.type !== undefined;
-
-  const rows: { label: string; from?: string; to: string }[] = [];
-
-  if (changes.day) {
-    rows.push({ label: "Dia", from: before.day, to: changes.day });
-  }
-  if (changes.type) {
-    rows.push({
-      label: "Tipo",
-      from: typeLabel(before.type),
-      to: typeLabel(changes.type),
-    });
-  }
-  if (!isDeactivation && changes.plannedDistance !== undefined) {
-    rows.push({
-      label: "Distância",
-      from: isActivation ? "—" : formatDistanceKm(before.plannedDistance),
-      to: formatDistanceKm(changes.plannedDistance),
-    });
-  }
-  if (!isDeactivation && changes.plannedPace !== undefined) {
-    rows.push({
-      label: "Pace",
-      from: isActivation ? "—" : formatProposalPace(before.plannedPace),
-      to: formatProposalPace(changes.plannedPace),
-    });
-  }
-  if (changes.notes) {
-    rows.push({ label: "Observações", to: changes.notes });
-  }
-
-  if (status === "discarded") {
-    return (
-      <p className="mt-3 text-xs text-on-surface-variant">
-        Proposta descartada.
-      </p>
-    );
-  }
-
-  return (
-    <div className="mt-3 rounded-lg border border-primary/30 bg-primary/5 p-4">
-      <p className="text-xs font-semibold uppercase tracking-wider text-primary">
-        Proposta de mudança
-      </p>
-      {proposal.reason && (
-        <p className="mt-1 font-geist text-sm text-on-surface-variant">
-          {proposal.reason}
-        </p>
-      )}
-      {isDeactivation && (
-        <p className="mt-1 font-geist text-sm text-on-surface-variant">
-          Este treino vira descanso (distância zerada).
-        </p>
-      )}
-      {isActivation && (
-        <p className="mt-1 font-geist text-sm text-on-surface-variant">
-          Este descanso vira treino no mesmo dia.
-        </p>
-      )}
-
-      <div className="mt-3 space-y-1.5">
-        {rows.map((row) => (
-          <div
-            key={row.label}
-            className="flex items-baseline justify-between gap-3 font-geist text-sm"
-          >
-            <span className="text-on-surface-variant">{row.label}</span>
-            <span className="text-right">
-              {row.from && (
-                <span className="mr-2 text-on-surface-variant line-through">
-                  {row.from}
-                </span>
-              )}
-              <span className="font-semibold text-on-surface">{row.to}</span>
-            </span>
-          </div>
-        ))}
-      </div>
-
-      {status === "applied" ? (
-        <p className="mt-3 flex items-center gap-1.5 font-geist text-sm font-semibold text-primary">
-          <Check size={14} />
-          Mudança aplicada ao seu plano
-        </p>
-      ) : (
-        <>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Button size="sm" onClick={onApply} loading={applying}>
-              Aplicar mudança
-            </Button>
-            <Button size="sm" variant="ghost" onClick={onDiscard}>
-              <X size={14} />
-              Descartar
-            </Button>
-          </div>
-          {status === "error" && (
-            <p className="mt-2 font-geist text-xs text-error">
-              {errorMessage ?? "Não foi possível aplicar a mudança. Tente novamente."}
-            </p>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
 
 function RejectionList({ rejections }: { rejections: CoachRejection[] }) {
   if (rejections.length === 0) return null;
@@ -633,7 +494,9 @@ export default function CoachChatPage() {
                     return (
                       <ProposalCard
                         key={proposal.sessionId}
-                        proposal={proposal}
+                        before={proposal.before}
+                        changes={proposal.changes}
+                        reason={proposal.reason}
                         status={proposalStatus[key]}
                         errorMessage={proposalErrors[key]}
                         applying={applyingKeys[key] === true}

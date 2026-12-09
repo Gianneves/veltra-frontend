@@ -406,9 +406,33 @@ export interface WeeklyReview {
   finalizedAt: string | null;
   content: WeeklyReviewContent | null;
   metrics: WeeklyReviewMetrics;
-  proposals: unknown[];
-  decisions: unknown[];
+  proposals: WeeklyReviewProposal[];
+  decisions: WeeklyReviewDecision[];
   lateActivities: { count: number; note: string } | null;
+}
+
+export interface WeeklyReviewProposal {
+  key: string;
+  sessionId: string;
+  planId: string;
+  weekStart: string;
+  before: CoachProposal["before"];
+  changes: CoachProposal["changes"];
+  reason: string;
+}
+
+export interface WeeklyReviewDecision {
+  proposalKey: string;
+  sessionId: string;
+  planId: string;
+  weekStart: string;
+  changes: CoachProposal["changes"];
+  decision: "applied" | "rejected";
+  reason: {
+    proposal: string;
+    athlete?: string;
+  };
+  decidedAt: string;
 }
 
 export interface WeeklyReviewView {
