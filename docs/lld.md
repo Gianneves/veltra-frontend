@@ -1069,6 +1069,20 @@ ADR-0002).
   da chamada e dispara a geração em background; a resposta é a mesma forma do `GET`, com `200`;
 - o pedido explícito dispensa a âncora, mas não a semana começada, e nunca cria uma segunda revisão.
 
+`GET /weekly-reviews/latest`:
+
+- autenticada; o usuário vem de `AuthSessionService.resolveUserId(req)` e não há parâmetro de
+  entrada;
+- resolve a semana atual (segunda a domingo, horário local do servidor) e faz a mesma leitura do
+  `GET` por semana para ela, inclusive o disparo em background quando elegível; `currentWeek` traz
+  `{ weekStart, hasPlan, state }`, com `state` derivado igual ao daquela semana e `hasPlan` falso
+  quando não existe plano;
+- `review` é a revisão da semana atual quando ela existe; senão, a revisão persistida de maior
+  `weekStart` do atleta; senão, `null`. `weekStart` é a semana da revisão devolvida ou `null`;
+- a resposta é `{ review, weekStart, currentWeek }`, com `review` na mesma forma interna do `GET`
+  por semana, e responde `200` sem esperar a IA; não tem erro de entrada além do `401` de sessão
+  ausente, e a montagem da revisão mais recente mantém o `404` de integridade da visão.
+
 Estados derivados: `no_plan`, `not_started`, `waiting_anchor`, `pending`, `partial`, `final` e
 `failed`. Sem plano, `no_plan` tem precedência mesmo em semana futura; com plano e semana futura,
 `not_started`; `waiting_anchor` quando a semana começou, a âncora não foi cumprida e não há revisão;
@@ -1455,7 +1469,7 @@ Módulos por domínio:
 - `activities.ts`, `training.ts`, `insights.ts`, `coach.ts`, `achievements.ts`, `analytics.ts`, `goals.ts`, `health.ts`, `users.ts`, `auth.ts`, `weekly-reviews.ts`.
 - Muitos métodos capturam erro e retornam `null`/`[]` para simplificar estados de página.
 - `training.ts`: `updateSession`, `applySessionChange` e `applySessionsBatch` devolvem `{ ok, status?, code?, message? }`, com a mensagem do servidor quando o corpo do erro traz `code` (erro de regra); o fallback por status vale quando o corpo não é JSON ou não traz `code`.
-- `weekly-reviews.ts`: `getWeeklyReview`, `generateWeeklyReview` e `decideWeeklyReviewProposal`; a decisão devolve a visão atualizada ou `{ ok, status?, code?, message? }`, com a mensagem do servidor para `PROPOSAL_NOT_FOUND`, `PROPOSAL_DECIDED` e `404`.
+- `weekly-reviews.ts`: `getWeeklyReview`, `getLatestWeeklyReview`, `generateWeeklyReview` e `decideWeeklyReviewProposal`; `getLatestWeeklyReview` devolve a revisão mais recente e o estado da semana atual para o dashboard, e a decisão devolve a visão atualizada ou `{ ok, status?, code?, message? }`, com a mensagem do servidor para `PROPOSAL_NOT_FOUND`, `PROPOSAL_DECIDED` e `404`.
 
 ### 17.4 Chat do coach
 
@@ -1500,7 +1514,7 @@ Constantes visuais:
 
 | Página | Fontes de dados |
 | --- | --- |
-| Dashboard | `getActivities`, `getTrainingPlan`, `getPlanByWeek`, `getWeeklyStats`, `getHealthOverview`. |
+| Dashboard | `getActivities`, `getTrainingPlan`, `getPlanByWeek`, `getWeeklyStats`, `getHealthOverview`, `getLatestWeeklyReview`. |
 | Plano | `getAllPlans`, `regeneratePlan`, `updateSession`, `linkSessionActivity`, `getHealthPolicy`, `getWeeklyReview`, `generateWeeklyReview`, `decideWeeklyReviewProposal`, `applySessionChange`. |
 | Atividades | `getActivitiesPaginated`, `getActivityYears`. |
 | Detalhe | `getActivity`, `getActivityInsight`, `generateActivityInsight`, `getHealthOverview`. |
@@ -1515,6 +1529,8 @@ Constantes visuais:
 Plano e Dashboard exibem o mesmo total planejado da semana, lido de `plannedWeeklyKm` do plano (em metros); nenhuma tela soma as sessões por conta própria. O realizado do Dashboard continua vindo de `getWeeklyStats` (`/analytics/weekly`, campo `totalDistance`) e aparece rotulado como realizado. A recusa de uma edição devolve `{ status, message, code }` e é exibida no cartão da sessão (`AGE_POLICY`, `DAY_COLLISION`, `REST_SESSION`); o cartão da proposta do coach mostra a mesma mensagem do servidor ao aplicar uma proposta.
 
 O balanço é pedido uma vez por semana, só quando a semana está expandida (`GET /weekly-reviews?weekStart=`); nenhuma lista carrega o balanço de todas as semanas. O cartão pede o balanço sob demanda (`POST /weekly-reviews/generate`) antes da âncora, durante a semana ou depois de uma falha. Enquanto o estado for `pending`, o cartão consulta de novo a cada 3 s, por até 60 s; depois disso mostra o estado com um botão de atualizar. `no_plan` e `not_started` não renderizam cartão. As propostas aparecem no cartão em `partial` e `final`: aplicar chama `applySessionChange` e, no sucesso, registra `applied`; rejeitar registra `rejected` com motivo opcional. A decisão atualiza a mesma visão, e as decisões já tomadas aparecem no lugar dos botões.
+
+O Dashboard consulta `getLatestWeeklyReview` uma vez: com `review`, mostra o cartão de descoberta com a semana e o estado e liga para `/training-plan?week=<weekStart>`; sem revisão e com `currentWeek.hasPlan` falso, mostra o bloco vazio com os caminhos para criar a meta (`/goal`) e gerar o plano (`/training-plan`); sem revisão e com plano, não renderiza cartão. O Plano lê `?week=` na carga, ativa o histórico quando a semana é passada e expande a semana indicada, na página em que ela estiver; parâmetro ausente, inválido ou fora dos planos cai no comportamento atual de focar a semana atual. Quando a semana atual não tem plano, o Plano mostra o bloco vazio com os caminhos para criar ou gerar o plano, sem inventar balanço.
 
 ---
 

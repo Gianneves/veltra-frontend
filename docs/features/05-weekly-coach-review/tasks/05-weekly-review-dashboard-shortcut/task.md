@@ -1,6 +1,6 @@
 # 05: Atalho do balanço no dashboard
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** O dashboard aponta para o balanço mais recente e abre a semana dele no plano; quando a semana atual não tem plano, mostra o caminho para criar ou gerar.
 

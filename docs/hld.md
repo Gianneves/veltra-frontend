@@ -106,7 +106,7 @@ flowchart LR
 | Área | Rota | Responsabilidade |
 |---|---|---|
 | Login | `/login` | Entrada com Strava. |
-| Dashboard | `/dashboard` | Resumo semanal, progresso, próximo treino, alertas de saúde e últimas corridas. |
+| Dashboard | `/dashboard` | Resumo semanal, progresso, próximo treino, alertas de saúde, últimas corridas e atalho para o balanço semanal mais recente. |
 | Perfil | `/profile` | Data de nascimento, consentimento de saúde e política de idade. |
 | Plano de treino | `/training-plan` | Semanas, sessões, edição, vínculo manual, regeneração, avisos de idade e balanço semanal da semana expandida. |
 | Atividades | `/activities` | Lista paginada, filtros por período/ano e agrupamento por mês. |
@@ -278,6 +278,11 @@ revisão da semana atual quando ela ficou sem foco e notas; a resposta não espe
    propostas vigentes, não o que o atleta já decidiu.
 10. O balanço não altera o plano: o texto, os números e as propostas são conteúdo derivado
     (ADR-0002); qualquer mudança de sessão continua exigindo a edição do atleta.
+11. O dashboard consulta `GET /weekly-reviews/latest`: devolve a revisão da semana atual quando ela
+    existe, senão a de maior semana, junto do estado da semana atual. O cartão abre
+    `/training-plan?week=<weekStart>` já naquela semana, com o histórico visível quando ela é
+    passada; quando a semana atual não tem plano, mostra o caminho para criar ou gerar o plano, sem
+    inventar balanço.
 
 Sem agendador nem cron: o artefato nasce, é atualizado e finaliza na leitura ou no pedido explícito, e a resposta nunca bloqueia na IA.
 
@@ -332,7 +337,7 @@ Prefixo global: `/api/v1`. Swagger em `/api-doc` fora de produção. Rate limit 
 | Analytics | `GET /analytics/weekly` |
 | Achievements | `GET /achievements` |
 | Health | `GET /health/alerts`, `GET /health/policy?distanceKm=` |
-| Weekly reviews | `GET /weekly-reviews?weekStart=`, `POST /weekly-reviews/generate`, `POST /weekly-reviews/:reviewId/proposals/:proposalKey/decision` |
+| Weekly reviews | `GET /weekly-reviews?weekStart=`, `GET /weekly-reviews/latest`, `POST /weekly-reviews/generate`, `POST /weekly-reviews/:reviewId/proposals/:proposalKey/decision` |
 | Coach | `GET /coach/chat`, `POST /coach/chat`, `DELETE /coach/chat`, `POST /coach/chat/stream` |
 | Strava | `POST /strava/resync`, `GET /strava/webhook`, `POST /strava/webhook`, `GET /strava/subscription`, `POST /strava/subscription`, `DELETE /strava/subscription` |
 
