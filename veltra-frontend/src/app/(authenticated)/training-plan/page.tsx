@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState, useEffect } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Header } from "@/components/header";
 import { PerformanceCard } from "@/components/ui/performance-card";
 import { DataDisplay } from "@/components/ui/data-display";
@@ -60,11 +60,15 @@ function getCurrentWeekStart(): Date {
 }
 
 function isCurrentWeek(weekStart: string): boolean {
-  return new Date(weekStart).getTime() === getCurrentWeekStart().getTime();
+  return sameWeekDay(weekStart, getCurrentWeekStart());
 }
 
 function isPastWeek(weekStart: string): boolean {
-  return new Date(weekStart).getTime() < getCurrentWeekStart().getTime();
+  return dayTimestamp(new Date(weekStart)) < dayTimestamp(getCurrentWeekStart());
+}
+
+function sameWeekDay(a: string | Date, b: string | Date): boolean {
+  return dayTimestamp(new Date(a)) === dayTimestamp(new Date(b));
 }
 
 function weekLabel(weekStart: string): string {
@@ -402,7 +406,26 @@ function dayTimestamp(date: Date): number {
 }
 
 export default function TrainingPlanPage() {
+  return (
+    <Suspense
+      fallback={
+        <div>
+          <Header title="Plano de Treino" subtitle="Sua programação semanal" />
+          <p className="font-geist text-sm text-on-surface-variant">
+            Carregando seu plano...
+          </p>
+        </div>
+      }
+    >
+      <TrainingPlanContent />
+    </Suspense>
+  );
+}
+
+function TrainingPlanContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const weekParam = searchParams.get("week");
   const [plans, setPlans] = useState<TrainingPlan[]>([]);
   const [activities, setActivities] = useState<Activity[]>([]);
   const [expandedWeeks, setExpandedWeeks] = useState<Set<number>>(new Set([0]));
@@ -424,10 +447,14 @@ export default function TrainingPlanPage() {
     Math.ceil(visiblePlans.length / WEEKS_PER_PAGE)
   );
 
-  const focusCurrentWeek = (data: TrainingPlan[], withHistory: boolean) => {
+  const focusWeek = (
+    data: TrainingPlan[],
+    target: string | Date,
+    withHistory: boolean
+  ) => {
     const future = data.filter((p) => !isPastWeek(p.weekStart));
     const list = withHistory || future.length === 0 ? data : future;
-    const index = list.findIndex((p) => isCurrentWeek(p.weekStart));
+    const index = list.findIndex((p) => sameWeekDay(p.weekStart, target));
 
     setPage(index >= 0 ? Math.floor(index / WEEKS_PER_PAGE) : 0);
     setExpandedWeeks(new Set([index >= 0 ? index : 0]));
@@ -438,7 +465,17 @@ export default function TrainingPlanPage() {
       setPlans(data);
       setActivities(acts);
       if (!initialized) {
-        focusCurrentWeek(data, false);
+        const target = weekParam
+          ? data.find((p) => sameWeekDay(p.weekStart, weekParam))
+          : undefined;
+
+        if (target) {
+          const past = isPastWeek(target.weekStart);
+          setShowHistory(past);
+          focusWeek(data, target.weekStart, past);
+        } else {
+          focusWeek(data, getCurrentWeekStart(), false);
+        }
         setInitialized(true);
       }
     });
@@ -456,7 +493,7 @@ export default function TrainingPlanPage() {
   const handleToggleHistory = () => {
     const next = !showHistory;
     setShowHistory(next);
-    focusCurrentWeek(plans, next);
+    focusWeek(plans, getCurrentWeekStart(), next);
   };
 
   const toggleWeek = (index: number) => {
@@ -550,7 +587,7 @@ export default function TrainingPlanPage() {
     setRegenOpen(false);
     const data = await getAllPlans();
     setPlans(data);
-    focusCurrentWeek(data, showHistory);
+    focusWeek(data, getCurrentWeekStart(), showHistory);
   };
 
   if (plans.length === 0) {
@@ -651,6 +688,30 @@ export default function TrainingPlanPage() {
             </p>
           )}
         </div>
+      )}
+
+      {!currentPlan && (
+        <PerformanceCard label="Semana sem plano" className="mb-6">
+          <div className="space-y-3">
+            <p className="font-geist text-sm text-on-surface-variant">
+              Esta semana ainda não tem plano de treino. Defina sua meta ou gere
+              o plano para voltar a treinar com a programação do coach.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" onClick={() => router.push("/goal")}>
+                Definir meta
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => setRegenOpen(true)}
+                disabled={regenerating}
+              >
+                <RefreshCw size={16} className={regenerating ? "animate-spin" : ""} />
+                Regerar plano
+              </Button>
+            </div>
+          </div>
+        </PerformanceCard>
       )}
 
       <div className="space-y-3">

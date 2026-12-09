@@ -441,3 +441,13 @@ export interface WeeklyReviewView {
   anchor: WeeklyReviewAnchor;
   review: WeeklyReview | null;
 }
+
+export interface WeeklyReviewLatest {
+  weekStart: string | null;
+  review: WeeklyReview | null;
+  currentWeek: {
+    weekStart: string;
+    hasPlan: boolean;
+    state: WeeklyReviewState;
+  };
+}

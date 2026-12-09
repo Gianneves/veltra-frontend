@@ -8,6 +8,7 @@ import {
   CalendarClock,
   CalendarDays,
   ChevronRight,
+  ClipboardList,
   Flame,
   Heart,
   HeartPulse,
@@ -23,6 +24,7 @@ import { getActivities } from "@/lib/api/activities";
 import { getHealthOverview } from "@/lib/api/health";
 import { getPlanByWeek, getTrainingPlan } from "@/lib/api/training";
 import { getWeeklyStats } from "@/lib/api/analytics";
+import { getLatestWeeklyReview } from "@/lib/api/weekly-reviews";
 import {
   formatActivityDate,
   formatPace,
@@ -41,10 +43,35 @@ import type {
   HealthOverview,
   TrainingPlan,
   TrainingSession,
+  WeeklyReview,
+  WeeklyReviewLatest,
   WeeklyStats,
 } from "@/lib/api/types";
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+const REVIEW_STATUS_LABELS: Record<WeeklyReview["status"], string> = {
+  pending: "Em preparação",
+  partial: "Balanço parcial",
+  final: "Balanço final",
+  failed: "Precisa de uma nova tentativa",
+};
+
+const REVIEW_STATUS_BADGES: Record<WeeklyReview["status"], string> = {
+  pending: "bg-amber-100 text-amber-800",
+  partial: "bg-amber-100 text-amber-800",
+  final: "bg-emerald-100 text-emerald-700",
+  failed: "bg-red-100 text-red-700",
+};
+
+function weekRangeLabel(weekStart: string): string {
+  const start = new Date(weekStart);
+  const end = new Date(start);
+  end.setDate(end.getDate() + 6);
+  const format = (date: Date) =>
+    date.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+  return `${format(start)} a ${format(end)}`;
+}
 
 function sessionDayOrder(session: TrainingSession): number {
   return session.dayOrder ?? DAY_ORDER[session.day] ?? 0;
@@ -74,6 +101,9 @@ export default function DashboardPage() {
   const [nextWeekPlan, setNextWeekPlan] = useState<TrainingPlan | null>(null);
   const [weekly, setWeekly] = useState<WeeklyStats | null>(null);
   const [health, setHealth] = useState<HealthOverview | null>(null);
+  const [latest, setLatest] = useState<WeeklyReviewLatest | null>(null);
+  const [latestLoading, setLatestLoading] = useState(true);
+  const [latestError, setLatestError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -109,10 +139,34 @@ export default function DashboardPage() {
       if (active) setHealth(overview);
     });
 
+    getLatestWeeklyReview()
+      .then((data) => {
+        if (active) setLatest(data);
+      })
+      .catch(() => {
+        if (active) {
+          setLatestError("Não foi possível carregar o balanço semanal.");
+        }
+      })
+      .finally(() => {
+        if (active) setLatestLoading(false);
+      });
+
     return () => {
       active = false;
     };
   }, []);
+
+  const retryLatest = () => {
+    setLatestLoading(true);
+    setLatestError("");
+    getLatestWeeklyReview()
+      .then(setLatest)
+      .catch(() =>
+        setLatestError("Não foi possível carregar o balanço semanal."),
+      )
+      .finally(() => setLatestLoading(false));
+  };
 
   const todayOrder = (new Date().getDay() + 6) % 7;
 
@@ -324,6 +378,102 @@ export default function DashboardPage() {
           )}
         </PerformanceCard>
       </div>
+
+      {latestLoading && (
+        <PerformanceCard
+          label="Balanço Semanal"
+          icon={<ClipboardList size={14} className="text-primary" />}
+          className="mt-6"
+        >
+          <p className="font-geist text-sm text-on-surface-variant">
+            Carregando o balanço da semana...
+          </p>
+        </PerformanceCard>
+      )}
+
+      {!latestLoading && latestError && (
+        <PerformanceCard
+          label="Balanço Semanal"
+          icon={<ClipboardList size={14} className="text-primary" />}
+          className="mt-6"
+        >
+          <div className="space-y-3">
+            <p className="font-geist text-sm text-on-surface-variant">
+              {latestError}
+            </p>
+            <button
+              type="button"
+              onClick={retryLatest}
+              className="font-geist text-sm font-medium text-primary transition-colors hover:text-primary-hover"
+            >
+              Tentar novamente
+            </button>
+          </div>
+        </PerformanceCard>
+      )}
+
+      {!latestLoading && !latestError && latest?.review && latest.weekStart && (
+        <PerformanceCard
+          label="Balanço Semanal"
+          icon={<ClipboardList size={14} className="text-primary" />}
+          className="mt-6"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="font-sora text-sm font-semibold text-on-surface">
+                {weekRangeLabel(latest.weekStart)}
+              </span>
+              <span
+                className={cn(
+                  "rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
+                  REVIEW_STATUS_BADGES[latest.review.status],
+                )}
+              >
+                {REVIEW_STATUS_LABELS[latest.review.status]}
+              </span>
+            </div>
+            <Link
+              href={`/training-plan?week=${encodeURIComponent(latest.weekStart)}`}
+              className="inline-flex items-center gap-1 font-geist text-sm font-medium text-primary transition-colors hover:text-primary-hover"
+            >
+              Abrir no plano <ArrowRight size={16} />
+            </Link>
+          </div>
+        </PerformanceCard>
+      )}
+
+      {!latestLoading &&
+        !latestError &&
+        latest &&
+        !latest.review &&
+        !latest.currentWeek.hasPlan && (
+          <PerformanceCard
+            label="Semana sem plano"
+            icon={<ClipboardList size={14} className="text-primary" />}
+            className="mt-6"
+          >
+            <div className="space-y-3">
+              <p className="font-geist text-sm text-on-surface-variant">
+                Esta semana ainda não tem plano de treino, então não há balanço
+                para mostrar. Defina sua meta ou gere o plano para começar.
+              </p>
+              <div className="flex flex-wrap items-center gap-4">
+                <Link
+                  href="/goal"
+                  className="inline-flex items-center gap-1 font-geist text-sm font-medium text-primary transition-colors hover:text-primary-hover"
+                >
+                  Definir meta <ArrowRight size={16} />
+                </Link>
+                <Link
+                  href="/training-plan"
+                  className="inline-flex items-center gap-1 font-geist text-sm font-medium text-primary transition-colors hover:text-primary-hover"
+                >
+                  Ir para o plano <ArrowRight size={16} />
+                </Link>
+              </div>
+            </div>
+          </PerformanceCard>
+        )}
 
       {health && health.alerts.length > 0 && (
         <PerformanceCard

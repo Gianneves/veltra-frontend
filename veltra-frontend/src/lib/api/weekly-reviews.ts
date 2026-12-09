@@ -1,7 +1,11 @@
 "use client";
 
 import { api, type ApiError } from "./client";
-import type { WeeklyReviewView } from "./types";
+import type { WeeklyReviewLatest, WeeklyReviewView } from "./types";
+
+export function getLatestWeeklyReview(): Promise<WeeklyReviewLatest> {
+  return api.get<WeeklyReviewLatest>("/weekly-reviews/latest");
+}
 
 export function getWeeklyReview(
   weekStart: string,
