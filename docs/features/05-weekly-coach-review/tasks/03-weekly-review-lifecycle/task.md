@@ -1,6 +1,6 @@
 # 03: Ciclo de vida do balanço
 
-**Status:** em andamento
+**Status:** concluída
 
 **Objetivo:** O balanço acompanha a semana: atualiza quando o insumo muda, nasce pelo pedido antes do longão, fica final no fim do domingo e mostra a atividade que chega depois com nota, sem reescrever texto nem decisões.
 
@@ -16,10 +16,10 @@
 
 ## Critérios de aceite
 
-- [ ] **CA1** · Mudança em atividade, pareamento, sessão, meta, perfil ou semana seguinte faz o hash mudar e a próxima leitura regerar a mesma revisão; duas leituras com o mesmo insumo não chamam a IA de novo.
-- [ ] **CA2** · Pedido explícito antes do longão cria ou atualiza a mesma revisão parcial, sem tratar o que falta como perdido; semana futura devolve `not_started` sem gerar; semana sem plano devolve `400 NO_PLAN`.
-- [ ] **CA3** · Depois de `weekEnd`, a primeira leitura produz o final e grava `finalizedAt`; a segunda não chama IA; atividade fora do retrato aparece em `lateActivities` e nas métricas, com a nota em pt-BR, sem mudar `content`, `proposals` ou `decisions`.
-- [ ] **CA4** · Falha de IA fica em `failed`, com mensagem em pt-BR e nova tentativa permitida depois da trava; com Redis fora, a geração segue sem trava e não corrompe dado.
-- [ ] **CA5** · A revisão não regride de `final` para `partial`; desfazer a âncora ou editar a semana não faz o balanço desaparecer.
-- [ ] **CA6** · `weekly-reviews.service.spec.ts` cobre os cenários acima; `npx jest` no spec tocado, `npx eslint` nos arquivos alterados, `npm run build` e `npx tsc --noEmit` no frontend passam.
-- [ ] **CA7** · Pedido explícito com `weekStart` ausente, inválido ou que não é segunda-feira devolve `400 INVALID_WEEK` sem chamar a IA.
+- [x] **CA1** · Mudança em atividade, pareamento, sessão, meta, perfil ou semana seguinte faz o hash mudar e a próxima leitura regerar a mesma revisão; duas leituras com o mesmo insumo não chamam a IA de novo.
+- [x] **CA2** · Pedido explícito antes do longão cria ou atualiza a mesma revisão parcial, sem tratar o que falta como perdido; semana futura devolve `not_started` sem gerar; semana sem plano devolve `400 NO_PLAN`.
+- [x] **CA3** · Depois de `weekEnd`, a primeira leitura produz o final e grava `finalizedAt`; a segunda não chama IA; atividade fora do retrato aparece em `lateActivities` e nas métricas, com a nota em pt-BR, sem mudar `content`, `proposals` ou `decisions`.
+- [x] **CA4** · Falha de IA fica em `failed`, com mensagem em pt-BR e nova tentativa permitida depois da trava; com Redis fora, a geração segue sem trava e não corrompe dado.
+- [x] **CA5** · A revisão não regride de `final` para `partial`; desfazer a âncora ou editar a semana não faz o balanço desaparecer.
+- [x] **CA6** · `weekly-reviews.service.spec.ts` cobre os cenários acima; `npx jest` no spec tocado, `npx eslint` nos arquivos alterados, `npm run build` e `npx tsc --noEmit` no frontend passam.
+- [x] **CA7** · Pedido explícito com `weekStart` ausente, inválido ou que não é segunda-feira devolve `400 INVALID_WEEK` sem chamar a IA.
