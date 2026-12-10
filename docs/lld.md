@@ -1257,15 +1257,25 @@ Decisões. `POST /weekly-reviews/:reviewId/proposals/:proposalKey/decision`:
 - **Entregue (T01).** Enquanto o relato ativo tem `risk` nulo, o `CoachService` não valida, não
   persiste e não tenta de novo propostas de plano; a resposta em texto continua. `DELETE /coach/chat`
   apaga a conversa, as mensagens e o relato em cascata; não há retenção própria.
-- **Planejado (T02).** A classificação usa a tarefa `health_guidance` (§12), com `emergency`,
-  `professional` e `self_care`; falha, timeout, saída inválida ou dúvida → `professional`. O relato
-  guarda o **maior** risco observado, e a supressão passa a depender da faixa de risco.
-- **Planejado (T02).** O `coach_reply` recebe a faixa no contexto: emergência (parar, não continuar,
-  procurar atendimento), avaliação (procurar ajuda antes de voltar a treinar) e cuidado leve (pode
-  ajustar o plano), sem diagnóstico ou prescrição.
-- **Planejado (T03–T06).** Propostas de plano só existem em `self_care`; `professional`/`emergency`
-  descartam o bloco antes de expor. Emergência/avaliação fecham o relato; o leve permanece em
-  `guidance` e pode receber propostas, sessão de retorno e congelamento.
+- **Entregue (T02).** A classificação usa a tarefa `health_guidance` (§12), com `emergency`,
+  `professional` e `self_care`; falha, timeout, saída inválida ou dúvida → `professional`. O enum
+  `HealthRisk` (`self_care` < `professional` < `emergency`), o guard e o `maxRisk` vivem em
+  `health-guidance/health-risk.ts`. Cada mensagem do relato aberto é classificada pelo
+  `HealthGuidanceService.classifyReport`, antes do `coach_reply`: o contexto é montado por
+  `health-risk-context.ts` (mensagem, últimas 6 mensagens da conversa e treino de referência, em
+  JSON) e o risco persistido é o **maior** já observado.
+- **Entregue (T02).** `professional` e `emergency` fecham o relato em `guidance` na mesma gravação do
+  risco; `self_care` mantém `guidance`. `awaiting_return` e `awaiting_follow_up` não são tocados por
+  esta transição (§11.12). `allowsPlanProposals` centraliza a supressão: propostas só existem para
+  relato ausente ou `self_care`; relato com `risk` nulo continua bloqueando.
+- **Entregue (T02).** O `coach_reply` recebe, antes do contexto, o bloco fixo de
+  `health-guidance-prompt.ts`: emergência (parar, não continuar, procurar atendimento de emergência),
+  avaliação (procurar ajuda profissional antes de voltar a treinar) e cuidado leve (pode propor
+  ajuste, sem diagnóstico, prescrição ou tratamento). Fora de `self_care`, o `CoachService` não
+  valida, não persiste, não retenta e não anexa o aviso local de “nenhuma mudança”; o texto da
+  orientação continua na resposta.
+- **Planejado (T03–T06).** O leve permanece em `guidance` e pode receber propostas, sessão de
+  retorno e congelamento; as decisões persistidas e o follow-up chegam nas tarefas seguintes.
 
 ### 11.11 Propostas de orientação e decisões (F06, planejado)
 
@@ -1319,7 +1329,7 @@ Arquivos: `src/ai/ai-provider.ts` (contrato da porta e erro tipado de indisponib
 | `generateActivityInsight` | `activity_insight` | auto (cheap/premium) | 0.3 | 30 s | 900 |
 | `generatePlanReview` | `plan_review` | premium | 0.2 | 45 s | 2.000 |
 | `generateWeeklyReview` | `weekly_review` | premium | 0.2 | 45 s | 2.000 |
-| `assessHealthRisk` (F06, planejado) | `health_guidance` | premium | 0 | 20 s | 300 |
+| `assessHealthRisk` (F06) | `health_guidance` | premium | 0 | 20 s | 300 |
 | `classifyActivityMatch` | `activity_match` | cheap | 0 | 20 s | 300 |
 
 Sem nenhum fornecedor configurado (`OPENAI_API_KEY` ou `DEEPSEEK_API_KEY`), as funções retornam
@@ -1374,7 +1384,7 @@ o `AiService` não o injeta e fala com a porta.
   - `activity_match`, `generic` → cheap;
   - `plan_review` → premium;
   - `weekly_review` → premium;
-  - `health_guidance` (F06, planejado) → premium;
+  - `health_guidance` (F06) → premium;
   - `activity_insight` → premium se houver sinal de saúde ou contexto > 6.000 caracteres; senão cheap;
   - `coach_reply` → premium se houver sinal de saúde, intenção de mudar o plano, contexto > 8.000 caracteres ou histórico > 12 mensagens; senão cheap.
 - Sinais textuais: `PLAN_CHANGE_PATTERN` (mudar, ajustar, trocar, reduzir, ativar etc.) e `HEALTH_SIGNAL_PATTERN` (dor, lesão, sintoma, saúde, alerta etc.), disponíveis como funções exportadas (`hasPlanChangeIntent`, `hasHealthSignal`) além dos métodos da classe; o `AiService` usa as funções para montar `routing`.
@@ -1395,7 +1405,7 @@ o `AiService` não o injeta e fala com a porta.
 | Ingestão/resync de atividade | Por atividade nova | 1 embedding + 1 insight (se ainda não houver insight `completed`) |
 | Geração/regeneração de plano | Por meta/plano | 1 análise de plano (premium) + enriquecimento das sessões |
 | Balanço semanal | Por semana do plano, na primeira leitura elegível | 1 análise do balanço (premium) |
-| Relato de desconforto (F06, planejado) | Por mensagem de saúde | 1 classificação de risco (premium) + 1 resposta do coach |
+| Relato de desconforto (F06) | Por mensagem de saúde | 1 classificação de risco (premium) + 1 resposta do coach |
 | Chat do coach | Por mensagem | 1 resposta (+ eventual retry de proposta ou fallback premium) |
 | Pareamento de atividade | Quando o score heurístico é ambíguo | 1 classificação cheap (às vezes premium por escalonamento) |
 
@@ -1406,7 +1416,7 @@ o `AiService` não o injeta e fala com a porta.
 - O balanço semanal não tem cron: o custo é pago na primeira leitura elegível de cada semana do
   plano. O hash de insumo evita repetir com a mesma entrada e a trava de 60 s limita a corrida entre
   leituras concorrentes; abrir muitas semanas antigas gera uma chamada por semana.
-- O relato de desconforto (F06, planejado) paga duas chamadas por mensagem de saúde: a classificação
+- O relato de desconforto (F06) paga duas chamadas por mensagem de saúde: a classificação
   premium e a resposta do coach. A classificação não tem cache; o histórico da conversa continua
   limitado a 20 mensagens.
 
@@ -1417,6 +1427,8 @@ Parsing:
 - `generatePlanReview`: JSON com `overview` e `weeks[]`.
 - `generateWeeklyReview`: JSON com `overview`, `wentWell[]`, `toImprove[]` e `goalLink`; a conquista
   entra pelo campo determinístico montado pelo servidor, não pelo texto do modelo.
+- `assessHealthRisk`: JSON `{ risk }`, tolerante a texto ao redor e code fence; valor fora de
+  `emergency`, `professional` ou `self_care` → `null` (o relato decide o default `professional`).
 
 ---
 
@@ -1794,7 +1806,7 @@ O balanço semanal (`weekly_review`, §11.9) segue esta receita: contexto puro e
 `weekly-review-context.ts`, prompt e parser no `AiService`, tarefa declarada em `AiTask`, tier em
 `decide` e teto em `MAX_TOKENS_BY_TASK`, sem nenhuma escrita de sessão.
 
-O relato de desconforto (F06, planejado) também segue: a classificação é uma tarefa própria
+O relato de desconforto (F06) também segue: a classificação é uma tarefa própria
 (`health_guidance`, §12), o prompt e o parser ficam no `AiService`, e nenhuma proposta de sessão é
 escrita pela IA — só o endpoint acionado pelo atleta aplica.
 
@@ -1828,7 +1840,7 @@ escrita pela IA — só o endpoint acionado pelo atleta aplica.
 - **Proposta que envelhece**: a proposta é validada na geração, mas pode apontar para uma sessão editada ou passada antes do clique. A tela só oferece semanas futuras e o `PUT` revalida dia, idade, volume e qualidade, mas não recusa sessão passada; o chat tem a mesma lacuna.
 - **Sem índice único de dia**: a garantia de dia único na edição é da validação no estado final dentro da transação; o armazenamento continua sem restrição, e a garantia de banco segue com a feature de migrations.
 - **Ordem de trava no ajuste de volume**: o ajuste grava as sessões antes de atualizar o plano, ao contrário da edição (plano → sessões); uma edição concorrente com o pareamento da mesma sessão pode, em tese, ser abortada pelo Postgres por deadlock, sem deixar dado inconsistente.
-- **Relato de desconforto (F06, planejado)**: a classificação de risco é feita por IA, sem revisão humana; a lista clínica dos sinais ainda será validada por profissional de saúde e a dúvida cai em `professional`. Cada mensagem de saúde paga duas chamadas (classificação premium + resposta do coach), sem orçamento por atleta.
+- **Relato de desconforto (F06)**: a classificação de risco é feita por IA, sem revisão humana; a lista clínica dos sinais ainda será validada por profissional de saúde e a dúvida cai em `professional`. Cada mensagem de saúde paga duas chamadas (classificação premium + resposta do coach), sem orçamento por atleta.
 - **Congelamento e retorno (F06, planejado)**: o congelamento cobre 2 semanas e a sessão de retorno usa 3 km como padrão; os pisos do ajuste de volume podem deixar o volume final um pouco acima da base. Não há endpoint de descongelar: a progressão original volta depois da janela.
 - **Histórico do relato (F06, planejado)**: o relato e as decisões são apagados junto com a conversa; não há retenção própria, exportação nem compartilhamento. É uma decisão de privacidade, não um efeito colateral.
 - **Sem migration (F06)**: `discomfort_reports` e as colunas `frozenAt`/`frozenReason` não têm migration versionada; desenvolvimento depende de `synchronize` e produção continua bloqueada pela lacuna de migrations.
