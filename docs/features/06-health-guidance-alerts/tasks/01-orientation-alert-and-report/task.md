@@ -1,6 +1,6 @@
 # 01: Alerta de orientação e relato no coach
 
-**Status:** em andamento
+**Status:** concluída
 
 **Objetivo:** O atleta vê o alerta de orientação na sessão expandida do plano e no detalhe da atividade, abre o coach a partir dele e tem o relato de desconforto registrado na conversa, sem que o texto de saúde seja duplicado em outra tabela.
 
@@ -14,10 +14,10 @@
 
 ## Critérios de aceite
 
-- [ ] **CA1** · O alerta de orientação aparece na sessão expandida do plano e no detalhe da atividade, em pt-BR, sem bloquear a tela, e aparece mesmo para quem nunca relatou desconforto.
-- [ ] **CA2** · A ação do alerta abre o chat com o campo de relato pré-preenchido e o texto de apoio, sem enviar a mensagem sozinho; o atleta pode editar antes de enviar.
-- [ ] **CA3** · Enviar uma mensagem com sinal de saúde cria um relato escopado pelo usuário e pela conversa; mensagens seguintes no mesmo relato não fechado são anexadas a ele, e uma mensagem depois de um relato fechado cria um novo.
-- [ ] **CA4** · A tabela do relato não guarda o texto livre do relato nem da orientação; o texto continua nas mensagens da conversa, e o relato não é devolvido para outro atleta.
-- [ ] **CA5** · Enquanto o relato está ativo e ainda não classificado, nenhuma proposta de plano é exibida na resposta do coach; o texto da orientação continua sendo respondido.
-- [ ] **CA6** · `DELETE /coach/chat` remove as conversas, as mensagens e os relatos em cascata; o plano do atleta permanece.
-- [ ] **CA7** · `health-guidance.service.spec.ts` prova criação, continuidade, escopo e cascade; `npx jest` nos specs tocados, `npx eslint` nos arquivos alterados, `npm run build` e `npx tsc --noEmit` no frontend passam.
+- [x] **CA1** · O alerta de orientação aparece na sessão expandida do plano e no detalhe da atividade, em pt-BR, sem bloquear a tela, e aparece mesmo para quem nunca relatou desconforto.
+- [x] **CA2** · A ação do alerta abre o chat com o campo de relato pré-preenchido e o texto de apoio, sem enviar a mensagem sozinho; o atleta pode editar antes de enviar.
+- [x] **CA3** · Enviar uma mensagem com sinal de saúde cria um relato escopado pelo usuário e pela conversa; mensagens seguintes no mesmo relato não fechado são anexadas a ele, e uma mensagem depois de um relato fechado cria um novo.
+- [x] **CA4** · A tabela do relato não guarda o texto livre do relato nem da orientação; o texto continua nas mensagens da conversa, e o relato não é devolvido para outro atleta.
+- [x] **CA5** · Enquanto o relato está ativo e ainda não classificado, nenhuma proposta de plano é exibida na resposta do coach; o texto da orientação continua sendo respondido.
+- [x] **CA6** · `DELETE /coach/chat` remove as conversas, as mensagens e os relatos em cascata; o plano do atleta permanece.
+- [x] **CA7** · `health-guidance.service.spec.ts` prova criação, continuidade, escopo e cascade; `npx jest` nos specs tocados, `npx eslint` nos arquivos alterados, `npm run build` e `npx tsc --noEmit` no frontend passam.

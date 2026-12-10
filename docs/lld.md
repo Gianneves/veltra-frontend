@@ -95,7 +95,7 @@ Ordem de configuração:
 - `TypeOrmModule.forRootAsync` lendo `DB_*`:
   - `autoLoadEntities` quando `DB_AUTOLOADENTITIES === "1"`.
   - `synchronize` quando `DB_SYNCHRONIZE === "1"`.
-- Módulos importados: `Users`, `Redis`, `Auth`, `Strava`, `Activities`, `Insights`, `Ai`, `Goals`, `TrainingPlans`, `Coach`, `Analytics`, `Achievements`, `StravaWebhook`, `Health`, `WeeklyReviews`, `HealthGuidance` (F06, planejado).
+- Módulos importados: `Users`, `Redis`, `Auth`, `Strava`, `Activities`, `Insights`, `Ai`, `Goals`, `TrainingPlans`, `Coach`, `Analytics`, `Achievements`, `StravaWebhook`, `Health`, `WeeklyReviews`, `HealthGuidance`.
 
 ### 3.3 Variáveis de ambiente do backend
 
@@ -272,15 +272,15 @@ Relação: `training_plans 1:N training_sessions` (cascade).
 | `rejections` | jsonb nullable | Rejeições. |
 | `createdAt` | timestamptz | Auditoria. |
 
-#### `discomfort_reports` (F06, planejado)
+#### `discomfort_reports`
 
 | Coluna | Tipo | Observação |
 | --- | --- | --- |
 | `id` | uuid PK | UUID v7. |
 | `userId` | uuid | Escopo do atleta (sem FK explícita). |
 | `conversationId` | uuid | FK `coach_conversations` com `ON DELETE CASCADE`; o texto do relato fica nas mensagens. |
-| `status` | varchar | `guidance`, `awaiting_return`, `awaiting_follow_up` ou `closed`. |
-| `risk` | varchar | `self_care`, `professional` ou `emergency`; guarda o maior observado. |
+| `status` | varchar | `guidance`, `awaiting_return`, `awaiting_follow_up` ou `closed`; hoje nasce `guidance`. |
+| `risk` | varchar nullable | `self_care`, `professional` ou `emergency`; guarda o maior observado. `NULL` até a classificação (T02). |
 | `returnSessionId` | uuid nullable | FK `training_sessions` com `ON DELETE SET NULL`. |
 | `guidanceMessageId` | uuid nullable | FK `coach_messages` com `ON DELETE SET NULL`. |
 | `followUpMessageId` | uuid nullable | FK `coach_messages` com `ON DELETE SET NULL`. |
@@ -288,7 +288,8 @@ Relação: `training_plans 1:N training_sessions` (cascade).
 | `followUpAskedAt`, `followUpAnsweredAt` | timestamptz nullable | Controle de idempotência e de resposta. |
 | `createdAt`, `updatedAt` | timestamptz | Auditoria. |
 
-Índices: `(userId, status)` e `conversationId`.
+Índices: `(userId, status)` e `conversationId`. Sem único em `conversationId`: a conversa pode acumular
+relatos ao longo do tempo. Sem `CHECK`: `status` e `risk` são `varchar` validados no serviço.
 
 #### `weekly_reviews`
 
@@ -320,7 +321,7 @@ Relação: `training_plans 1:N training_sessions` (cascade).
 - `weekly_reviews.planId` é único e cascateia com o plano: regenerar uma semana futura remove o plano e, com ele, a revisão daquela semana. `weekStart` é copiado do plano para ordenar e responder sem juntar com `training_plans`.
 - As métricas do balanço não são persistidas: volume, aderência, longão, qualidade, pace e atraso são recalculados na leitura a partir do banco. Só texto, propostas e decisões são artefatos.
 - `weekly_reviews.decisions` guarda o retrato da proposta no momento da decisão; atualizar as propostas vigentes não apaga o que o atleta já decidiu. A geração substitui `proposals` e nunca escreve `decisions`, e a `key` muda quando a proposta é regerada porque o `generatedAt` entra no hash. `includedActivityIds` é o retrato das atividades da finalização e o único sinal disponível para a nota de atividade atrasada, porque `activities` não registra a data de chegada.
-- `discomfort_reports` (F06, planejado) guarda só metadados do relato; o texto livre e a orientação continuam em `coach_messages`, escopados pela conversa. A FK em cascata da conversa apaga o relato junto com o histórico; `decisions` é append-only e preserva o retrato da proposta. `returnSessionId` nulo ou apontando para sessão `rest` fecha o relato na leitura.
+- `discomfort_reports` guarda só metadados do relato; o texto livre e a orientação continuam em `coach_messages`, escopados pela conversa. A FK em cascata da conversa apaga o relato junto com o histórico. A classificação de risco, o fechamento por `returnSessionId` e o uso de `decisions` chegam nas tarefas seguintes (T02–T05).
 - `training_plans.frozenAt`/`frozenReason` (F06, planejado) só são gravados pelo congelamento; nenhuma outra operação os escreve. O congelamento não apaga sessões nem muda dia, tipo, pace ou conclusão.
 
 ---
@@ -1244,22 +1245,27 @@ Decisões. `POST /weekly-reviews/:reviewId/proposals/:proposalKey/decision`:
   (§8.8) e, só no sucesso, a decisão `applied`. O servidor da decisão não altera sessão; a falha da
   segunda chamada deixa o plano alterado sem histórico (§20).
 
-### 11.10 Relato de desconforto e risco (F06, planejado)
+### 11.10 Relato de desconforto e risco (F06)
 
-- O relato é uma mensagem da conversa do coach; o alerta de orientação abre `/coach/chat?report=discomfort`
-  com o campo pré-preenchido. Não há formulário nem rota de relato.
-- `HealthGuidanceService` mantém **um** relato não fechado por conversa (`discomfort_reports`), com
-  `userId`, `conversationId`, `status`, `risk`, vínculos de mensagem/sessão e decisões. O texto fica em
-  `coach_messages`; a tabela não duplica o relato.
-- A classificação usa a tarefa `health_guidance` (§12), com `emergency`, `professional` e `self_care`;
-  falha, timeout, saída inválida ou dúvida → `professional`. O relato guarda o **maior** risco
-  observado.
-- O `coach_reply` recebe a faixa no contexto: emergência (parar, não continuar, procurar atendimento),
-  avaliação (procurar ajuda antes de voltar a treinar) e cuidado leve (pode ajustar o plano), sem
-  diagnóstico ou prescrição.
-- Propostas de plano só existem em `self_care`; `professional`/`emergency` descartam o bloco antes de
-  expor. Emergência/avaliação fecham o relato; o leve permanece em `guidance` e pode receber propostas.
-- `DELETE /coach/chat` apaga a conversa, as mensagens e o relato em cascata; não há retenção própria.
+- **Entregue (T01).** O relato é uma mensagem da conversa do coach; o alerta de orientação abre
+  `/coach/chat?report=discomfort` com o campo pré-preenchido. Não há formulário nem rota de relato.
+- **Entregue (T01).** `HealthGuidanceService` mantém **um** relato não fechado por conversa
+  (`discomfort_reports`), com `userId`, `conversationId`, `status`, `risk`, vínculos de
+  mensagem/sessão e decisões. O texto fica em `coach_messages`; a tabela não duplica o relato. O
+  relato nasce `guidance` com `risk` nulo quando a mensagem tem sinal de saúde (o padrão
+  `HEALTH_SIGNAL_PATTERN` inclui “desconforto”); a mensagem seguinte continua o relato aberto.
+- **Entregue (T01).** Enquanto o relato ativo tem `risk` nulo, o `CoachService` não valida, não
+  persiste e não tenta de novo propostas de plano; a resposta em texto continua. `DELETE /coach/chat`
+  apaga a conversa, as mensagens e o relato em cascata; não há retenção própria.
+- **Planejado (T02).** A classificação usa a tarefa `health_guidance` (§12), com `emergency`,
+  `professional` e `self_care`; falha, timeout, saída inválida ou dúvida → `professional`. O relato
+  guarda o **maior** risco observado, e a supressão passa a depender da faixa de risco.
+- **Planejado (T02).** O `coach_reply` recebe a faixa no contexto: emergência (parar, não continuar,
+  procurar atendimento), avaliação (procurar ajuda antes de voltar a treinar) e cuidado leve (pode
+  ajustar o plano), sem diagnóstico ou prescrição.
+- **Planejado (T03–T06).** Propostas de plano só existem em `self_care`; `professional`/`emergency`
+  descartam o bloco antes de expor. Emergência/avaliação fecham o relato; o leve permanece em
+  `guidance` e pode receber propostas, sessão de retorno e congelamento.
 
 ### 11.11 Propostas de orientação e decisões (F06, planejado)
 
@@ -1604,11 +1610,10 @@ Módulos por domínio:
 - Aplica uma proposta via `applySessionChange` ou todas via `applySessionsBatch`.
 - Mostra rejeições e mensagens de erro.
 
-Na F06 (planejado), a página lê `?report=discomfort` para pré-preencher o relato e `?conversationId=`
-para abrir o fio certo. Mensagens de relato usam o `proposal-card` com `session_change`,
-`return_session` e `progression_freeze`; aplicar/rejeitar chamam `decideGuidanceProposal` e a decisão
-fica registrada no relato, em vez do `Descartar` local do chat comum. O erro de regra do servidor
-continua aparecendo no card; o texto de orientação e as decisões são reidratados ao abrir a conversa.
+Na F06, a página lê `?report=discomfort` para pré-preencher o relato (entregue na T01). `?conversationId=`
+para abrir o fio certo, as mensagens de relato com `proposal-card`, `decideGuidanceProposal` e a
+reidratação das decisões chegam nas tarefas seguintes. O erro de regra do servidor continua aparecendo
+no card; o texto de orientação e as decisões são reidratados ao abrir a conversa.
 
 ### 17.5 Design system
 
@@ -1621,10 +1626,10 @@ continua aparecendo no card; o texto de orientação e as decisões são reidrat
 
 Componentes em `src/components/ui`:
 
-- `button`, `performance-card`, `data-display`, `stat-item`, `metric-chip`, `progress-bar`, `alert-dialog`, `insight-sections`, `health-alerts`, `weekly-review-card`, `proposal-card`.
+- `button`, `performance-card`, `data-display`, `stat-item`, `metric-chip`, `progress-bar`, `alert-dialog`, `insight-sections`, `health-alerts`, `orientation-alert`, `weekly-review-card`, `proposal-card`.
 - `weekly-review-card`: cartão do balanço na semana expandida do plano, com métricas, leitura, conquista, a nota de atividade atrasada, as propostas das semanas seguintes com aplicar/rejeitar e o histórico de decisões, além dos estados de carregamento, `waiting_anchor`, `pending`, `partial`, `final` e `failed`, com as ações de pedir o balanço, atualizar e tentar de novo; consulta uma semana por vez e volta a consultar enquanto o estado for `pending`.
 - `proposal-card`: diff de uma proposta (`before` e `changes`), motivo, estados `applied`, `discarded`, `rejected` e `error`; recebe só os campos de exibição e callbacks, e o motivo opcional de rejeição aparece quando a tela habilita. Na F06 (planejado), aceita também `return_session` e `progression_freeze` e aplica/rejeita pelo relato.
-- `orientation-alert` (F06, planejado): cartão estático do alerta de orientação, com a ação para abrir o relato no coach.
+- `orientation-alert` (F06): cartão estático do alerta de orientação, com a ação para abrir o relato no coach; usado na sessão do plano e no detalhe da atividade.
 - `return-session-card` (F06, planejado): pergunta fixa no ponto da sessão de retorno concluída, com link para a conversa.
 
 Constantes visuais:
@@ -1655,7 +1660,12 @@ O balanço é pedido uma vez por semana, só quando a semana está expandida (`G
 
 O Dashboard consulta `getLatestWeeklyReview` uma vez: com `review`, mostra o cartão de descoberta com a semana e o estado e liga para `/training-plan?week=<weekStart>`; sem revisão e com `currentWeek.hasPlan` falso, mostra o bloco vazio com os caminhos para criar a meta (`/goal`) e gerar o plano (`/training-plan`); sem revisão e com plano, não renderiza cartão. O Plano lê `?week=` na carga, ativa o histórico quando a semana é passada e expande a semana indicada, na página em que ela estiver; parâmetro ausente, inválido ou fora dos planos cai no comportamento atual de focar a semana atual. A comparação de semana normaliza `YYYY-MM-DD` como data local, para o parâmetro não deslocar de dia em fusos negativos. A carga da lista no Plano tem estado de carregamento em pt-BR e, quando `getAllPlansResult` sinaliza falha, um erro com "Tentar novamente"; lista vazia continua com o bloco "Nenhum plano ainda". Quando a semana atual não tem plano, o Plano mostra o bloco vazio com os caminhos para criar ou gerar o plano, sem inventar balanço.
 
-Na F06 (planejado), o alerta de orientação aparece na sessão expandida do Plano e no detalhe da atividade, sem depender de dados e sem substituir o alerta de saúde. O Plano consulta `getActiveGuidanceReport` uma vez para mostrar a sessão de retorno e a pergunta no ponto da sessão concluída; a semana com `frozenAt` ganha o selo de progressão congelada. O Chat lê `?report=discomfort` e `?conversationId=`, hidrata as decisões do relato e usa `decideGuidanceProposal` para aplicar/rejeitar. Nenhuma página ou item de sidebar novo.
+Na F06, o alerta de orientação aparece na sessão expandida do Plano e no detalhe da atividade, sem
+depender de dados e sem substituir o alerta de saúde (entregue na T01). Nas tarefas seguintes, o Plano
+consulta `getActiveGuidanceReport` uma vez para mostrar a sessão de retorno e a pergunta no ponto da
+sessão concluída; a semana com `frozenAt` ganha o selo de progressão congelada. O Chat lê
+`?report=discomfort` e `?conversationId=`, hidrata as decisões do relato e usa
+`decideGuidanceProposal` para aplicar/rejeitar. Nenhuma página ou item de sidebar novo.
 
 ---
 
@@ -1698,7 +1708,7 @@ corrigir sem pedido explícito.
 
 ### 18.3 Testes existentes
 
-- Backend: specs unitários por módulo, com destaque para `training-plans`, `coach`, `activity-matcher`, `health`, `achievements`, `adherence`, `activity-features` e `health-guidance` (F06, planejado).
+- Backend: specs unitários por módulo, com destaque para `training-plans`, `coach`, `activity-matcher`, `health`, `achievements`, `adherence`, `activity-features` e `health-guidance`.
 - Frontend: não há suíte de testes automatizados no repositório.
 
 ### 18.4 Pipelines GitHub Actions
@@ -1758,7 +1768,8 @@ A F06 (planejado) segue esta receita nas três rotas de Health guidance.
 4. Atualizar o modelo de dados no HLD e LLD.
 5. Se houver nova coluna sensível, não logar valores.
 
-A F06 (planejado) segue esta receita em `discomfort_reports`.
+A F06 segue esta receita em `discomfort_reports` (entregue na T01); as colunas de risco e de retorno
+são preenchidas pelas tarefas seguintes.
 
 ### 19.3 Nova página no frontend
 

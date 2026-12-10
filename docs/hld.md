@@ -109,9 +109,9 @@ flowchart LR
 | Login | `/login` | Entrada com Strava. |
 | Dashboard | `/dashboard` | Resumo semanal, progresso, próximo treino, alertas de saúde, últimas corridas e atalho para o balanço semanal mais recente. |
 | Perfil | `/profile` | Data de nascimento, consentimento de saúde e política de idade. |
-| Plano de treino | `/training-plan` | Semanas, sessões, edição, vínculo manual, regeneração, avisos de idade, balanço semanal da semana expandida e alerta de orientação com relato ao coach (F06, planejado). |
+| Plano de treino | `/training-plan` | Semanas, sessões, edição, vínculo manual, regeneração, avisos de idade, balanço semanal da semana expandida e alerta de orientação com relato ao coach. |
 | Atividades | `/activities` | Lista paginada, filtros por período/ano e agrupamento por mês. |
-| Detalhe da atividade | `/activities/[id]` | Métricas, voltas, insight do coach, alertas de saúde e alerta de orientação (F06, planejado). |
+| Detalhe da atividade | `/activities/[id]` | Métricas, voltas, insight do coach, alertas de saúde e alerta de orientação. |
 | Análises | `/analytics` | Cards de distância, ritmo, zonas de FC e elevação. |
 | Comparação | `/comparison` | Comparação lado a lado de duas corridas. |
 | Meta | `/goal` | Criação/edição de meta, benchmark de 3 km, dias de treino e milestones. |
@@ -144,7 +144,7 @@ Componentes transversais:
 | `analytics` | Estatísticas da semana atual. | Activities |
 | `achievements` | Troféus, melhores esforços e previsões. | Activities |
 | `health` | Alertas e políticas de segurança por idade. | Activities, Users |
-| `health-guidance` (F06, planejado) | Relato de desconforto, classificação de risco, orientação de segurança, sessão de retorno e congelamento da progressão. | Coach, Training Plans, AI, Redis |
+| `health-guidance` (F06) | Relato de desconforto, classificação de risco, orientação de segurança, sessão de retorno e congelamento da progressão; o relato na conversa está entregue e a classificação/ajustes chegam nas tarefas seguintes. | Coach, Training Plans, AI, Redis |
 | `ai` | Prompts, porta de fornecedor, roteamento de modelos, chamada do OpenAI com o DeepSeek como alternativa, estado do failover, limites de tokens e parsing. | OpenAI, DeepSeek, Redis |
 | `redis` | Wrapper de cache, locks e filas. | Redis |
 
@@ -288,7 +288,9 @@ revisão da semana atual quando ela ficou sem foco e notas; a resposta não espe
 
 Sem agendador nem cron: o artefato nasce, é atualizado e finaliza na leitura ou no pedido explícito, e a resposta nunca bloqueia na IA.
 
-### 6.10 Relato de desconforto e orientação (F06, planejado)
+### 6.10 Relato de desconforto e orientação (F06)
+
+Os passos 1–2 estão entregues na T01; os passos 3–6 seguem planejados para as tarefas seguintes.
 
 1. O atleta vê o **alerta de orientação** na sessão do plano e no detalhe da atividade: ao sentir dor
    ou desconforto, pare, não force e avise o coach.
@@ -343,7 +345,7 @@ erDiagram
 | `weekly_reviews` | Balanço semanal do coach para uma semana do plano. | `id` UUID v7; `planId` único; `userId`, `weekStart` |
 | `coach_conversations` | Conversa do coach. | `id` UUID v7 |
 | `coach_messages` | Mensagens e propostas/rejeições da conversa. | `id` UUID v7 |
-| `discomfort_reports` (F06, planejado) | Relato de desconforto, risco, sessão de retorno e decisões; o texto fica nas mensagens. | `id` UUID v7; `userId`, `conversationId` |
+| `discomfort_reports` | Relato de desconforto, risco, sessão de retorno e decisões; o texto fica nas mensagens. | `id` UUID v7; `userId`, `conversationId` |
 
 Detalhes de colunas, índices e relações físicas estão no [LLD](./lld.md#4-modelo-de-dados).
 
