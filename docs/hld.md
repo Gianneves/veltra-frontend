@@ -290,7 +290,7 @@ Sem agendador nem cron: o artefato nasce, é atualizado e finaliza na leitura ou
 
 ### 6.10 Relato de desconforto e orientação (F06)
 
-Os passos 1–2 estão entregues na T01; os passos 3–6 seguem planejados para as tarefas seguintes.
+Os passos 1–3 estão entregues nas T01–T02; os passos 4–6 seguem planejados para as tarefas seguintes.
 
 1. O atleta vê o **alerta de orientação** na sessão do plano e no detalhe da atividade: ao sentir dor
    ou desconforto, pare, não force e avise o coach.
@@ -407,10 +407,10 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 
 - Paginação de atividades.
 - Limites de contexto: 20 mensagens de histórico, 10 atividades recentes, 3 planos futuros, 5 propostas.
-- Timeouts de IA: 45 s (plano e balanço semanal), 30 s (insight), 60 s (coach), 20 s (pareamento) e 20 s (classificação do relato de desconforto, F06, planejado).
+- Timeouts de IA: 45 s (plano e balanço semanal), 30 s (insight), 60 s (coach), 20 s (pareamento) e 20 s (classificação do relato de desconforto, F06).
 - A primeira chamada com o fornecedor principal fora paga o timeout antes da troca; dentro do cooldown, as chamadas vão direto ao alternativo.
-- Teto de tokens de saída por tarefa: 300 (pareamento e classificação do relato de desconforto, F06, planejado), 700 (genérico), 900 (insight), 1.400 (coach), 2.000 (análise de plano e balanço semanal).
-- O relato de desconforto (F06, planejado) faz duas chamadas por mensagem de saúde: a classificação de risco (`premium`, 300 tokens) e a resposta do coach; não há orçamento por atleta.
+- Teto de tokens de saída por tarefa: 300 (pareamento e classificação do relato de desconforto, F06), 700 (genérico), 900 (insight), 1.400 (coach), 2.000 (análise de plano e balanço semanal).
+- O relato de desconforto (F06) faz duas chamadas por mensagem de saúde: a classificação de risco (`premium`, 300 tokens) e a resposta do coach; não há orçamento por atleta.
 - Índices únicos em `activities.activityStravaId`, `users.stravaId` e `insights.activityId`.
 
 ### Confiabilidade
@@ -459,7 +459,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 | Outros esportes | Apenas `Run`/`TrailRun`/`VirtualRun` são considerados em fluxos de corrida; o restante é ignorado/removido. |
 | Consentimento de saúde | É armazenado e exibido, mas as políticas de idade são aplicadas independentemente do consentimento. |
 | Balanço semanal | Nasce, atualiza e finaliza na leitura ou no pedido explícito, sem cron; abrir várias semanas elegíveis paga uma chamada premium por semana, limitada pelo hash de insumo e pela trava de 60 s. A finalização depende da primeira leitura depois do domingo, e a atividade que chega antes dela entra no retrato final sem a nota de atraso. |
-| Relato de desconforto (F06, planejado) | A classificação de risco é feita por IA, sem revisão humana; a lista clínica dos sinais ainda será validada por profissional de saúde. O congelamento cobre 2 semanas e a sessão de retorno usa 3 km como padrão. O histórico do relato é apagado junto com a conversa, e não há notificação fora do produto. |
+| Relato de desconforto (F06) | A classificação de risco (T02) é feita por IA, sem revisão humana; a lista clínica dos sinais ainda será validada por profissional de saúde e a dúvida cai em `professional`. O congelamento e a sessão de retorno (T04–T06) seguem planejados. O histórico do relato é apagado junto com a conversa, e não há notificação fora do produto. |
 
 ---
 
