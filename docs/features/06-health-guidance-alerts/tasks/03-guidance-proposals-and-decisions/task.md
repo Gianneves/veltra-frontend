@@ -1,6 +1,6 @@
 # 03: Propostas de ajuste e decisões do atleta
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** Em um relato leve, o coach propõe reduzir o volume das sessões futuras; o atleta aplica ou rejeita cada proposta, a aplicação muda o plano no servidor e a decisão fica registrada e visível ao reabrir a conversa.
 
