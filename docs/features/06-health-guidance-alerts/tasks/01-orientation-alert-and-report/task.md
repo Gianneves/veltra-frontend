@@ -1,6 +1,6 @@
 # 01: Alerta de orientação e relato no coach
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** O atleta vê o alerta de orientação na sessão expandida do plano e no detalhe da atividade, abre o coach a partir dele e tem o relato de desconforto registrado na conversa, sem que o texto de saúde seja duplicado em outra tabela.
 
