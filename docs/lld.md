@@ -1,9 +1,10 @@
 # LLD — Veltra (Low-Level Design)
 
-> **Última atualização:** 09/12/2026
+> **Última atualização:** 10/12/2026
 > **Escopo:** frontend `veltra-frontend` + backend `veltra-backend`
 > **Documento de contexto:** [HLD](./hld.md)
 > **Fonte de verdade:** este documento descreve a implementação **as-built**. Divergências entre código e documento devem ser resolvidas na mesma tarefa.
+> **Planejado:** o que está marcado `(F06, planejado)` registra o contrato aprovado na [spec da F06](./features/06-health-guidance-alerts/spec.md) e ainda não implementado.
 
 ---
 
@@ -94,7 +95,7 @@ Ordem de configuração:
 - `TypeOrmModule.forRootAsync` lendo `DB_*`:
   - `autoLoadEntities` quando `DB_AUTOLOADENTITIES === "1"`.
   - `synchronize` quando `DB_SYNCHRONIZE === "1"`.
-- Módulos importados: `Users`, `Redis`, `Auth`, `Strava`, `Activities`, `Insights`, `Ai`, `Goals`, `TrainingPlans`, `Coach`, `Analytics`, `Achievements`, `StravaWebhook`, `Health`, `WeeklyReviews`.
+- Módulos importados: `Users`, `Redis`, `Auth`, `Strava`, `Activities`, `Insights`, `Ai`, `Goals`, `TrainingPlans`, `Coach`, `Analytics`, `Achievements`, `StravaWebhook`, `Health`, `WeeklyReviews`, `HealthGuidance` (F06, planejado).
 
 ### 3.3 Variáveis de ambiente do backend
 
@@ -221,6 +222,8 @@ Relação: `goals 1:N milestones` (cascade).
 | `volumeAdjusted` | boolean default false | Ajuste automático aplicado. |
 | `volumeAdjustedReason` | varchar nullable | Motivo. |
 | `volumeAdjustedAt` | timestamptz nullable | Quando. |
+| `frozenAt` | timestamptz nullable | F06, planejado: quando o congelamento foi aplicado. |
+| `frozenReason` | varchar nullable | F06, planejado: motivo do congelamento. |
 | `createdAt`, `updatedAt` | timestamptz | Auditoria. |
 
 Relação: `training_plans 1:N training_sessions` (cascade).
@@ -269,6 +272,24 @@ Relação: `training_plans 1:N training_sessions` (cascade).
 | `rejections` | jsonb nullable | Rejeições. |
 | `createdAt` | timestamptz | Auditoria. |
 
+#### `discomfort_reports` (F06, planejado)
+
+| Coluna | Tipo | Observação |
+| --- | --- | --- |
+| `id` | uuid PK | UUID v7. |
+| `userId` | uuid | Escopo do atleta (sem FK explícita). |
+| `conversationId` | uuid | FK `coach_conversations` com `ON DELETE CASCADE`; o texto do relato fica nas mensagens. |
+| `status` | varchar | `guidance`, `awaiting_return`, `awaiting_follow_up` ou `closed`. |
+| `risk` | varchar | `self_care`, `professional` ou `emergency`; guarda o maior observado. |
+| `returnSessionId` | uuid nullable | FK `training_sessions` com `ON DELETE SET NULL`. |
+| `guidanceMessageId` | uuid nullable | FK `coach_messages` com `ON DELETE SET NULL`. |
+| `followUpMessageId` | uuid nullable | FK `coach_messages` com `ON DELETE SET NULL`. |
+| `decisions` | jsonb nullable | Lista append-only `{ proposalKey, kind, decision, changes, reason, decidedAt }`. |
+| `followUpAskedAt`, `followUpAnsweredAt` | timestamptz nullable | Controle de idempotência e de resposta. |
+| `createdAt`, `updatedAt` | timestamptz | Auditoria. |
+
+Índices: `(userId, status)` e `conversationId`.
+
 #### `weekly_reviews`
 
 | Coluna | Tipo | Observação |
@@ -299,6 +320,8 @@ Relação: `training_plans 1:N training_sessions` (cascade).
 - `weekly_reviews.planId` é único e cascateia com o plano: regenerar uma semana futura remove o plano e, com ele, a revisão daquela semana. `weekStart` é copiado do plano para ordenar e responder sem juntar com `training_plans`.
 - As métricas do balanço não são persistidas: volume, aderência, longão, qualidade, pace e atraso são recalculados na leitura a partir do banco. Só texto, propostas e decisões são artefatos.
 - `weekly_reviews.decisions` guarda o retrato da proposta no momento da decisão; atualizar as propostas vigentes não apaga o que o atleta já decidiu. A geração substitui `proposals` e nunca escreve `decisions`, e a `key` muda quando a proposta é regerada porque o `generatedAt` entra no hash. `includedActivityIds` é o retrato das atividades da finalização e o único sinal disponível para a nota de atividade atrasada, porque `activities` não registra a data de chegada.
+- `discomfort_reports` (F06, planejado) guarda só metadados do relato; o texto livre e a orientação continuam em `coach_messages`, escopados pela conversa. A FK em cascata da conversa apaga o relato junto com o histórico; `decisions` é append-only e preserva o retrato da proposta. `returnSessionId` nulo ou apontando para sessão `rest` fecha o relato na leitura.
+- `training_plans.frozenAt`/`frozenReason` (F06, planejado) só são gravados pelo congelamento; nenhuma outra operação os escreve. O congelamento não apaga sessões nem muda dia, tipo, pace ou conclusão.
 
 ---
 
@@ -849,6 +872,40 @@ grava o vínculo — repete a guarda antes de qualquer escrita.
   - medium: ≥ 10 corridas e ≥ 4 semanas
   - low: caso contrário
 
+### 8.13 Congelamento da progressão (F06, planejado)
+
+`TrainingPlansService.freezeProgression(userId, baselineWeeklyKm, weeks = 2)`:
+
+1. Resolve as **duas semanas seguintes** ao plano do relato (`weekStart > semana atual`), escopadas por
+   usuário.
+2. Em cada plano, soma o volume das sessões não-descanso e, se passar da base, reduz as distâncias
+   proporcionalmente, mantendo `day`, `type`, `plannedPace` e `completed`.
+3. Respeita os pisos do ajuste de volume (§8.10): `long_run` ≥ 60% do planejado e ≥ 3 km; qualidade
+   com até 10% de corte; demais ≥ 3 km. Se os pisos impedirem chegar à base, o volume final fica o
+   mais próximo possível.
+4. Trava os planos na ordem plano → sessões, grava `plannedWeeklyKm` do estado final e marca
+   `frozenAt`/`frozenReason`.
+5. É idempotente: aplicar de novo não reduz abaixo da base. Sem semanas seguintes, devolve
+   `NO_FUTURE_WEEK` e não altera nada.
+
+A semana atual e as passadas não entram. O congelamento não apaga sessão, não muda data e não tem
+endpoint de descongelar; a progressão original volta depois da janela de 2 semanas.
+
+### 8.14 Sessão de retorno (F06, planejado)
+
+Na validação de uma proposta `return_session`:
+
+1. Escolhe o próximo dia de descanso depois de hoje no plano atual ou na semana seguinte.
+2. Monta `changes` com `type: "recovery"`, `plannedDistance` de 3 km (clamp de 2 a 5 km) e
+   `plannedPace` de recuperação: pace de uma sessão `recovery` do mesmo plano; senão `easy + 20 s/km`
+   limitado a `320..540`; senão `420`.
+3. Valida a distância por idade (§13.2); se não permitir, recusa com `AGE_CAP`; sem descanso futuro,
+   recusa com `NO_REST_DAY`.
+4. Aplica pela edição de sessão (§8.8), no mesmo dia do descanso, com uma nota curta de sessão de
+   retorno.
+5. Grava `returnSessionId` no relato e o coloca em `awaiting_return`. Se a sessão for removida ou
+   convertida em `rest`, a leitura fecha o relato.
+
 ---
 
 ## 9. Goals
@@ -1187,6 +1244,54 @@ Decisões. `POST /weekly-reviews/:reviewId/proposals/:proposalKey/decision`:
   (§8.8) e, só no sucesso, a decisão `applied`. O servidor da decisão não altera sessão; a falha da
   segunda chamada deixa o plano alterado sem histórico (§20).
 
+### 11.10 Relato de desconforto e risco (F06, planejado)
+
+- O relato é uma mensagem da conversa do coach; o alerta de orientação abre `/coach/chat?report=discomfort`
+  com o campo pré-preenchido. Não há formulário nem rota de relato.
+- `HealthGuidanceService` mantém **um** relato não fechado por conversa (`discomfort_reports`), com
+  `userId`, `conversationId`, `status`, `risk`, vínculos de mensagem/sessão e decisões. O texto fica em
+  `coach_messages`; a tabela não duplica o relato.
+- A classificação usa a tarefa `health_guidance` (§12), com `emergency`, `professional` e `self_care`;
+  falha, timeout, saída inválida ou dúvida → `professional`. O relato guarda o **maior** risco
+  observado.
+- O `coach_reply` recebe a faixa no contexto: emergência (parar, não continuar, procurar atendimento),
+  avaliação (procurar ajuda antes de voltar a treinar) e cuidado leve (pode ajustar o plano), sem
+  diagnóstico ou prescrição.
+- Propostas de plano só existem em `self_care`; `professional`/`emergency` descartam o bloco antes de
+  expor. Emergência/avaliação fecham o relato; o leve permanece em `guidance` e pode receber propostas.
+- `DELETE /coach/chat` apaga a conversa, as mensagens e o relato em cascata; não há retenção própria.
+
+### 11.11 Propostas de orientação e decisões (F06, planejado)
+
+- Tipos: `session_change` (padrão; uma sessão futura e não concluída), `return_session` (§8.14) e
+  `progression_freeze` (§8.13). Até 5 por resposta; no máximo uma de retorno e uma de congelamento.
+- Cada item tem `key` (12 hex do SHA-256 de `reportId`, tipo, alvo, mudanças e geração), `reportId`,
+  `before`/`changes` e `reason`; a redução de volume é uma ou mais `session_change`, com a validação
+  do §11.7.
+- `GET /health-guidance/reports?conversationId=` devolve os relatos da conversa; o chat hidrata as
+  decisões por `proposalKey`.
+- `POST /health-guidance/reports/:reportId/proposals/:proposalKey/decision` recebe
+  `{ decision: "applied" | "rejected", reason? }`, escopa por usuário e aplica a mudança no servidor:
+  `session_change` e `return_session` usam a edição de sessão (§8.8); `progression_freeze` usa o
+  §8.13. Erro de regra não muda o plano nem grava decisão. `applied`/`rejected` entram em `decisions`
+  append-only; chave já decidida → `PROPOSAL_DECIDED`; inexistente → `PROPOSAL_NOT_FOUND`.
+- O balanço semanal continua só com `session_change`; `generateWeeklyReview` não oferece os tipos
+  novos.
+
+### 11.12 Sessão de retorno e acompanhamento (F06, planejado)
+
+- Aplicar `return_session` grava `returnSessionId` e o relato vai para `awaiting_return`.
+- Quando a sessão é concluída pelo pareamento (§8.9), a primeira leitura da conversa ou de
+  `GET /health-guidance/reports/active` grava **uma** mensagem fixa do coach perguntando como o atleta
+  se sentiu. A chave `health-guidance:follow-up:<reportId>` (`SET NX`, 60 s, §16) e `followUpAskedAt`
+  impedem duplicidade.
+- A pergunta aparece na conversa e no ponto da sessão concluída; não há push. Sem resposta, não há
+  repetição e o plano fica como está.
+- A resposta é a próxima mensagem enquanto o relato está `awaiting_follow_up`; recalcula o risco,
+  fecha o relato e recomenda retomar, ajustar de novo ou procurar ajuda. Se a resposta piorar ou pedir
+  urgência, não há proposta de novo treino.
+- Sessão removida ou convertida em `rest` fecha o relato na leitura.
+
 ---
 
 ## 12. AI service
@@ -1208,6 +1313,7 @@ Arquivos: `src/ai/ai-provider.ts` (contrato da porta e erro tipado de indisponib
 | `generateActivityInsight` | `activity_insight` | auto (cheap/premium) | 0.3 | 30 s | 900 |
 | `generatePlanReview` | `plan_review` | premium | 0.2 | 45 s | 2.000 |
 | `generateWeeklyReview` | `weekly_review` | premium | 0.2 | 45 s | 2.000 |
+| `assessHealthRisk` (F06, planejado) | `health_guidance` | premium | 0 | 20 s | 300 |
 | `classifyActivityMatch` | `activity_match` | cheap | 0 | 20 s | 300 |
 
 Sem nenhum fornecedor configurado (`OPENAI_API_KEY` ou `DEEPSEEK_API_KEY`), as funções retornam
@@ -1262,6 +1368,7 @@ o `AiService` não o injeta e fala com a porta.
   - `activity_match`, `generic` → cheap;
   - `plan_review` → premium;
   - `weekly_review` → premium;
+  - `health_guidance` (F06, planejado) → premium;
   - `activity_insight` → premium se houver sinal de saúde ou contexto > 6.000 caracteres; senão cheap;
   - `coach_reply` → premium se houver sinal de saúde, intenção de mudar o plano, contexto > 8.000 caracteres ou histórico > 12 mensagens; senão cheap.
 - Sinais textuais: `PLAN_CHANGE_PATTERN` (mudar, ajustar, trocar, reduzir, ativar etc.) e `HEALTH_SIGNAL_PATTERN` (dor, lesão, sintoma, saúde, alerta etc.), disponíveis como funções exportadas (`hasPlanChangeIntent`, `hasHealthSignal`) além dos métodos da classe; o `AiService` usa as funções para montar `routing`.
@@ -1282,6 +1389,7 @@ o `AiService` não o injeta e fala com a porta.
 | Ingestão/resync de atividade | Por atividade nova | 1 embedding + 1 insight (se ainda não houver insight `completed`) |
 | Geração/regeneração de plano | Por meta/plano | 1 análise de plano (premium) + enriquecimento das sessões |
 | Balanço semanal | Por semana do plano, na primeira leitura elegível | 1 análise do balanço (premium) |
+| Relato de desconforto (F06, planejado) | Por mensagem de saúde | 1 classificação de risco (premium) + 1 resposta do coach |
 | Chat do coach | Por mensagem | 1 resposta (+ eventual retry de proposta ou fallback premium) |
 | Pareamento de atividade | Quando o score heurístico é ambíguo | 1 classificação cheap (às vezes premium por escalonamento) |
 
@@ -1292,6 +1400,9 @@ o `AiService` não o injeta e fala com a porta.
 - O balanço semanal não tem cron: o custo é pago na primeira leitura elegível de cada semana do
   plano. O hash de insumo evita repetir com a mesma entrada e a trava de 60 s limita a corrida entre
   leituras concorrentes; abrir muitas semanas antigas gera uma chamada por semana.
+- O relato de desconforto (F06, planejado) paga duas chamadas por mensagem de saúde: a classificação
+  premium e a resposta do coach. A classificação não tem cache; o histórico da conversa continua
+  limitado a 20 mensagens.
 
 Parsing:
 
@@ -1332,6 +1443,9 @@ não-descanso; a qualidade conta as sessões `interval`, `tempo` e `fartlek`. O 
 continua sendo aplicado só na geração: a edição não inventa um teto relativo. `acknowledgeAgePolicy`
 cobre apenas a distância por sessão; volume e qualidade são recusados mesmo com a ciência. Sem
 `birthDate`, nenhum limite de idade é aplicado.
+
+Na F06 (planejado), a sessão de retorno valida a distância de 3 km com a mesma `assessDistanceForAge`;
+o congelamento só reduz volume e não cria limite novo.
 
 ### 13.3 Alertas
 
@@ -1421,10 +1535,11 @@ Arquivo: `src/achievements/achievement-rules.ts`.
 | `ai:provider:notice:<userId>` | identificador do episódio (o instante de expiração de `ai:provider:primary:down`) em que o aviso único do chat já foi mostrado | 7 dias; apagada quando o principal atende |
 | `ai:plan-review:attempt:<planId>` | instante da tentativa de backfill da anotação do plano | 60 s |
 | `weekly-review:attempt:<planId>` | instante da tentativa de geração do balanço semanal | 60 s |
+| `health-guidance:follow-up:<reportId>` | instante da tentativa de gravar a pergunta da sessão de retorno (F06, planejado) | 60 s |
 
 `RedisService` expõe `set`, `get`, `del`, `setNx`, `lpush`, `rpop` e `llen`.
 
-`AiProviderStateService` agrupa as chaves `ai:*` do estado do fornecedor. Toda leitura e escrita tolera Redis fora: a marca é ignorada e o principal volta a ser tentado a cada chamada, porque indisponibilidade de cache não pode derrubar a IA. A chave de aviso é consumida pelo `CoachService` quando a resposta do chat vem do alternativo e apagada quando o principal atende; com o Redis fora, o aviso é omitido em vez de arriscar repetição. A chave de tentativa do backfill é gravada pelo `TrainingPlansService` com `setNx` antes de disparar a revisão; com o Redis fora, a tentativa é liberada, porque perder o cache no máximo repete um backfill. A chave `weekly-review:attempt` é gravada pelo `WeeklyReviewsService` com a mesma tolerância: sem Redis, duas leituras próximas podem disparar duas gerações, sem corromper a linha única do plano. A mesma chave separa as tentativas de uma revisão `failed`: o service só volta a marcar `pending` depois de 60 s, e uma nova tentativa dentro da janela é ignorada.
+`AiProviderStateService` agrupa as chaves `ai:*` do estado do fornecedor. Toda leitura e escrita tolera Redis fora: a marca é ignorada e o principal volta a ser tentado a cada chamada, porque indisponibilidade de cache não pode derrubar a IA. A chave de aviso é consumida pelo `CoachService` quando a resposta do chat vem do alternativo e apagada quando o principal atende; com o Redis fora, o aviso é omitido em vez de arriscar repetição. A chave de tentativa do backfill é gravada pelo `TrainingPlansService` com `setNx` antes de disparar a revisão; com o Redis fora, a tentativa é liberada, porque perder o cache no máximo repete um backfill. A chave `weekly-review:attempt` é gravada pelo `WeeklyReviewsService` com a mesma tolerância: sem Redis, duas leituras próximas podem disparar duas gerações, sem corromper a linha única do plano. A mesma chave separa as tentativas de uma revisão `failed`: o service só volta a marcar `pending` depois de 60 s, e uma nova tentativa dentro da janela é ignorada. A chave `health-guidance:follow-up` (F06, planejado) é gravada pelo `HealthGuidanceService` com `setNx` antes de gravar a pergunta; sem Redis, a corrida é possível, mas `followUpAskedAt` e `followUpMessageId` ainda impedem a duplicidade no banco.
 
 ---
 
@@ -1466,7 +1581,7 @@ Arquivo: `src/achievements/achievement-rules.ts`.
 
 Módulos por domínio:
 
-- `activities.ts`, `training.ts`, `insights.ts`, `coach.ts`, `achievements.ts`, `analytics.ts`, `goals.ts`, `health.ts`, `users.ts`, `auth.ts`, `weekly-reviews.ts`.
+- `activities.ts`, `training.ts`, `insights.ts`, `coach.ts`, `achievements.ts`, `analytics.ts`, `goals.ts`, `health.ts`, `health-guidance.ts` (F06, planejado), `users.ts`, `auth.ts`, `weekly-reviews.ts`.
 - Muitos métodos capturam erro e retornam `null`/`[]` para simplificar estados de página.
 - `training.ts`: `updateSession`, `applySessionChange` e `applySessionsBatch` devolvem `{ ok, status?, code?, message? }`, com a mensagem do servidor quando o corpo do erro traz `code` (erro de regra); o fallback por status vale quando o corpo não é JSON ou não traz `code`. `getAllPlansResult` devolve `{ plans, error }` para a página do plano distinguir falha de lista vazia; `getAllPlans` continua devolvendo só a lista.
 - `weekly-reviews.ts`: `getWeeklyReview`, `getLatestWeeklyReview`, `generateWeeklyReview` e `decideWeeklyReviewProposal`; `getLatestWeeklyReview` devolve a revisão mais recente e o estado da semana atual para o dashboard, e a decisão devolve a visão atualizada ou `{ ok, status?, code?, message? }`, com a mensagem do servidor para `PROPOSAL_NOT_FOUND`, `PROPOSAL_DECIDED` e `404`.
@@ -1489,6 +1604,12 @@ Módulos por domínio:
 - Aplica uma proposta via `applySessionChange` ou todas via `applySessionsBatch`.
 - Mostra rejeições e mensagens de erro.
 
+Na F06 (planejado), a página lê `?report=discomfort` para pré-preencher o relato e `?conversationId=`
+para abrir o fio certo. Mensagens de relato usam o `proposal-card` com `session_change`,
+`return_session` e `progression_freeze`; aplicar/rejeitar chamam `decideGuidanceProposal` e a decisão
+fica registrada no relato, em vez do `Descartar` local do chat comum. O erro de regra do servidor
+continua aparecendo no card; o texto de orientação e as decisões são reidratados ao abrir a conversa.
+
 ### 17.5 Design system
 
 `src/app/globals.css` define os tokens:
@@ -1502,7 +1623,9 @@ Componentes em `src/components/ui`:
 
 - `button`, `performance-card`, `data-display`, `stat-item`, `metric-chip`, `progress-bar`, `alert-dialog`, `insight-sections`, `health-alerts`, `weekly-review-card`, `proposal-card`.
 - `weekly-review-card`: cartão do balanço na semana expandida do plano, com métricas, leitura, conquista, a nota de atividade atrasada, as propostas das semanas seguintes com aplicar/rejeitar e o histórico de decisões, além dos estados de carregamento, `waiting_anchor`, `pending`, `partial`, `final` e `failed`, com as ações de pedir o balanço, atualizar e tentar de novo; consulta uma semana por vez e volta a consultar enquanto o estado for `pending`.
-- `proposal-card`: diff de uma proposta (`before` e `changes`), motivo, estados `applied`, `discarded`, `rejected` e `error`; recebe só os campos de exibição e callbacks, e o motivo opcional de rejeição aparece quando a tela habilita.
+- `proposal-card`: diff de uma proposta (`before` e `changes`), motivo, estados `applied`, `discarded`, `rejected` e `error`; recebe só os campos de exibição e callbacks, e o motivo opcional de rejeição aparece quando a tela habilita. Na F06 (planejado), aceita também `return_session` e `progression_freeze` e aplica/rejeita pelo relato.
+- `orientation-alert` (F06, planejado): cartão estático do alerta de orientação, com a ação para abrir o relato no coach.
+- `return-session-card` (F06, planejado): pergunta fixa no ponto da sessão de retorno concluída, com link para a conversa.
 
 Constantes visuais:
 
@@ -1515,7 +1638,7 @@ Constantes visuais:
 | Página | Fontes de dados |
 | --- | --- |
 | Dashboard | `getActivities`, `getTrainingPlan`, `getPlanByWeek`, `getWeeklyStats`, `getHealthOverview`, `getLatestWeeklyReview`. |
-| Plano | `getAllPlans`, `regeneratePlan`, `updateSession`, `linkSessionActivity`, `getHealthPolicy`, `getWeeklyReview`, `generateWeeklyReview`, `decideWeeklyReviewProposal`, `applySessionChange`. |
+| Plano | `getAllPlans`, `regeneratePlan`, `updateSession`, `linkSessionActivity`, `getHealthPolicy`, `getWeeklyReview`, `generateWeeklyReview`, `decideWeeklyReviewProposal`, `applySessionChange`, `getActiveGuidanceReport` (F06, planejado). |
 | Atividades | `getActivitiesPaginated`, `getActivityYears`. |
 | Detalhe | `getActivity`, `getActivityInsight`, `generateActivityInsight`, `getHealthOverview`. |
 | Análises | `getAllActivities` (apenas elevação total); gráficos usam constantes estáticas. |
@@ -1524,13 +1647,15 @@ Constantes visuais:
 | Conquistas | `getAchievements`. |
 | Insights | `getInsightsFeed`. |
 | Perfil | `getProfile`, `updateProfile`, `getHealthPolicy`. |
-| Coach | `getConversations`, `getConversationMessages`, `streamCoachMessage`, `applySessionChange`, `applySessionsBatch`. |
+| Coach | `getConversations`, `getConversationMessages`, `streamCoachMessage`, `applySessionChange`, `applySessionsBatch`, `getGuidanceReports`, `decideGuidanceProposal` (F06, planejado). |
 
 Plano e Dashboard exibem o mesmo total planejado da semana, lido de `plannedWeeklyKm` do plano (em metros); nenhuma tela soma as sessões por conta própria. O realizado do Dashboard continua vindo de `getWeeklyStats` (`/analytics/weekly`, campo `totalDistance`) e aparece rotulado como realizado. A recusa de uma edição devolve `{ status, message, code }` e é exibida no cartão da sessão (`AGE_POLICY`, `DAY_COLLISION`, `REST_SESSION`); o cartão da proposta do coach mostra a mesma mensagem do servidor ao aplicar uma proposta.
 
 O balanço é pedido uma vez por semana, só quando a semana está expandida (`GET /weekly-reviews?weekStart=`); nenhuma lista carrega o balanço de todas as semanas. O cartão pede o balanço sob demanda (`POST /weekly-reviews/generate`) antes da âncora, durante a semana ou depois de uma falha. Enquanto o estado for `pending`, o cartão consulta de novo a cada 3 s, por até 60 s; depois disso mostra o estado com um botão de atualizar. `no_plan` e `not_started` não renderizam cartão. As propostas aparecem no cartão em `partial` e `final`: aplicar chama `applySessionChange` e, no sucesso, registra `applied`; rejeitar registra `rejected` com motivo opcional. A decisão atualiza a mesma visão, e as decisões já tomadas aparecem no lugar dos botões.
 
 O Dashboard consulta `getLatestWeeklyReview` uma vez: com `review`, mostra o cartão de descoberta com a semana e o estado e liga para `/training-plan?week=<weekStart>`; sem revisão e com `currentWeek.hasPlan` falso, mostra o bloco vazio com os caminhos para criar a meta (`/goal`) e gerar o plano (`/training-plan`); sem revisão e com plano, não renderiza cartão. O Plano lê `?week=` na carga, ativa o histórico quando a semana é passada e expande a semana indicada, na página em que ela estiver; parâmetro ausente, inválido ou fora dos planos cai no comportamento atual de focar a semana atual. A comparação de semana normaliza `YYYY-MM-DD` como data local, para o parâmetro não deslocar de dia em fusos negativos. A carga da lista no Plano tem estado de carregamento em pt-BR e, quando `getAllPlansResult` sinaliza falha, um erro com "Tentar novamente"; lista vazia continua com o bloco "Nenhum plano ainda". Quando a semana atual não tem plano, o Plano mostra o bloco vazio com os caminhos para criar ou gerar o plano, sem inventar balanço.
+
+Na F06 (planejado), o alerta de orientação aparece na sessão expandida do Plano e no detalhe da atividade, sem depender de dados e sem substituir o alerta de saúde. O Plano consulta `getActiveGuidanceReport` uma vez para mostrar a sessão de retorno e a pergunta no ponto da sessão concluída; a semana com `frozenAt` ganha o selo de progressão congelada. O Chat lê `?report=discomfort` e `?conversationId=`, hidrata as decisões do relato e usa `decideGuidanceProposal` para aplicar/rejeitar. Nenhuma página ou item de sidebar novo.
 
 ---
 
@@ -1573,7 +1698,7 @@ corrigir sem pedido explícito.
 
 ### 18.3 Testes existentes
 
-- Backend: specs unitários por módulo, com destaque para `training-plans`, `coach`, `activity-matcher`, `health`, `achievements`, `adherence` e `activity-features`.
+- Backend: specs unitários por módulo, com destaque para `training-plans`, `coach`, `activity-matcher`, `health`, `achievements`, `adherence`, `activity-features` e `health-guidance` (F06, planejado).
 - Frontend: não há suíte de testes automatizados no repositório.
 
 ### 18.4 Pipelines GitHub Actions
@@ -1623,6 +1748,8 @@ corrigir sem pedido explícito.
 5. Documentar regras/contrato no LLD.
 6. Criar/atualizar spec quando o comportamento for não trivial.
 
+A F06 (planejado) segue esta receita nas três rotas de Health guidance.
+
 ### 19.2 Nova entidade
 
 1. Criar entity com `@PrimaryColumn("uuid")`, `@BeforeInsert` gerando `uuidv7()`.
@@ -1630,6 +1757,8 @@ corrigir sem pedido explícito.
 3. Garantir que o módulo registre a entidade em `TypeOrmModule.forFeature`.
 4. Atualizar o modelo de dados no HLD e LLD.
 5. Se houver nova coluna sensível, não logar valores.
+
+A F06 (planejado) segue esta receita em `discomfort_reports`.
 
 ### 19.3 Nova página no frontend
 
@@ -1653,6 +1782,10 @@ corrigir sem pedido explícito.
 O balanço semanal (`weekly_review`, §11.9) segue esta receita: contexto puro em
 `weekly-review-context.ts`, prompt e parser no `AiService`, tarefa declarada em `AiTask`, tier em
 `decide` e teto em `MAX_TOKENS_BY_TASK`, sem nenhuma escrita de sessão.
+
+O relato de desconforto (F06, planejado) também segue: a classificação é uma tarefa própria
+(`health_guidance`, §12), o prompt e o parser ficam no `AiService`, e nenhuma proposta de sessão é
+escrita pela IA — só o endpoint acionado pelo atleta aplica.
 
 ---
 
@@ -1680,10 +1813,14 @@ O balanço semanal (`weekly_review`, §11.9) segue esta receita: contexto puro e
 - **Trava só nas rotas de edição**: `PUT .../sessions/:sessionId` e `PUT .../sessions/batch` travam a linha do plano; geração, pareamento e ajuste de volume não travam, então uma geração concorrente com uma edição pode sobrescrever a semana em edição.
 - **Custo do backfill em leitura**: cada plano da semana atual sem `focus` e `coachNotes` pode gerar uma revisão por minuto enquanto for aberto. A trava de 60 s, o recorte da semana atual e a condição de anotação ausente limitam o gasto; se o fornecedor nunca voltar, a leitura continua rápida porque o disparo não tem `await`.
 - **Balanço semanal sem cron**: o artefato nasce, é atualizado e finaliza na leitura, ou no pedido explícito, sem agendador. Abrir muitas semanas antigas elegíveis gera uma chamada premium por semana; o hash de insumo e a trava de 60 s limitam repetição com a mesma entrada, mas não há orçamento por atleta. A finalização depende de alguém abrir a semana depois do domingo; uma atividade que chega antes dessa primeira leitura entra no retrato final sem a nota de atraso.
-- **Aplicação de proposta não atômica**: o `PUT` da sessão muda o plano e a decisão `applied` é registrada numa segunda chamada; se a segunda falhar, o plano mudou sem histórico. A tela permite reenviar enquanto a proposta vigente existir, e um endpoint próprio de aplicação ficou descartado.
+- **Aplicação de proposta não atômica (balanço semanal)**: o `PUT` da sessão muda o plano e a decisão `applied` é registrada numa segunda chamada; se a segunda falhar, o plano mudou sem histórico. A tela permite reenviar enquanto a proposta vigente existir, e um endpoint próprio de aplicação ficou descartado. Na F06 (planejado), o endpoint do relato aplica e grava a decisão na mesma chamada; o balanço continua com a lacuna.
 - **Proposta que envelhece**: a proposta é validada na geração, mas pode apontar para uma sessão editada ou passada antes do clique. A tela só oferece semanas futuras e o `PUT` revalida dia, idade, volume e qualidade, mas não recusa sessão passada; o chat tem a mesma lacuna.
 - **Sem índice único de dia**: a garantia de dia único na edição é da validação no estado final dentro da transação; o armazenamento continua sem restrição, e a garantia de banco segue com a feature de migrations.
 - **Ordem de trava no ajuste de volume**: o ajuste grava as sessões antes de atualizar o plano, ao contrário da edição (plano → sessões); uma edição concorrente com o pareamento da mesma sessão pode, em tese, ser abortada pelo Postgres por deadlock, sem deixar dado inconsistente.
+- **Relato de desconforto (F06, planejado)**: a classificação de risco é feita por IA, sem revisão humana; a lista clínica dos sinais ainda será validada por profissional de saúde e a dúvida cai em `professional`. Cada mensagem de saúde paga duas chamadas (classificação premium + resposta do coach), sem orçamento por atleta.
+- **Congelamento e retorno (F06, planejado)**: o congelamento cobre 2 semanas e a sessão de retorno usa 3 km como padrão; os pisos do ajuste de volume podem deixar o volume final um pouco acima da base. Não há endpoint de descongelar: a progressão original volta depois da janela.
+- **Histórico do relato (F06, planejado)**: o relato e as decisões são apagados junto com a conversa; não há retenção própria, exportação nem compartilhamento. É uma decisão de privacidade, não um efeito colateral.
+- **Sem migration (F06)**: `discomfort_reports` e as colunas `frozenAt`/`frozenReason` não têm migration versionada; desenvolvimento depende de `synchronize` e produção continua bloqueada pela lacuna de migrations.
 
 ---
 
