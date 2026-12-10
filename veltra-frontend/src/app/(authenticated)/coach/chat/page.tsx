@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Check, MessageSquarePlus, Send, TriangleAlert } from "lucide-react";
@@ -38,6 +39,10 @@ const WELCOME: ChatMessage = {
     "Olá! Sou seu coach de corrida com IA. Posso analisar seus treinos, tirar dúvidas e negociar ajustes no seu plano. Como posso ajudar hoje?",
   timestamp: "",
 };
+
+const DISCOMFORT_DRAFT = "Quero relatar um desconforto: ";
+const DISCOMFORT_SUPPORT =
+  "Conte onde e quando sentiu, se foi durante ou depois do treino, se passou ou continua e o que você estava fazendo. O coach orienta com segurança, mas não faz diagnóstico nem substitui uma avaliação profissional.";
 
 const markdownComponents: Components = {
   p: ({ children }) => (
@@ -103,11 +108,13 @@ function RejectionList({ rejections }: { rejections: CoachRejection[] }) {
   );
 }
 
-export default function CoachChatPage() {
+function CoachChatContent() {
   const { user } = useAuth();
+  const searchParams = useSearchParams();
+  const reportMode = searchParams.get("report") === "discomfort";
   const [messages, setMessages] = useState<ChatMessage[]>([WELCOME]);
   const [conversationId, setConversationId] = useState<string | undefined>();
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(reportMode ? DISCOMFORT_DRAFT : "");
   const [sending, setSending] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [proposals, setProposals] = useState<Record<string, CoachProposal[]>>({});
@@ -564,31 +571,53 @@ export default function CoachChatPage() {
         <div ref={bottomRef} />
       </div>
 
-      <div className="flex gap-3">
-        <input
-          type="text"
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
-              event.preventDefault();
-              void handleSend();
-            }
-          }}
-          placeholder="Pergunte sobre seus treinos..."
-          disabled={sending}
-          className="flex-1 rounded-md border border-surface-container-highest bg-surface-container-lowest px-4 py-2.5 font-geist text-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
-        />
-        <Button
-          size="md"
-          onClick={() => void handleSend()}
-          disabled={!input.trim()}
-          loading={sending}
-        >
-          <Send size={16} />
-          Enviar
-        </Button>
+      <div className="space-y-2">
+        {reportMode && (
+          <p className="rounded-lg border border-primary/20 bg-primary/5 px-4 py-3 font-geist text-xs leading-relaxed text-on-surface-variant">
+            {DISCOMFORT_SUPPORT}
+          </p>
+        )}
+        <div className="flex gap-3">
+          <input
+            type="text"
+            value={input}
+            onChange={(event) => setInput(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                void handleSend();
+              }
+            }}
+            placeholder="Pergunte sobre seus treinos..."
+            disabled={sending}
+            autoFocus={reportMode}
+            className="flex-1 rounded-md border border-surface-container-highest bg-surface-container-lowest px-4 py-2.5 font-geist text-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
+          />
+          <Button
+            size="md"
+            onClick={() => void handleSend()}
+            disabled={!input.trim()}
+            loading={sending}
+          >
+            <Send size={16} />
+            Enviar
+          </Button>
+        </div>
       </div>
     </div>
+  );
+}
+
+export default function CoachChatPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex h-full items-center justify-center">
+          <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+        </div>
+      }
+    >
+      <CoachChatContent />
+    </Suspense>
   );
 }

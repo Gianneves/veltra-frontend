@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { HealthDisclaimer } from "@/components/ui/health-alerts";
+import { OrientationAlert } from "@/components/ui/orientation-alert";
 import { WeeklyReviewCard } from "@/components/ui/weekly-review-card";
 import type { HealthPolicy } from "@/lib/api/types";
 import {
@@ -387,6 +388,8 @@ function SessionCard({
         {session.notes && (
           <p className="text-xs text-on-surface-variant italic">{session.notes}</p>
         )}
+
+        <OrientationAlert />
       </div>
 
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
