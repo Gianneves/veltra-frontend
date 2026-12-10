@@ -17,6 +17,7 @@ import { Header } from "@/components/header";
 import { PerformanceCard } from "@/components/ui/performance-card";
 import { DataDisplay } from "@/components/ui/data-display";
 import { HealthAlertList, HealthDisclaimer } from "@/components/ui/health-alerts";
+import { OrientationAlert } from "@/components/ui/orientation-alert";
 import { InsightSections } from "@/components/ui/insight-sections";
 import { StatItem } from "@/components/ui/stat-item";
 import { Button } from "@/components/ui/button";
@@ -280,6 +281,14 @@ export default function ActivityDetailPage() {
             </Button>
           </div>
         )}
+      </PerformanceCard>
+
+      <PerformanceCard
+        label="Orientação"
+        icon={<HeartPulse size={14} className="text-primary" />}
+        className="mt-6"
+      >
+        <OrientationAlert />
       </PerformanceCard>
 
       {activityAlerts.length > 0 && (

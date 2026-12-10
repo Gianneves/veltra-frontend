@@ -1,9 +1,10 @@
 # HLD — Veltra (High-Level Design)
 
-> **Última atualização:** 09/12/2026
+> **Última atualização:** 10/12/2026
 > **Escopo:** frontend `veltra-frontend` + backend `veltra-backend`
 > **Documento detalhado:** [LLD](./lld.md)
 > **Fonte de verdade:** este documento descreve o estado **as-built** do projeto. Se o código divergir, a divergência deve ser corrigida no código ou registrada aqui e no LLD.
+> **Planejado:** o que está marcado `(F06, planejado)` registra o contrato aprovado na [spec da F06](./features/06-health-guidance-alerts/spec.md) e ainda não implementado.
 
 ---
 
@@ -108,9 +109,9 @@ flowchart LR
 | Login | `/login` | Entrada com Strava. |
 | Dashboard | `/dashboard` | Resumo semanal, progresso, próximo treino, alertas de saúde, últimas corridas e atalho para o balanço semanal mais recente. |
 | Perfil | `/profile` | Data de nascimento, consentimento de saúde e política de idade. |
-| Plano de treino | `/training-plan` | Semanas, sessões, edição, vínculo manual, regeneração, avisos de idade e balanço semanal da semana expandida. |
+| Plano de treino | `/training-plan` | Semanas, sessões, edição, vínculo manual, regeneração, avisos de idade, balanço semanal da semana expandida e alerta de orientação com relato ao coach. |
 | Atividades | `/activities` | Lista paginada, filtros por período/ano e agrupamento por mês. |
-| Detalhe da atividade | `/activities/[id]` | Métricas, voltas, insight do coach e alertas de saúde. |
+| Detalhe da atividade | `/activities/[id]` | Métricas, voltas, insight do coach, alertas de saúde e alerta de orientação. |
 | Análises | `/analytics` | Cards de distância, ritmo, zonas de FC e elevação. |
 | Comparação | `/comparison` | Comparação lado a lado de duas corridas. |
 | Meta | `/goal` | Criação/edição de meta, benchmark de 3 km, dias de treino e milestones. |
@@ -143,6 +144,7 @@ Componentes transversais:
 | `analytics` | Estatísticas da semana atual. | Activities |
 | `achievements` | Troféus, melhores esforços e previsões. | Activities |
 | `health` | Alertas e políticas de segurança por idade. | Activities, Users |
+| `health-guidance` (F06) | Relato de desconforto, classificação de risco, orientação de segurança, sessão de retorno e congelamento da progressão; o relato na conversa está entregue e a classificação/ajustes chegam nas tarefas seguintes. | Coach, Training Plans, AI, Redis |
 | `ai` | Prompts, porta de fornecedor, roteamento de modelos, chamada do OpenAI com o DeepSeek como alternativa, estado do failover, limites de tokens e parsing. | OpenAI, DeepSeek, Redis |
 | `redis` | Wrapper de cache, locks e filas. | Redis |
 
@@ -286,6 +288,29 @@ revisão da semana atual quando ela ficou sem foco e notas; a resposta não espe
 
 Sem agendador nem cron: o artefato nasce, é atualizado e finaliza na leitura ou no pedido explícito, e a resposta nunca bloqueia na IA.
 
+### 6.10 Relato de desconforto e orientação (F06)
+
+Os passos 1–2 estão entregues na T01; os passos 3–6 seguem planejados para as tarefas seguintes.
+
+1. O atleta vê o **alerta de orientação** na sessão do plano e no detalhe da atividade: ao sentir dor
+   ou desconforto, pare, não force e avise o coach.
+2. A ação do alerta abre o coach com o relato pré-preenchido; o atleta conta o que sentiu e o coach
+   faz as perguntas necessárias na própria conversa.
+3. O backend classifica o relato em `emergency`, `professional` ou `self_care`, com dúvida sempre em
+   `professional`. Emergência orienta parar e procurar atendimento; avaliação orienta procurar ajuda
+   profissional antes de voltar a treinar; os dois não propõem mudança no plano.
+4. Em `self_care`, o coach pode propor reduzir o volume de sessões futuras, congelar a progressão das
+   duas semanas seguintes ou incluir uma **sessão de retorno** no próximo descanso. Cada proposta tem
+   diff, motivo e chave; o atleta aplica ou rejeita e a decisão fica registrada.
+5. Aplicar valida e executa no servidor na mesma chamada; a IA nunca aplica. O congelamento mantém as
+   sessões e limita as duas semanas seguintes ao volume da semana do relato; a sessão de retorno vira
+   um `recovery` de 3 km.
+6. Quando a sessão de retorno é concluída, a primeira leitura da conversa ou do plano grava a pergunta
+   fixa do coach sobre como o atleta se sentiu. A resposta fecha o relato e o coach recomenda retomar,
+   ajustar de novo ou procurar ajuda profissional. Sem push e sem repetir a pergunta.
+7. O relato é visível só para o atleta, não duplica o texto de saúde fora da conversa e é apagado em
+   cascata com ela. A IA continua sem gravar plano (ADR-0002; HLD §9, item 7).
+
 ---
 
 ## 7. Modelo de dados (visão lógica)
@@ -303,6 +328,9 @@ erDiagram
   activities ||--o| training_sessions : vincula
   users ||--o{ coach_conversations : conversa
   coach_conversations ||--o{ coach_messages : contem
+  users ||--o{ discomfort_reports : registra
+  coach_conversations ||--o{ discomfort_reports : contem
+  training_sessions ||--o| discomfort_reports : retorno
 ```
 
 | Entidade | Papel | Chave |
@@ -317,6 +345,7 @@ erDiagram
 | `weekly_reviews` | Balanço semanal do coach para uma semana do plano. | `id` UUID v7; `planId` único; `userId`, `weekStart` |
 | `coach_conversations` | Conversa do coach. | `id` UUID v7 |
 | `coach_messages` | Mensagens e propostas/rejeições da conversa. | `id` UUID v7 |
+| `discomfort_reports` | Relato de desconforto, risco, sessão de retorno e decisões; o texto fica nas mensagens. | `id` UUID v7; `userId`, `conversationId` |
 
 Detalhes de colunas, índices e relações físicas estão no [LLD](./lld.md#4-modelo-de-dados).
 
@@ -337,6 +366,7 @@ Prefixo global: `/api/v1`. Swagger em `/api-doc` fora de produção. Rate limit 
 | Analytics | `GET /analytics/weekly` |
 | Achievements | `GET /achievements` |
 | Health | `GET /health/alerts`, `GET /health/policy?distanceKm=` |
+| Health guidance (F06, planejado) | `GET /health-guidance/reports?conversationId=`, `GET /health-guidance/reports/active`, `POST /health-guidance/reports/:reportId/proposals/:proposalKey/decision` |
 | Weekly reviews | `GET /weekly-reviews?weekStart=`, `GET /weekly-reviews/latest`, `POST /weekly-reviews/generate`, `POST /weekly-reviews/:reviewId/proposals/:proposalKey/decision` |
 | Coach | `GET /coach/chat`, `POST /coach/chat`, `DELETE /coach/chat`, `POST /coach/chat/stream` |
 | Strava | `POST /strava/resync`, `GET /strava/webhook`, `POST /strava/webhook`, `GET /strava/subscription`, `POST /strava/subscription`, `DELETE /strava/subscription` |
@@ -377,9 +407,10 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 
 - Paginação de atividades.
 - Limites de contexto: 20 mensagens de histórico, 10 atividades recentes, 3 planos futuros, 5 propostas.
-- Timeouts de IA: 45 s (plano e balanço semanal), 30 s (insight), 60 s (coach), 20 s (pareamento).
+- Timeouts de IA: 45 s (plano e balanço semanal), 30 s (insight), 60 s (coach), 20 s (pareamento) e 20 s (classificação do relato de desconforto, F06, planejado).
 - A primeira chamada com o fornecedor principal fora paga o timeout antes da troca; dentro do cooldown, as chamadas vão direto ao alternativo.
-- Teto de tokens de saída por tarefa: 300 (pareamento), 700 (genérico), 900 (insight), 1.400 (coach), 2.000 (análise de plano e balanço semanal).
+- Teto de tokens de saída por tarefa: 300 (pareamento e classificação do relato de desconforto, F06, planejado), 700 (genérico), 900 (insight), 1.400 (coach), 2.000 (análise de plano e balanço semanal).
+- O relato de desconforto (F06, planejado) faz duas chamadas por mensagem de saúde: a classificação de risco (`premium`, 300 tokens) e a resposta do coach; não há orçamento por atleta.
 - Índices únicos em `activities.activityStravaId`, `users.stravaId` e `insights.activityId`.
 
 ### Confiabilidade
@@ -428,6 +459,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 | Outros esportes | Apenas `Run`/`TrailRun`/`VirtualRun` são considerados em fluxos de corrida; o restante é ignorado/removido. |
 | Consentimento de saúde | É armazenado e exibido, mas as políticas de idade são aplicadas independentemente do consentimento. |
 | Balanço semanal | Nasce, atualiza e finaliza na leitura ou no pedido explícito, sem cron; abrir várias semanas elegíveis paga uma chamada premium por semana, limitada pelo hash de insumo e pela trava de 60 s. A finalização depende da primeira leitura depois do domingo, e a atividade que chega antes dela entra no retrato final sem a nota de atraso. |
+| Relato de desconforto (F06, planejado) | A classificação de risco é feita por IA, sem revisão humana; a lista clínica dos sinais ainda será validada por profissional de saúde. O congelamento cobre 2 semanas e a sessão de retorno usa 3 km como padrão. O histórico do relato é apagado junto com a conversa, e não há notificação fora do produto. |
 
 ---
 
