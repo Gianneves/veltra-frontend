@@ -1,6 +1,6 @@
 # 02: Classificação de risco e orientação de segurança
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** Um relato de desconforto é classificado em urgência, avaliação profissional ou cuidado leve; urgência e avaliação recebem a orientação de segurança em pt-BR e não podem gerar proposta de plano, enquanto o caso leve volta a permitir ajustes.
 
