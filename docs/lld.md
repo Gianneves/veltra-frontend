@@ -1,6 +1,6 @@
 # LLD — Veltra (Low-Level Design)
 
-> **Última atualização:** 10/12/2026
+> **Última atualização:** 14/12/2026
 > **Escopo:** frontend `veltra-frontend` + backend `veltra-backend`
 > **Documento de contexto:** [HLD](./hld.md)
 > **Fonte de verdade:** este documento descreve a implementação **as-built**. Divergências entre código e documento devem ser resolvidas na mesma tarefa.
@@ -321,7 +321,7 @@ relatos ao longo do tempo. Sem `CHECK`: `status` e `risk` são `varchar` validad
 - `weekly_reviews.planId` é único e cascateia com o plano: regenerar uma semana futura remove o plano e, com ele, a revisão daquela semana. `weekStart` é copiado do plano para ordenar e responder sem juntar com `training_plans`.
 - As métricas do balanço não são persistidas: volume, aderência, longão, qualidade, pace e atraso são recalculados na leitura a partir do banco. Só texto, propostas e decisões são artefatos.
 - `weekly_reviews.decisions` guarda o retrato da proposta no momento da decisão; atualizar as propostas vigentes não apaga o que o atleta já decidiu. A geração substitui `proposals` e nunca escreve `decisions`, e a `key` muda quando a proposta é regerada porque o `generatedAt` entra no hash. `includedActivityIds` é o retrato das atividades da finalização e o único sinal disponível para a nota de atividade atrasada, porque `activities` não registra a data de chegada.
-- `discomfort_reports` guarda só metadados do relato; o texto livre e a orientação continuam em `coach_messages`, escopados pela conversa. A FK em cascata da conversa apaga o relato junto com o histórico. A classificação de risco, o fechamento por `returnSessionId` e o uso de `decisions` chegam nas tarefas seguintes (T02–T05).
+- `discomfort_reports` guarda só metadados do relato; o texto livre e a orientação continuam em `coach_messages`, escopados pela conversa. A FK em cascata da conversa apaga o relato junto com o histórico. A classificação de risco (T02), as decisões (T03) e o vínculo `returnSessionId` com fechamento na leitura (T04) usam essas colunas; o acompanhamento da sessão concluída fica na T05.
 - `training_plans.frozenAt`/`frozenReason` (F06, planejado) só são gravados pelo congelamento; nenhuma outra operação os escreve. O congelamento não apaga sessões nem muda dia, tipo, pace ou conclusão.
 
 ---
@@ -892,20 +892,25 @@ grava o vínculo — repete a guarda antes de qualquer escrita.
 A semana atual e as passadas não entram. O congelamento não apaga sessão, não muda data e não tem
 endpoint de descongelar; a progressão original volta depois da janela de 2 semanas.
 
-### 8.14 Sessão de retorno (F06, planejado)
+### 8.14 Sessão de retorno (F06)
 
-Na validação de uma proposta `return_session`:
+Na validação de uma proposta `return_session`, resolvida por
+`HealthGuidanceService.buildReturnSessionProposal(userId, reason)` e delegada por
+`ProposalValidationService`:
 
-1. Escolhe o próximo dia de descanso depois de hoje no plano atual ou na semana seguinte.
-2. Monta `changes` com `type: "recovery"`, `plannedDistance` de 3 km (clamp de 2 a 5 km) e
-   `plannedPace` de recuperação: pace de uma sessão `recovery` do mesmo plano; senão `easy + 20 s/km`
-   limitado a `320..540`; senão `420`.
+1. Escolhe o próximo dia de descanso estritamente depois de hoje no plano da semana atual ou da
+   semana seguinte (segunda a domingo, horário local do servidor), pelo menor dia e, no empate, pelo
+   menor `dayOrder`; a consulta é escopada por `userId`.
+2. Monta `before` do descanso e `changes` com `type: "recovery"`, `plannedDistance` fixo de 3 km
+   (clamp de 2 a 5 km) e `plannedPace` de recuperação: pace positivo da primeira sessão `recovery`
+   do mesmo plano (por `dayOrder`); senão `easy + 20 s/km` limitado a `320..540`; senão `420`. A nota
+   curta é `Sessão de retorno: corra leve para sentir como o corpo responde antes de retomar o plano.`
 3. Valida a distância por idade (§13.2); se não permitir, recusa com `AGE_CAP`; sem descanso futuro,
-   recusa com `NO_REST_DAY`.
-4. Aplica pela edição de sessão (§8.8), no mesmo dia do descanso, com uma nota curta de sessão de
-   retorno.
-5. Grava `returnSessionId` no relato e o coloca em `awaiting_return`. Se a sessão for removida ou
-   convertida em `rest`, a leitura fecha o relato.
+   recusa com `NO_REST_DAY`, sem editar o plano nem gravar decisão.
+4. Aplica pela edição de sessão (§8.8), no mesmo dia do descanso e sem tocar nas outras sessões.
+5. Grava `returnSessionId` no relato, o coloca em `awaiting_return` e anexa a decisão `applied` de
+   `kind = return_session`; recusa da edição mantém plano, status, vínculo e decisões. Se a sessão
+   for removida ou convertida em `rest`, a leitura fecha o relato em `closed`.
 
 ---
 
@@ -1062,8 +1067,9 @@ Códigos de rejeição:
 | `OUT_OF_RANGE` | Distância/pace fora dos limites. |
 | `AGE_CAP` | Distância acima do limite por idade. |
 | `EMPTY_CHANGES` | Nenhuma mudança válida; ativação sem distância/pace. |
-| `MALFORMED` | Bloco inválido, sessão repetida ou item sem número. |
+| `MALFORMED` | Bloco inválido, sessão repetida, item sem número ou `return_session` fora do relato/duplicada. |
 | `DAY_COLLISION` | Estado final teria duas sessões no mesmo dia. |
+| `NO_REST_DAY` | Não há dia de descanso futuro na semana atual ou na seguinte para a sessão de retorno. |
 
 Regras adicionais:
 
@@ -1074,6 +1080,10 @@ Regras adicionais:
 - No relato de orientação (F06), quem chama passa `{ requireOpenSession: true }`; sessão concluída
   vira `PAST_OR_REST` mesmo sendo de hoje. O chat sem relato e o balanço chamam sem o contexto e
   mantêm o comportamento atual.
+- No relato, `return_session` também recebe `{ allowReturnSession: true }`; fora do relato vira
+  `MALFORMED`. Vale no máximo uma por resposta (a segunda vira `MALFORMED`) e a validação delega ao
+  `HealthGuidanceService.buildReturnSessionProposal`, propagando `NO_REST_DAY` e `AGE_CAP` como
+  rejeições sem chamar a edição de sessão.
 - Lacuna conhecida (pré-existente): quando só a distância é reprovada pela política de idade, a
   proposta hoje é aceita com `changes` vazio e `AGE_CAP` não é emitido. Corrigir a regra é tarefa
   própria; a extração preserva o comportamento atual.
@@ -1278,8 +1288,8 @@ Decisões. `POST /weekly-reviews/:reviewId/proposals/:proposalKey/decision`:
   valida, não persiste, não retenta e não anexa o aviso local de “nenhuma mudança”; o texto da
   orientação continua na resposta.
 - **Entregue (T03).** O leve permanece em `guidance` e recebe propostas de sessão decoradas com
-  `kind`, `key` e `reportId`; as decisões persistidas entram no relato (§11.11). Sessão de retorno,
-  congelamento e follow-up seguem planejados para T04–T06.
+  `kind`, `key` e `reportId`; as decisões persistidas entram no relato (§11.11). A sessão de retorno
+  entra na T04 (§8.14 e §11.12); congelamento (T06) e follow-up (T05) seguem planejados.
 
 ### 11.11 Propostas de orientação e decisões (F06)
 
@@ -1308,24 +1318,40 @@ Decisões. `POST /weekly-reviews/:reviewId/proposals/:proposalKey/decision`:
 - **Entregue (T03).** A decisão guarda `{ proposalKey, kind, decision, changes, reason: {
   proposal, athlete? }, decidedAt }`, é append-only e sobrevive a novas mensagens de orientação; a
   T03 entrega só `session_change` com a validação do §11.7 (sessão concluída vira `PAST_OR_REST`).
-- **Planejado (T04–T06).** `return_session` (§8.14) e `progression_freeze` (§8.13) entram na mesma
-  forma e na mesma rota de decisão; no máximo uma de cada por resposta, dentro do limite de 5.
+- **Entregue (T04).** `return_session` (§8.14) usa a mesma forma e a mesma rota de decisão: item
+  `{ kind, key, reportId, planId, sessionId, before, changes, reason }` sem `session`, com `before`
+  de descanso e `changes` de `recovery`. O parser de `<proposta>` aceita
+  `{"kind":"return_session","reason":"..."}` sem `session`/`changes` e descarta dia, distância e pace
+  enviados pelo modelo; o balanço semanal recusa o tipo. `ProposalValidationService` aceita só no
+  relato, no máximo uma por resposta, delega ao `HealthGuidanceService.buildReturnSessionProposal` e
+  propaga `NO_REST_DAY`/`AGE_CAP` no array `rejections`; a decoração preserva o `kind` e usa a mesma
+  chave canônica. O bloco de cuidado leve e a retentativa do relato instruem o formato.
+- **Planejado (T06).** `progression_freeze` (§8.13) entra na mesma forma e na mesma rota de decisão,
+  com no máximo uma por resposta, dentro do limite de 5.
 - O balanço semanal continua só com `session_change`; `generateWeeklyReview` não oferece os tipos
   novos.
 
-### 11.12 Sessão de retorno e acompanhamento (F06, planejado)
+### 11.12 Sessão de retorno e acompanhamento (F06)
 
-- Aplicar `return_session` grava `returnSessionId` e o relato vai para `awaiting_return`.
-- Quando a sessão é concluída pelo pareamento (§8.9), a primeira leitura da conversa ou de
-  `GET /health-guidance/reports/active` grava **uma** mensagem fixa do coach perguntando como o atleta
-  se sentiu. A chave `health-guidance:follow-up:<reportId>` (`SET NX`, 60 s, §16) e `followUpAskedAt`
-  impedem duplicidade.
-- A pergunta aparece na conversa e no ponto da sessão concluída; não há push. Sem resposta, não há
-  repetição e o plano fica como está.
-- A resposta é a próxima mensagem enquanto o relato está `awaiting_follow_up`; recalcula o risco,
-  fecha o relato e recomenda retomar, ajustar de novo ou procurar ajuda. Se a resposta piorar ou pedir
-  urgência, não há proposta de novo treino.
-- Sessão removida ou convertida em `rest` fecha o relato na leitura.
+- **Entregue (T04).** Aplicar `return_session` chama
+  `TrainingPlansService.updateSession(planId, sessionId, userId, changes)`, no mesmo dia do descanso,
+  com `type = recovery`, 3 km, o pace calculado e a nota curta; só no sucesso grava
+  `returnSessionId = sessionId`, muda o status de `guidance` para `awaiting_return` e anexa a decisão
+  `applied` de `kind = return_session`. Recusa da edição mantém plano, status, vínculo e decisões;
+  `rejected` não chama a edição e mantém o relato em `guidance`; proposta de retorno aplicada com
+  relato fora de `guidance` devolve `PROPOSAL_NOT_FOUND`.
+- **Entregue (T04).** `listReports` reavalia relatos `awaiting_return` escopados por `userId`: se
+  `returnSessionId` é nulo, a sessão não existe no plano do atleta ou virou `rest`, grava
+  `status = closed` sem criar pergunta; uma sessão `recovery` mantém `awaiting_return`.
+- **Planejado (T05).** Quando a sessão é concluída pelo pareamento (§8.9), a primeira leitura da
+  conversa ou de `GET /health-guidance/reports/active` grava **uma** mensagem fixa do coach
+  perguntando como o atleta se sentiu. A chave `health-guidance:follow-up:<reportId>` (`SET NX`,
+  60 s, §16) e `followUpAskedAt` impedem duplicidade.
+- **Planejado (T05).** A pergunta aparece na conversa e no ponto da sessão concluída; não há push.
+  Sem resposta, não há repetição e o plano fica como está.
+- **Planejado (T05).** A resposta é a próxima mensagem enquanto o relato está `awaiting_follow_up`;
+  recalcula o risco, fecha o relato e recomenda retomar, ajustar de novo ou procurar ajuda. Se a
+  resposta piorar ou pedir urgência, não há proposta de novo treino.
 
 ---
 
@@ -1481,8 +1507,9 @@ continua sendo aplicado só na geração: a edição não inventa um teto relati
 cobre apenas a distância por sessão; volume e qualidade são recusados mesmo com a ciência. Sem
 `birthDate`, nenhum limite de idade é aplicado.
 
-Na F06 (planejado), a sessão de retorno valida a distância de 3 km com a mesma `assessDistanceForAge`;
-o congelamento só reduz volume e não cria limite novo.
+Na F06, a sessão de retorno (T04) valida a distância de 3 km com a mesma `assessDistanceForAge` e
+recusa com `AGE_CAP` antes de virar proposta; o congelamento (T06, planejado) só reduz volume e não
+cria limite novo.
 
 ### 13.3 Alertas
 
@@ -1665,7 +1692,7 @@ Componentes em `src/components/ui`:
 
 - `button`, `performance-card`, `data-display`, `stat-item`, `metric-chip`, `progress-bar`, `alert-dialog`, `insight-sections`, `health-alerts`, `orientation-alert`, `weekly-review-card`, `proposal-card`.
 - `weekly-review-card`: cartão do balanço na semana expandida do plano, com métricas, leitura, conquista, a nota de atividade atrasada, as propostas das semanas seguintes com aplicar/rejeitar e o histórico de decisões, além dos estados de carregamento, `waiting_anchor`, `pending`, `partial`, `final` e `failed`, com as ações de pedir o balanço, atualizar e tentar de novo; consulta uma semana por vez e volta a consultar enquanto o estado for `pending`.
-- `proposal-card`: diff de uma proposta (`before` e `changes`), motivo, estados `applied`, `discarded`, `rejected` e `error`; recebe só os campos de exibição e callbacks, e o motivo opcional de rejeição aparece quando a tela habilita. Na T03, o chat usa o card para as propostas do relato, com aplicar/rejeitar persistidos e a rejeição exibindo o motivo do atleta (ou o da proposta, quando ele não escreveu). `return_session` e `progression_freeze` seguem planejados para T04/T06.
+- `proposal-card`: diff de uma proposta (`before` e `changes`), motivo, estados `applied`, `discarded`, `rejected` e `error`; recebe só os campos de exibição, `kind` e callbacks, e o motivo opcional de rejeição aparece quando a tela habilita. Na F06, o chat usa o card para as propostas do relato, com aplicar/rejeitar persistidos e a rejeição exibindo o motivo do atleta (ou o da proposta, quando ele não escreveu). Em `return_session` (T04), também mostra o dia do descanso, a cópia de que o descanso vira sessão de retorno, o diff de tipo/distância/pace e as notas; `progression_freeze` (T06) segue planejado.
 - `orientation-alert` (F06): cartão estático do alerta de orientação, com a ação para abrir o relato no coach; usado na sessão do plano e no detalhe da atividade.
 - `return-session-card` (F06, planejado): pergunta fixa no ponto da sessão de retorno concluída, com link para a conversa.
 
@@ -1867,7 +1894,8 @@ escrita pela IA — só o endpoint acionado pelo atleta aplica.
 - **Sem índice único de dia**: a garantia de dia único na edição é da validação no estado final dentro da transação; o armazenamento continua sem restrição, e a garantia de banco segue com a feature de migrations.
 - **Ordem de trava no ajuste de volume**: o ajuste grava as sessões antes de atualizar o plano, ao contrário da edição (plano → sessões); uma edição concorrente com o pareamento da mesma sessão pode, em tese, ser abortada pelo Postgres por deadlock, sem deixar dado inconsistente.
 - **Relato de desconforto (F06)**: a classificação de risco é feita por IA, sem revisão humana; a lista clínica dos sinais ainda será validada por profissional de saúde e a dúvida cai em `professional`. Cada mensagem de saúde paga duas chamadas (classificação premium + resposta do coach), sem orçamento por atleta.
-- **Congelamento e retorno (F06, planejado)**: o congelamento cobre 2 semanas e a sessão de retorno usa 3 km como padrão; os pisos do ajuste de volume podem deixar o volume final um pouco acima da base. Não há endpoint de descongelar: a progressão original volta depois da janela.
+- **Sessão de retorno (F06, entregue na T04)**: usa 3 km fixos e o pace de recuperação do plano; a idade é validada na proposta e de novo na edição de sessão. O atleta pode editar a sessão depois, e a leitura fecha o relato se ela for removida ou convertida em `rest`.
+- **Congelamento (F06, planejado)**: cobre 2 semanas e os pisos do ajuste de volume podem deixar o volume final um pouco acima da base. Não há endpoint de descongelar: a progressão original volta depois da janela.
 - **Histórico do relato (F06, planejado)**: o relato e as decisões são apagados junto com a conversa; não há retenção própria, exportação nem compartilhamento. É uma decisão de privacidade, não um efeito colateral.
 - **Sem migration (F06)**: `discomfort_reports` e as colunas `frozenAt`/`frozenReason` não têm migration versionada; desenvolvimento depende de `synchronize` e produção continua bloqueada pela lacuna de migrations.
 

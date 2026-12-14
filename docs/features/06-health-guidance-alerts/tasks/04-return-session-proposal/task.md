@@ -1,6 +1,6 @@
 # 04: Sessão de retorno
 
-**Status:** em andamento
+**Status:** concluída
 
 **Objetivo:** Em um relato leve, o coach propõe uma sessão de retorno; o servidor escolhe o próximo dia de descanso, calcula um `recovery` curto e o atleta aplica; o descanso vira a sessão de retorno e o relato passa a aguardar a conclusão dela.
 
@@ -16,9 +16,9 @@
 
 ## Critérios de aceite
 
-- [ ] **CA1** · Em relato `self_care`, a proposta de retorno escolhe o próximo dia de descanso depois de hoje, calcula um `recovery` de 3 km com o pace de recuperação do plano e mostra dia, distância, pace e motivo antes de aplicar.
-- [ ] **CA2** · Sem dia de descanso futuro, a proposta é recusada com `NO_REST_DAY`; se a idade não permitir a distância, é recusada com `AGE_CAP`, sem alterar o plano nem gravar decisão.
-- [ ] **CA3** · Aplicar transforma o descanso em `recovery` de 3 km no mesmo dia, sem tocar nas outras sessões, e grava `returnSessionId` com o relato em `awaiting_return`.
-- [ ] **CA4** · A sessão de retorno é concluída pelo pareamento normal, como qualquer sessão; `rest` continua nunca concluída.
-- [ ] **CA5** · Se a sessão de retorno for removida ou convertida em `rest`, a leitura fecha o relato em `closed` e não cobra resposta.
-- [ ] **CA6** · `health-guidance.service.spec.ts` prova a escolha do descanso, o cálculo, a idade, a aplicação e o fechamento; `training-plans.service.spec.ts` prova a edição da sessão de retorno; `npx jest` nos specs tocados, `npx eslint` nos arquivos alterados e `npm run build` passam.
+- [x] **CA1** · Em relato `self_care`, a proposta de retorno escolhe o próximo dia de descanso depois de hoje, calcula um `recovery` de 3 km com o pace de recuperação do plano e mostra dia, distância, pace e motivo antes de aplicar.
+- [x] **CA2** · Sem dia de descanso futuro, a proposta é recusada com `NO_REST_DAY`; se a idade não permitir a distância, é recusada com `AGE_CAP`, sem alterar o plano nem gravar decisão.
+- [x] **CA3** · Aplicar transforma o descanso em `recovery` de 3 km no mesmo dia, sem tocar nas outras sessões, e grava `returnSessionId` com o relato em `awaiting_return`.
+- [x] **CA4** · A sessão de retorno é concluída pelo pareamento normal, como qualquer sessão; `rest` continua nunca concluída.
+- [x] **CA5** · Se a sessão de retorno for removida ou convertida em `rest`, a leitura fecha o relato em `closed` e não cobra resposta.
+- [x] **CA6** · `health-guidance.service.spec.ts` prova a escolha do descanso, o cálculo, a idade, a aplicação e o fechamento; `training-plans.service.spec.ts` prova a edição da sessão de retorno; `npx jest` nos specs tocados, `npx eslint` nos arquivos alterados e `npm run build` passam.
