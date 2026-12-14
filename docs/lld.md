@@ -1058,7 +1058,7 @@ Códigos de rejeição:
 | Código | Motivo |
 | --- | --- |
 | `INVALID_SESSION` | Sessão não está entre as futuras listadas ou não pertence ao usuário. |
-| `PAST_OR_REST` | Sessão já passou. |
+| `PAST_OR_REST` | Sessão já passou; no relato de orientação, também a sessão já concluída, mesmo de hoje. |
 | `OUT_OF_RANGE` | Distância/pace fora dos limites. |
 | `AGE_CAP` | Distância acima do limite por idade. |
 | `EMPTY_CHANGES` | Nenhuma mudança válida; ativação sem distância/pace. |
@@ -1071,6 +1071,9 @@ Regras adicionais:
 - Desativar treino: distância/pace enviados são ignorados.
 - Colisão de dia é avaliada no estado final do plano, não apenas dentro do lote.
 - Sessão repetida no mesmo pedido: só a primeira é considerada.
+- No relato de orientação (F06), quem chama passa `{ requireOpenSession: true }`; sessão concluída
+  vira `PAST_OR_REST` mesmo sendo de hoje. O chat sem relato e o balanço chamam sem o contexto e
+  mantêm o comportamento atual.
 - Lacuna conhecida (pré-existente): quando só a distância é reprovada pela política de idade, a
   proposta hoje é aceita com `changes` vazio e `AGE_CAP` não é emitido. Corrigir a regra é tarefa
   própria; a extração preserva o comportamento atual.
@@ -1274,23 +1277,39 @@ Decisões. `POST /weekly-reviews/:reviewId/proposals/:proposalKey/decision`:
   ajuste, sem diagnóstico, prescrição ou tratamento). Fora de `self_care`, o `CoachService` não
   valida, não persiste, não retenta e não anexa o aviso local de “nenhuma mudança”; o texto da
   orientação continua na resposta.
-- **Planejado (T03–T06).** O leve permanece em `guidance` e pode receber propostas, sessão de
-  retorno e congelamento; as decisões persistidas e o follow-up chegam nas tarefas seguintes.
+- **Entregue (T03).** O leve permanece em `guidance` e recebe propostas de sessão decoradas com
+  `kind`, `key` e `reportId`; as decisões persistidas entram no relato (§11.11). Sessão de retorno,
+  congelamento e follow-up seguem planejados para T04–T06.
 
-### 11.11 Propostas de orientação e decisões (F06, planejado)
+### 11.11 Propostas de orientação e decisões (F06)
 
-- Tipos: `session_change` (padrão; uma sessão futura e não concluída), `return_session` (§8.14) e
-  `progression_freeze` (§8.13). Até 5 por resposta; no máximo uma de retorno e uma de congelamento.
-- Cada item tem `key` (12 hex do SHA-256 de `reportId`, tipo, alvo, mudanças e geração), `reportId`,
-  `before`/`changes` e `reason`; a redução de volume é uma ou mais `session_change`, com a validação
-  do §11.7.
-- `GET /health-guidance/reports?conversationId=` devolve os relatos da conversa; o chat hidrata as
-  decisões por `proposalKey`.
-- `POST /health-guidance/reports/:reportId/proposals/:proposalKey/decision` recebe
-  `{ decision: "applied" | "rejected", reason? }`, escopa por usuário e aplica a mudança no servidor:
-  `session_change` e `return_session` usam a edição de sessão (§8.8); `progression_freeze` usa o
-  §8.13. Erro de regra não muda o plano nem grava decisão. `applied`/`rejected` entram em `decisions`
-  append-only; chave já decidida → `PROPOSAL_DECIDED`; inexistente → `PROPOSAL_NOT_FOUND`.
+- **Entregue (T03).** Cada proposta do relato nasce na mensagem do coach com `kind`, `key` e
+  `reportId`, além de `session`, `sessionId`, `planId`, `before`, `changes` e `reason`. A `key` é 12
+  hex do SHA-256 canônico de `{ reportId, kind, sessionId, changes, generatedAt }` (chaves do objeto
+  ordenadas antes de serializar); `generatedAt` é o instante único da resposta e não é exposto. A
+  decoração vive em `health-guidance/guidance-proposal.ts` e só acontece para relato `self_care` com
+  proposta validada, depois da retentativa e antes de gravar a mensagem. O chat sem relato continua
+  devolvendo e persistindo a proposta sem esses campos.
+- **Entregue (T03).** O relato aponta para a última mensagem com propostas vigentes por
+  `guidanceMessageId`; a mensagem precisa pertencer à conversa do relato. Proposta de mensagem antiga
+  que não recebeu decisão devolve `PROPOSAL_NOT_FOUND`.
+- **Entregue (T03).** `GET /health-guidance/reports?conversationId=` valida o UUID no serviço
+  (`400 INVALID_CONVERSATION`) e lista `{ userId, conversationId }` por `createdAt` crescente;
+  conversa inexistente ou de outro atleta devolve `[]`. A view devolve as colunas do §5.1 da spec,
+  `decisions ?? []` e `question: null` até a T05.
+- **Entregue (T03).** `POST /health-guidance/reports/:reportId/proposals/:proposalKey/decision`
+  recebe `{ decision: "applied" | "rejected", reason? }` (500 caracteres), escopa o relato por
+  `{ id, userId }` e anexa a decisão com a linha travada (`pessimistic_write`), como o balanço
+  (§11.9). `applied` de `session_change` chama a edição de sessão (§8.8) antes de gravar e uma recusa
+  de regra (`AGE_POLICY`, `DAY_COLLISION` etc.) sobe sem alterar o plano nem anexar decisão;
+  `rejected` não toca no plano. Chave já decidida → `PROPOSAL_DECIDED`; chave fora da mensagem
+  vigente, sessão removida ou relato que deixou de permitir ajustes → `PROPOSAL_NOT_FOUND`; relato
+  inexistente, malformado ou de outro atleta → `404` com “Relato não encontrado.”.
+- **Entregue (T03).** A decisão guarda `{ proposalKey, kind, decision, changes, reason: {
+  proposal, athlete? }, decidedAt }`, é append-only e sobrevive a novas mensagens de orientação; a
+  T03 entrega só `session_change` com a validação do §11.7 (sessão concluída vira `PAST_OR_REST`).
+- **Planejado (T04–T06).** `return_session` (§8.14) e `progression_freeze` (§8.13) entram na mesma
+  forma e na mesma rota de decisão; no máximo uma de cada por resposta, dentro do limite de 5.
 - O balanço semanal continua só com `session_change`; `generateWeeklyReview` não oferece os tipos
   novos.
 
@@ -1599,10 +1618,11 @@ Arquivo: `src/achievements/achievement-rules.ts`.
 
 Módulos por domínio:
 
-- `activities.ts`, `training.ts`, `insights.ts`, `coach.ts`, `achievements.ts`, `analytics.ts`, `goals.ts`, `health.ts`, `health-guidance.ts` (F06, planejado), `users.ts`, `auth.ts`, `weekly-reviews.ts`.
+- `activities.ts`, `training.ts`, `insights.ts`, `coach.ts`, `achievements.ts`, `analytics.ts`, `goals.ts`, `health.ts`, `health-guidance.ts`, `users.ts`, `auth.ts`, `weekly-reviews.ts`.
 - Muitos métodos capturam erro e retornam `null`/`[]` para simplificar estados de página.
 - `training.ts`: `updateSession`, `applySessionChange` e `applySessionsBatch` devolvem `{ ok, status?, code?, message? }`, com a mensagem do servidor quando o corpo do erro traz `code` (erro de regra); o fallback por status vale quando o corpo não é JSON ou não traz `code`. `getAllPlansResult` devolve `{ plans, error }` para a página do plano distinguir falha de lista vazia; `getAllPlans` continua devolvendo só a lista.
 - `weekly-reviews.ts`: `getWeeklyReview`, `getLatestWeeklyReview`, `generateWeeklyReview` e `decideWeeklyReviewProposal`; `getLatestWeeklyReview` devolve a revisão mais recente e o estado da semana atual para o dashboard, e a decisão devolve a visão atualizada ou `{ ok, status?, code?, message? }`, com a mensagem do servidor para `PROPOSAL_NOT_FOUND`, `PROPOSAL_DECIDED` e `404`.
+- `health-guidance.ts` (F06): `getGuidanceReports(conversationId)` devolve os relatos da conversa e `decideGuidanceProposal(reportId, proposalKey, decision, reason?)` devolve o relato atualizado ou `{ ok, status?, code?, message? }`, com a mensagem do servidor para `PROPOSAL_NOT_FOUND`, `PROPOSAL_DECIDED` e `404`.
 
 ### 17.4 Chat do coach
 
@@ -1622,10 +1642,15 @@ Módulos por domínio:
 - Aplica uma proposta via `applySessionChange` ou todas via `applySessionsBatch`.
 - Mostra rejeições e mensagens de erro.
 
-Na F06, a página lê `?report=discomfort` para pré-preencher o relato (entregue na T01). `?conversationId=`
-para abrir o fio certo, as mensagens de relato com `proposal-card`, `decideGuidanceProposal` e a
-reidratação das decisões chegam nas tarefas seguintes. O erro de regra do servidor continua aparecendo
-no card; o texto de orientação e as decisões são reidratados ao abrir a conversa.
+Na F06, a página lê `?report=discomfort` para pré-preencher o relato (entregue na T01). A leitura das
+mensagens é a mesma de qualquer conversa: o chat abre o fio mais recente, não há parâmetro
+`?conversationId=`. Na T03, as mensagens do relato trazem `proposal-card` com `key`/`reportId`; aplicar
+e rejeitar chamam `decideGuidanceProposal` (uma chamada por proposta), a resposta atualiza o mapa de
+decisões da conversa e, ao abrir o fio, a página busca `getGuidanceReports(conversationId)` depois das
+mensagens e mapeia `decision.proposalKey` para o card. Falha dessa leitura não apaga as mensagens e o
+card fica com o estado local; `PROPOSAL_DECIDED` relê as decisões antes de reoferecer a ação. Proposta
+sem `kind`/`reportId` continua com o aplicar/descartar local e não mostra rejeição persistida. O erro
+de regra do servidor aparece no card e o plano não muda.
 
 ### 17.5 Design system
 
@@ -1640,7 +1665,7 @@ Componentes em `src/components/ui`:
 
 - `button`, `performance-card`, `data-display`, `stat-item`, `metric-chip`, `progress-bar`, `alert-dialog`, `insight-sections`, `health-alerts`, `orientation-alert`, `weekly-review-card`, `proposal-card`.
 - `weekly-review-card`: cartão do balanço na semana expandida do plano, com métricas, leitura, conquista, a nota de atividade atrasada, as propostas das semanas seguintes com aplicar/rejeitar e o histórico de decisões, além dos estados de carregamento, `waiting_anchor`, `pending`, `partial`, `final` e `failed`, com as ações de pedir o balanço, atualizar e tentar de novo; consulta uma semana por vez e volta a consultar enquanto o estado for `pending`.
-- `proposal-card`: diff de uma proposta (`before` e `changes`), motivo, estados `applied`, `discarded`, `rejected` e `error`; recebe só os campos de exibição e callbacks, e o motivo opcional de rejeição aparece quando a tela habilita. Na F06 (planejado), aceita também `return_session` e `progression_freeze` e aplica/rejeita pelo relato.
+- `proposal-card`: diff de uma proposta (`before` e `changes`), motivo, estados `applied`, `discarded`, `rejected` e `error`; recebe só os campos de exibição e callbacks, e o motivo opcional de rejeição aparece quando a tela habilita. Na T03, o chat usa o card para as propostas do relato, com aplicar/rejeitar persistidos e a rejeição exibindo o motivo do atleta (ou o da proposta, quando ele não escreveu). `return_session` e `progression_freeze` seguem planejados para T04/T06.
 - `orientation-alert` (F06): cartão estático do alerta de orientação, com a ação para abrir o relato no coach; usado na sessão do plano e no detalhe da atividade.
 - `return-session-card` (F06, planejado): pergunta fixa no ponto da sessão de retorno concluída, com link para a conversa.
 
@@ -1664,7 +1689,7 @@ Constantes visuais:
 | Conquistas | `getAchievements`. |
 | Insights | `getInsightsFeed`. |
 | Perfil | `getProfile`, `updateProfile`, `getHealthPolicy`. |
-| Coach | `getConversations`, `getConversationMessages`, `streamCoachMessage`, `applySessionChange`, `applySessionsBatch`, `getGuidanceReports`, `decideGuidanceProposal` (F06, planejado). |
+| Coach | `getConversations`, `getConversationMessages`, `streamCoachMessage`, `applySessionChange`, `applySessionsBatch`, `getGuidanceReports`, `decideGuidanceProposal`. |
 
 Plano e Dashboard exibem o mesmo total planejado da semana, lido de `plannedWeeklyKm` do plano (em metros); nenhuma tela soma as sessões por conta própria. O realizado do Dashboard continua vindo de `getWeeklyStats` (`/analytics/weekly`, campo `totalDistance`) e aparece rotulado como realizado. A recusa de uma edição devolve `{ status, message, code }` e é exibida no cartão da sessão (`AGE_POLICY`, `DAY_COLLISION`, `REST_SESSION`); o cartão da proposta do coach mostra a mesma mensagem do servidor ao aplicar uma proposta.
 
@@ -1673,11 +1698,11 @@ O balanço é pedido uma vez por semana, só quando a semana está expandida (`G
 O Dashboard consulta `getLatestWeeklyReview` uma vez: com `review`, mostra o cartão de descoberta com a semana e o estado e liga para `/training-plan?week=<weekStart>`; sem revisão e com `currentWeek.hasPlan` falso, mostra o bloco vazio com os caminhos para criar a meta (`/goal`) e gerar o plano (`/training-plan`); sem revisão e com plano, não renderiza cartão. O Plano lê `?week=` na carga, ativa o histórico quando a semana é passada e expande a semana indicada, na página em que ela estiver; parâmetro ausente, inválido ou fora dos planos cai no comportamento atual de focar a semana atual. A comparação de semana normaliza `YYYY-MM-DD` como data local, para o parâmetro não deslocar de dia em fusos negativos. A carga da lista no Plano tem estado de carregamento em pt-BR e, quando `getAllPlansResult` sinaliza falha, um erro com "Tentar novamente"; lista vazia continua com o bloco "Nenhum plano ainda". Quando a semana atual não tem plano, o Plano mostra o bloco vazio com os caminhos para criar ou gerar o plano, sem inventar balanço.
 
 Na F06, o alerta de orientação aparece na sessão expandida do Plano e no detalhe da atividade, sem
-depender de dados e sem substituir o alerta de saúde (entregue na T01). Nas tarefas seguintes, o Plano
-consulta `getActiveGuidanceReport` uma vez para mostrar a sessão de retorno e a pergunta no ponto da
-sessão concluída; a semana com `frozenAt` ganha o selo de progressão congelada. O Chat lê
-`?report=discomfort` e `?conversationId=`, hidrata as decisões do relato e usa
-`decideGuidanceProposal` para aplicar/rejeitar. Nenhuma página ou item de sidebar novo.
+depender de dados e sem substituir o alerta de saúde (entregue na T01). O Chat lê `?report=discomfort`,
+hidrata as decisões do relato e usa `decideGuidanceProposal` para aplicar/rejeitar (entregue na T03).
+Nas tarefas seguintes, o Plano consulta `getActiveGuidanceReport` uma vez para mostrar a sessão de
+retorno e a pergunta no ponto da sessão concluída; a semana com `frozenAt` ganha o selo de progressão
+congelada. Nenhuma página ou item de sidebar novo.
 
 ---
 
@@ -1770,7 +1795,8 @@ corrigir sem pedido explícito.
 5. Documentar regras/contrato no LLD.
 6. Criar/atualizar spec quando o comportamento for não trivial.
 
-A F06 (planejado) segue esta receita nas três rotas de Health guidance.
+A F06 segue esta receita nas rotas de Health guidance: leitura por conversa e decisão desde a T03;
+relato ativo e follow-up chegam na T05.
 
 ### 19.2 Nova entidade
 
@@ -1836,8 +1862,8 @@ escrita pela IA — só o endpoint acionado pelo atleta aplica.
 - **Trava só nas rotas de edição**: `PUT .../sessions/:sessionId` e `PUT .../sessions/batch` travam a linha do plano; geração, pareamento e ajuste de volume não travam, então uma geração concorrente com uma edição pode sobrescrever a semana em edição.
 - **Custo do backfill em leitura**: cada plano da semana atual sem `focus` e `coachNotes` pode gerar uma revisão por minuto enquanto for aberto. A trava de 60 s, o recorte da semana atual e a condição de anotação ausente limitam o gasto; se o fornecedor nunca voltar, a leitura continua rápida porque o disparo não tem `await`.
 - **Balanço semanal sem cron**: o artefato nasce, é atualizado e finaliza na leitura, ou no pedido explícito, sem agendador. Abrir muitas semanas antigas elegíveis gera uma chamada premium por semana; o hash de insumo e a trava de 60 s limitam repetição com a mesma entrada, mas não há orçamento por atleta. A finalização depende de alguém abrir a semana depois do domingo; uma atividade que chega antes dessa primeira leitura entra no retrato final sem a nota de atraso.
-- **Aplicação de proposta não atômica (balanço semanal)**: o `PUT` da sessão muda o plano e a decisão `applied` é registrada numa segunda chamada; se a segunda falhar, o plano mudou sem histórico. A tela permite reenviar enquanto a proposta vigente existir, e um endpoint próprio de aplicação ficou descartado. Na F06 (planejado), o endpoint do relato aplica e grava a decisão na mesma chamada; o balanço continua com a lacuna.
-- **Proposta que envelhece**: a proposta é validada na geração, mas pode apontar para uma sessão editada ou passada antes do clique. A tela só oferece semanas futuras e o `PUT` revalida dia, idade, volume e qualidade, mas não recusa sessão passada; o chat tem a mesma lacuna.
+- **Aplicação de proposta não atômica (balanço semanal)**: o `PUT` da sessão muda o plano e a decisão `applied` é registrada numa segunda chamada; se a segunda falhar, o plano mudou sem histórico. A tela permite reenviar enquanto a proposta vigente existir, e um endpoint próprio de aplicação ficou descartado. No relato de orientação (F06, entregue na T03), o endpoint aplica e grava a decisão na mesma chamada, mas a edição de sessão roda na própria transação: a janela entre o plano e a decisão continua existindo. O balanço segue com a lacuna.
+- **Proposta que envelhece**: a proposta é validada na geração, mas pode apontar para uma sessão editada ou passada antes do clique. A tela só oferece semanas futuras e o `PUT` revalida dia, idade, volume e qualidade, mas não recusa sessão passada; o chat tem a mesma lacuna. A decisão do relato (T03) revalida pelo `PUT` e recusa sessão concluída como `PAST_OR_REST`, e o relato fechado por escalada de risco devolve `PROPOSAL_NOT_FOUND`.
 - **Sem índice único de dia**: a garantia de dia único na edição é da validação no estado final dentro da transação; o armazenamento continua sem restrição, e a garantia de banco segue com a feature de migrations.
 - **Ordem de trava no ajuste de volume**: o ajuste grava as sessões antes de atualizar o plano, ao contrário da edição (plano → sessões); uma edição concorrente com o pareamento da mesma sessão pode, em tese, ser abortada pelo Postgres por deadlock, sem deixar dado inconsistente.
 - **Relato de desconforto (F06)**: a classificação de risco é feita por IA, sem revisão humana; a lista clínica dos sinais ainda será validada por profissional de saúde e a dúvida cai em `professional`. Cada mensagem de saúde paga duas chamadas (classificação premium + resposta do coach), sem orçamento por atleta.

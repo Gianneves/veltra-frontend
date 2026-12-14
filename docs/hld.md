@@ -144,7 +144,7 @@ Componentes transversais:
 | `analytics` | Estatísticas da semana atual. | Activities |
 | `achievements` | Troféus, melhores esforços e previsões. | Activities |
 | `health` | Alertas e políticas de segurança por idade. | Activities, Users |
-| `health-guidance` (F06) | Relato de desconforto, classificação de risco, orientação de segurança, sessão de retorno e congelamento da progressão; o relato na conversa está entregue e a classificação/ajustes chegam nas tarefas seguintes. | Coach, Training Plans, AI, Redis |
+| `health-guidance` (F06) | Relato de desconforto, classificação de risco, orientação de segurança, propostas de ajuste com decisão e, planejados, sessão de retorno e congelamento da progressão; relato, classificação e decisões de sessão estão entregues. | Coach, Training Plans, AI, Redis |
 | `ai` | Prompts, porta de fornecedor, roteamento de modelos, chamada do OpenAI com o DeepSeek como alternativa, estado do failover, limites de tokens e parsing. | OpenAI, DeepSeek, Redis |
 | `redis` | Wrapper de cache, locks e filas. | Redis |
 
@@ -290,7 +290,8 @@ Sem agendador nem cron: o artefato nasce, é atualizado e finaliza na leitura ou
 
 ### 6.10 Relato de desconforto e orientação (F06)
 
-Os passos 1–3 estão entregues nas T01–T02; os passos 4–6 seguem planejados para as tarefas seguintes.
+Os passos 1–3 estão entregues nas T01–T02 e a redução de volume do passo 4 na T03; o congelamento, a
+sessão de retorno e o passo 6 seguem planejados para as tarefas seguintes.
 
 1. O atleta vê o **alerta de orientação** na sessão do plano e no detalhe da atividade: ao sentir dor
    ou desconforto, pare, não force e avise o coach.
@@ -366,7 +367,7 @@ Prefixo global: `/api/v1`. Swagger em `/api-doc` fora de produção. Rate limit 
 | Analytics | `GET /analytics/weekly` |
 | Achievements | `GET /achievements` |
 | Health | `GET /health/alerts`, `GET /health/policy?distanceKm=` |
-| Health guidance (F06, planejado) | `GET /health-guidance/reports?conversationId=`, `GET /health-guidance/reports/active`, `POST /health-guidance/reports/:reportId/proposals/:proposalKey/decision` |
+| Health guidance (F06) | `GET /health-guidance/reports?conversationId=`, `POST /health-guidance/reports/:reportId/proposals/:proposalKey/decision` (entregues na T03); `GET /health-guidance/reports/active` (planejado, T05) |
 | Weekly reviews | `GET /weekly-reviews?weekStart=`, `GET /weekly-reviews/latest`, `POST /weekly-reviews/generate`, `POST /weekly-reviews/:reviewId/proposals/:proposalKey/decision` |
 | Coach | `GET /coach/chat`, `POST /coach/chat`, `DELETE /coach/chat`, `POST /coach/chat/stream` |
 | Strava | `POST /strava/resync`, `GET /strava/webhook`, `POST /strava/webhook`, `GET /strava/subscription`, `POST /strava/subscription`, `DELETE /strava/subscription` |

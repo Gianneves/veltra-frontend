@@ -239,7 +239,7 @@ não ganha os novos tipos de proposta: `progression_freeze` e `return_session` n
 | `health-guidance/health-guidance.service.ts` | planejada | Ciclo do relato: criação/continuação, risco, orientação, sessão de retorno, follow-up, decisões e escopo | `§11`, `§13`, `§16`, `§19.1` |
 | `health-guidance/health-guidance.controller.ts` | planejada | Relatórios por conversa, relato ativo e decisão | `§19.1` |
 | `health-guidance/dto/*.dto.ts` | planejada | `conversationId`, `decision` e `reason` validados por `class-validator` | `§3.1`, `§19.1` |
-| `health-guidance/health-guidance.module.ts` | planejada | Registra entidade, repositórios, serviço, controller e dependências (`AiModule`, `SessionModule`, `CoachModule`) | `§3.2`, `§5.2` |
+| `health-guidance/health-guidance.module.ts` | planejada | Registra entidade, repositórios, serviço, controller e dependências (`AiModule`, `TrainingPlansModule`, `SessionModule`); não importa `CoachModule`, para não fechar ciclo | `§3.2`, `§5.2` |
 | `coach/coach.service.ts` | existe | Detecta relato, pede a classificação de risco, suprime propostas fora de `self_care`, grava `reportId`/`kind` no fluxo e chama o follow-up | `§11.2`–`§11.8` |
 | `coach/proposal-validation.service.ts` | existe | Valida `session_change`, `return_session` e `progression_freeze` conforme o contexto; chat e balanço continuam com as regras atuais | `§11.7` |
 | `coach/entities/coach-message.entity.ts` | existe | Sem coluna nova: `proposals` continua jsonb; a `key`/`kind` viajam no item | `§4.1` |
