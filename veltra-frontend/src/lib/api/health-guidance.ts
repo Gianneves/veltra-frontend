@@ -1,7 +1,7 @@
 "use client";
 
 import { api, type ApiError } from "./client";
-import type { GuidanceReport } from "./types";
+import type { GuidanceDecisionValue, GuidanceReport } from "./types";
 
 export function getGuidanceReports(
   conversationId: string,
@@ -21,7 +21,7 @@ export type GuidanceDecisionError = {
 export async function decideGuidanceProposal(
   reportId: string,
   proposalKey: string,
-  decision: "applied" | "rejected",
+  decision: GuidanceDecisionValue,
   reason?: string,
 ): Promise<GuidanceReport | GuidanceDecisionError> {
   try {

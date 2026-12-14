@@ -455,10 +455,7 @@ export interface WeeklyReviewLatest {
   };
 }
 
-export type GuidanceProposalKind =
-  | "session_change"
-  | "return_session"
-  | "progression_freeze";
+export type GuidanceProposalKind = "session_change";
 
 export type GuidanceRisk = "self_care" | "professional" | "emergency";
 
@@ -468,10 +465,12 @@ export type GuidanceReportStatus =
   | "awaiting_follow_up"
   | "closed";
 
+export type GuidanceDecisionValue = "applied" | "rejected";
+
 export interface GuidanceDecision {
   proposalKey: string;
   kind: GuidanceProposalKind;
-  decision: "applied" | "rejected";
+  decision: GuidanceDecisionValue;
   changes: CoachProposal["changes"];
   reason: { proposal: string; athlete?: string };
   decidedAt: string;
