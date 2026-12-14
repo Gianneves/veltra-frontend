@@ -1,6 +1,6 @@
 # 03: Propostas de ajuste e decisões do atleta
 
-**Status:** a fazer
+**Status:** concluída
 
 **Objetivo:** Em um relato leve, o coach propõe reduzir o volume das sessões futuras; o atleta aplica ou rejeita cada proposta, a aplicação muda o plano no servidor e a decisão fica registrada e visível ao reabrir a conversa.
 
@@ -16,10 +16,10 @@
 
 ## Critérios de aceite
 
-- [ ] **CA1** · Em relato `self_care`, o coach pode propor até 5 `session_change` em sessões futuras e não concluídas, cada uma com `key`, diff de antes/depois e motivo, sem alterar o comportamento do chat sem relato; sessão já concluída é recusada como `PAST_OR_REST`.
-- [ ] **CA2** · Aplicar uma proposta chama o servidor, altera a sessão no plano e grava `applied`; uma recusa de regra (`AGE_POLICY`, `DAY_COLLISION`, `REST_SESSION` etc.) mostra a mensagem em pt-BR, não muda o plano e não grava decisão.
-- [ ] **CA3** · Rejeitar grava `rejected` com motivo opcional e o plano continua exatamente como estava.
-- [ ] **CA4** · As decisões são append-only, aparecem no card ao reabrir a conversa e não são apagadas por uma nova mensagem; chave já decidida devolve `PROPOSAL_DECIDED` e chave inexistente devolve `PROPOSAL_NOT_FOUND`.
-- [ ] **CA5** · Relato e decisões de outro atleta não são devolvidos; a lista por conversa é escopada e conversa de outro atleta devolve lista vazia.
-- [ ] **CA6** · O histórico de propostas antigas do chat (sem `kind`, sem `reportId`) continua funcionando com o aplicar/descartar local.
-- [ ] **CA7** · `health-guidance.service.spec.ts` prova aplicação, rejeição, erros e histórico; `proposal-validation.service.spec.ts` prova a proposta de sessão inalterada; `npx jest` nos specs tocados, `npx eslint` nos arquivos alterados, `npm run build` e `npx tsc --noEmit` no frontend passam.
+- [x] **CA1** · Em relato `self_care`, o coach pode propor até 5 `session_change` em sessões futuras e não concluídas, cada uma com `key`, diff de antes/depois e motivo, sem alterar o comportamento do chat sem relato; sessão já concluída é recusada como `PAST_OR_REST`.
+- [x] **CA2** · Aplicar uma proposta chama o servidor, altera a sessão no plano e grava `applied`; uma recusa de regra (`AGE_POLICY`, `DAY_COLLISION`, `REST_SESSION` etc.) mostra a mensagem em pt-BR, não muda o plano e não grava decisão.
+- [x] **CA3** · Rejeitar grava `rejected` com motivo opcional e o plano continua exatamente como estava.
+- [x] **CA4** · As decisões são append-only, aparecem no card ao reabrir a conversa e não são apagadas por uma nova mensagem; chave já decidida devolve `PROPOSAL_DECIDED` e chave inexistente devolve `PROPOSAL_NOT_FOUND`.
+- [x] **CA5** · Relato e decisões de outro atleta não são devolvidos; a lista por conversa é escopada e conversa de outro atleta devolve lista vazia.
+- [x] **CA6** · O histórico de propostas antigas do chat (sem `kind`, sem `reportId`) continua funcionando com o aplicar/descartar local.
+- [x] **CA7** · `health-guidance.service.spec.ts` prova aplicação, rejeição, erros e histórico; `proposal-validation.service.spec.ts` prova a proposta de sessão inalterada; `npx jest` nos specs tocados, `npx eslint` nos arquivos alterados, `npm run build` e `npx tsc --noEmit` no frontend passam.
