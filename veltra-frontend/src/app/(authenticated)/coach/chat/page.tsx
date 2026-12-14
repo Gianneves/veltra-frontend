@@ -629,6 +629,7 @@ function CoachChatContent() {
                     return (
                       <ProposalCard
                         key={proposal.key ?? proposal.sessionId}
+                        kind={proposal.kind}
                         before={proposal.before}
                         changes={proposal.changes}
                         reason={rejectedReason}

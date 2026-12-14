@@ -298,7 +298,7 @@ export interface CoachConversation {
 }
 
 export interface CoachProposal {
-  session: number;
+  session?: number;
   sessionId: string;
   planId: string;
   before: {
@@ -327,7 +327,8 @@ export type CoachRejectionCode =
   | "AGE_CAP"
   | "EMPTY_CHANGES"
   | "MALFORMED"
-  | "DAY_COLLISION";
+  | "DAY_COLLISION"
+  | "NO_REST_DAY";
 
 export interface CoachRejection {
   session: number | null;
@@ -455,7 +456,7 @@ export interface WeeklyReviewLatest {
   };
 }
 
-export type GuidanceProposalKind = "session_change";
+export type GuidanceProposalKind = "session_change" | "return_session";
 
 export type GuidanceRisk = "self_care" | "professional" | "emergency";
 
