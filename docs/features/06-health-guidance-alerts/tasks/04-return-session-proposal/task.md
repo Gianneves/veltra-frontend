@@ -1,6 +1,6 @@
 # 04: Sessão de retorno
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** Em um relato leve, o coach propõe uma sessão de retorno; o servidor escolhe o próximo dia de descanso, calcula um `recovery` curto e o atleta aplica; o descanso vira a sessão de retorno e o relato passa a aguardar a conclusão dela.
 
