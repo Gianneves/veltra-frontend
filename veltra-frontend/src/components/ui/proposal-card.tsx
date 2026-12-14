@@ -62,6 +62,13 @@ export function ProposalCard({
   const isReturnSession = kind === "return_session";
   const isDeactivation = changes.type === "rest" && before.type !== "rest";
   const isActivation = before.type === "rest" && changes.type !== undefined;
+  const changeCopy = isReturnSession
+    ? "Este descanso vira a sessão de retorno no mesmo dia."
+    : isDeactivation
+      ? "Este treino vira descanso (distância zerada)."
+      : isActivation
+        ? "Este descanso vira treino no mesmo dia."
+        : null;
 
   const rows: { label: string; from?: string; to: string }[] = [];
 
@@ -121,20 +128,9 @@ export function ProposalCard({
       {reason && (
         <p className="mt-1 font-geist text-sm text-on-surface-variant">{reason}</p>
       )}
-      {isReturnSession ? (
+      {changeCopy && (
         <p className="mt-1 font-geist text-sm text-on-surface-variant">
-          Este descanso vira a sessão de retorno no mesmo dia.
-        </p>
-      ) : (
-        isActivation && (
-          <p className="mt-1 font-geist text-sm text-on-surface-variant">
-            Este descanso vira treino no mesmo dia.
-          </p>
-        )
-      )}
-      {isDeactivation && (
-        <p className="mt-1 font-geist text-sm text-on-surface-variant">
-          Este treino vira descanso (distância zerada).
+          {changeCopy}
         </p>
       )}
 
