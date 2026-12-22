@@ -23,5 +23,7 @@
 
 ## Resultado
 
-- Verificação completa: pendente de execução.
+- Verificação completa: passa — `npx eslint` nos arquivos TS alterados do backend sem erros (48
+  avisos `no-unsafe-argument` do padrão de dublês do spec), `npm run build` no backend, `npx jest`
+  com 33 suítes/355 testes ignorando as 3 suítes de DI conhecidas e `npx tsc --noEmit` no frontend.
 - Roteiro acima: pendente de execução em ambiente com os servidores do usuário.
