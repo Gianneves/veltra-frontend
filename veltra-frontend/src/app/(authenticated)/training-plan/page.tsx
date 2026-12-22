@@ -18,7 +18,7 @@ import {
 import type { Activity, TrainingPlan, TrainingSession } from "@/lib/api/types";
 import {
   ChevronDown, ChevronUp, ChevronLeft, ChevronRight,
-  CheckCircle2, Circle, Pencil, Check, X, RefreshCw, History, Link2, Unlink, Sparkles, AlertTriangle,
+  CheckCircle2, Circle, Pencil, Check, X, RefreshCw, History, Link2, Unlink, Sparkles, AlertTriangle, Snowflake,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { HealthDisclaimer } from "@/components/ui/health-alerts";
@@ -848,6 +848,12 @@ function TrainingPlanContent() {
                       {plan.focus}
                     </span>
                   )}
+                  {plan.frozenAt && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
+                      <Snowflake size={12} />
+                      Progressão congelada
+                    </span>
+                  )}
                 </div>
                 {isExpanded ? <ChevronUp size={20} className="text-on-surface-variant" /> : <ChevronDown size={20} className="text-on-surface-variant" />}
               </button>
@@ -855,6 +861,18 @@ function TrainingPlanContent() {
               {isExpanded && (
                 <div className="px-5 pb-5">
                   {!isFuture && <WeeklyReviewCard weekStart={plan.weekStart} />}
+                  {plan.frozenAt && (
+                    <div className="mb-4 rounded-xl border border-primary/20 bg-primary/5 p-4">
+                      <p className="flex items-center gap-1.5 text-xs font-semibold text-primary">
+                        <Snowflake size={14} />
+                        Progressão congelada
+                      </p>
+                      <p className="mt-1 font-geist text-xs text-on-surface-variant">
+                        {plan.frozenReason ??
+                          "As duas semanas seguintes foram limitadas ao volume da semana do relato por orientação do coach."}
+                      </p>
+                    </div>
+                  )}
                   {plan.coachNotes && (
                     <div className="mb-4 rounded-xl border border-surface-container-highest bg-surface-container-highest/60 p-4">
                       {plan.coachNotes.includes("Seu histórico mostra") && (

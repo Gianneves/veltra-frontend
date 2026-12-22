@@ -145,6 +145,8 @@ export interface TrainingPlan {
   volumeAdjusted?: boolean;
   volumeAdjustedReason?: string | null;
   volumeAdjustedAt?: string | null;
+  frozenAt?: string | null;
+  frozenReason?: string | null;
   sessions: TrainingSession[];
 }
 
@@ -297,23 +299,39 @@ export interface CoachConversation {
   updatedAt: string | null;
 }
 
+export interface ProposalSessionBefore {
+  day: string;
+  type: string;
+  plannedDistance: number;
+  plannedPace: number;
+}
+
+export interface ProposalSessionChanges {
+  type?: TrainingSessionType;
+  plannedDistance?: number;
+  plannedPace?: number;
+  day?: string;
+  notes?: string;
+}
+
+export interface ProposalWeekVolume {
+  weekStart: string;
+  plannedKm: number;
+}
+
+export interface ProposalWeeksWindow {
+  weeks: ProposalWeekVolume[];
+}
+
+export type ProposalBefore = ProposalSessionBefore | ProposalWeeksWindow;
+export type ProposalChanges = ProposalSessionChanges | ProposalWeeksWindow;
+
 export interface CoachProposal {
   session?: number;
-  sessionId: string;
-  planId: string;
-  before: {
-    day: string;
-    type: string;
-    plannedDistance: number;
-    plannedPace: number;
-  };
-  changes: {
-    type?: TrainingSessionType;
-    plannedDistance?: number;
-    plannedPace?: number;
-    day?: string;
-    notes?: string;
-  };
+  sessionId?: string;
+  planId?: string;
+  before: ProposalBefore;
+  changes: ProposalChanges;
   reason: string;
   key?: string;
   reportId?: string;
@@ -328,7 +346,8 @@ export type CoachRejectionCode =
   | "EMPTY_CHANGES"
   | "MALFORMED"
   | "DAY_COLLISION"
-  | "NO_REST_DAY";
+  | "NO_REST_DAY"
+  | "NO_FUTURE_WEEK";
 
 export interface CoachRejection {
   session: number | null;
@@ -420,8 +439,8 @@ export interface WeeklyReviewProposal {
   sessionId: string;
   planId: string;
   weekStart: string;
-  before: CoachProposal["before"];
-  changes: CoachProposal["changes"];
+  before: ProposalSessionBefore;
+  changes: ProposalSessionChanges;
   reason: string;
 }
 
@@ -430,7 +449,7 @@ export interface WeeklyReviewDecision {
   sessionId: string;
   planId: string;
   weekStart: string;
-  changes: CoachProposal["changes"];
+  changes: ProposalSessionChanges;
   decision: "applied" | "rejected";
   reason: {
     proposal: string;
@@ -456,7 +475,10 @@ export interface WeeklyReviewLatest {
   };
 }
 
-export type GuidanceProposalKind = "session_change" | "return_session";
+export type GuidanceProposalKind =
+  | "session_change"
+  | "return_session"
+  | "progression_freeze";
 
 export type GuidanceRisk = "self_care" | "professional" | "emergency";
 
@@ -472,7 +494,7 @@ export interface GuidanceDecision {
   proposalKey: string;
   kind: GuidanceProposalKind;
   decision: GuidanceDecisionValue;
-  changes: CoachProposal["changes"];
+  changes: ProposalChanges;
   reason: { proposal: string; athlete?: string };
   decidedAt: string;
 }

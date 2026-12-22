@@ -48,6 +48,7 @@ import type {
   GuidanceDecision,
   GuidanceDecisionValue,
   GuidanceProposal,
+  ProposalSessionChanges,
 } from "@/lib/api/types";
 
 const WELCOME: ChatMessage = {
@@ -132,6 +133,15 @@ function isGuidanceProposal(
   return Boolean(proposal.reportId && proposal.key && proposal.kind);
 }
 
+function sessionChangesOf(
+  changes: CoachProposal["changes"],
+): ProposalSessionChanges | null {
+  if (changes && typeof changes === "object" && "weeks" in changes) {
+    return null;
+  }
+  return changes as ProposalSessionChanges;
+}
+
 function CoachChatContent() {
   const { user } = useAuth();
   const searchParams = useSearchParams();
@@ -160,7 +170,7 @@ function CoachChatContent() {
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const proposalKey = (messageId: string, proposal: CoachProposal) =>
-    `${messageId}:${proposal.key ?? proposal.sessionId}`;
+    `${messageId}:${proposal.key ?? proposal.sessionId ?? proposal.session}`;
 
   const decisionStatus = (
     proposal: CoachProposal,
@@ -384,12 +394,14 @@ function CoachChatContent() {
 
   const handleApply = async (messageId: string, proposal: CoachProposal) => {
     const key = proposalKey(messageId, proposal);
+    const changes = sessionChangesOf(proposal.changes);
+    if (!proposal.planId || !proposal.sessionId || !changes) return;
     setApplyingKeys((current) => ({ ...current, [key]: true }));
 
     const result = await applySessionChange(
       proposal.planId,
       proposal.sessionId,
-      proposal.changes,
+      changes,
     );
 
     setProposalStatus((current) => ({
@@ -410,6 +422,9 @@ function CoachChatContent() {
     const items = (proposals[messageId] ?? []).filter(
       (proposal) =>
         !isGuidanceProposal(proposal) &&
+        Boolean(proposal.planId) &&
+        Boolean(proposal.sessionId) &&
+        sessionChangesOf(proposal.changes) !== null &&
         proposalStatus[proposalKey(messageId, proposal)] !== "applied" &&
         proposalStatus[proposalKey(messageId, proposal)] !== "discarded",
     );
@@ -428,17 +443,18 @@ function CoachChatContent() {
     // evitando dias duplicados por aplicação parcial.
     const byPlan = new Map<string, CoachProposal[]>();
     for (const proposal of items) {
-      const list = byPlan.get(proposal.planId) ?? [];
+      const planId = proposal.planId as string;
+      const list = byPlan.get(planId) ?? [];
       list.push(proposal);
-      byPlan.set(proposal.planId, list);
+      byPlan.set(planId, list);
     }
 
     for (const [planId, group] of byPlan) {
       const result = await applySessionsBatch(
         planId,
         group.map((proposal) => ({
-          sessionId: proposal.sessionId,
-          ...proposal.changes,
+          sessionId: proposal.sessionId as string,
+          ...(sessionChangesOf(proposal.changes) as ProposalSessionChanges),
         })),
       );
       setProposalStatus((current) => {
@@ -643,7 +659,7 @@ function CoachChatContent() {
                         : proposal.reason;
                     return (
                       <ProposalCard
-                        key={proposal.key ?? proposal.sessionId}
+                        key={proposal.key ?? proposal.sessionId ?? proposal.session}
                         kind={proposal.kind}
                         before={proposal.before}
                         changes={proposal.changes}
