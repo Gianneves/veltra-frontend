@@ -189,6 +189,7 @@ Componentes transversais:
 7. Distribui as sessões na semana respeitando dias de corrida, longão, qualidade e recuperação.
 8. Persiste plano + sessões e, em background, enriquece com notas da IA.
 9. Faz backfill de atividades recentes para vincular ao novo plano.
+10. Excluir a meta remove, em uma única transação, a meta e todas as semanas do plano dela (passadas e futuras); sessões e balanços, com propostas e decisões, saem em cascata do plano. Falha em qualquer passo aborta a exclusão e propaga o erro. Não há FK nova nem limpeza de planos órfãos antigos, que ficam apenas ocultos pelo plano vigente.
 
 Na leitura, `GET /training-plans/current` e `GET /training-plans` podem disparar em background a
 revisão da semana atual quando ela ficou sem foco e notas; a resposta não espera a IA e a trava
@@ -284,6 +285,9 @@ revisão da semana atual quando ela ficou sem foco e notas; a resposta não espe
     `/training-plan?week=<weekStart>` já naquela semana, com o histórico visível quando ela é
     passada; quando a semana atual não tem plano, mostra o caminho para criar ou gerar o plano, sem
     inventar balanço.
+12. Excluir a meta encerra o plano inteiro e os balanços, propostas e decisões daquelas semanas; as
+    rotas do plano e do balanço deixam de devolver esses dados e nenhuma geração em background recria
+    revisão para plano removido.
 
 Sem agendador nem cron: o artefato nasce, é atualizado e finaliza na leitura ou no pedido explícito, e a resposta nunca bloqueia na IA.
 
