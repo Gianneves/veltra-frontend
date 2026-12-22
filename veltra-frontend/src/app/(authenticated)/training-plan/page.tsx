@@ -23,8 +23,10 @@ import {
 import { cn } from "@/lib/utils";
 import { HealthDisclaimer } from "@/components/ui/health-alerts";
 import { OrientationAlert } from "@/components/ui/orientation-alert";
+import { ReturnSessionCard } from "@/components/ui/return-session-card";
 import { WeeklyReviewCard } from "@/components/ui/weekly-review-card";
-import type { HealthPolicy } from "@/lib/api/types";
+import { getActiveGuidanceReport } from "@/lib/api/health-guidance";
+import type { GuidanceReport, HealthPolicy } from "@/lib/api/types";
 import {
   DAY_ORDER,
   typeColors,
@@ -192,6 +194,7 @@ function SessionCard({
   session,
   planId,
   candidates,
+  followUp,
   onLink,
   onUnlink,
   onUpdated,
@@ -199,6 +202,7 @@ function SessionCard({
   session: TrainingSession;
   planId: string;
   candidates: Activity[];
+  followUp?: { question: string; conversationId: string } | null;
   onLink: (activityId: string) => void;
   onUnlink: () => void;
   onUpdated: () => void;
@@ -389,6 +393,13 @@ function SessionCard({
           <p className="text-xs text-on-surface-variant italic">{session.notes}</p>
         )}
 
+        {followUp && (
+          <ReturnSessionCard
+            question={followUp.question}
+            conversationId={followUp.conversationId}
+          />
+        )}
+
         <OrientationAlert />
       </div>
 
@@ -458,6 +469,7 @@ function TrainingPlanContent() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [healthPolicy, setHealthPolicy] = useState<HealthPolicy | null>(null);
+  const [activeReport, setActiveReport] = useState<GuidanceReport | null>(null);
 
   const pastPlans = plans.filter((p) => isPastWeek(p.weekStart));
   const hasFuturePlans = plans.some((p) => !isPastWeek(p.weekStart));
@@ -526,6 +538,10 @@ function TrainingPlanContent() {
 
   useEffect(() => {
     getHealthPolicy().then(setHealthPolicy);
+  }, []);
+
+  useEffect(() => {
+    void getActiveGuidanceReport().then(setActiveReport);
   }, []);
 
   const handleToggleHistory = () => {
@@ -846,21 +862,33 @@ function TrainingPlanContent() {
                     </div>
                   )}
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                    {plan.sessions.map((session) => (
-                      <SessionCard
-                        key={session.id}
-                        session={session}
-                        planId={plan.id}
-                        candidates={activityCandidates(plan, session)}
-                        onLink={(activityId) =>
-                          handleLinkActivity(plan.id, session.id, activityId)
-                        }
-                        onUnlink={() =>
-                          handleLinkActivity(plan.id, session.id, null)
-                        }
-                        onUpdated={refresh}
-                      />
-                    ))}
+                    {plan.sessions.map((session) => {
+                      const followUp =
+                        activeReport?.status === "awaiting_follow_up" &&
+                        activeReport.question &&
+                        activeReport.returnSessionId === session.id
+                          ? {
+                              question: activeReport.question,
+                              conversationId: activeReport.conversationId,
+                            }
+                          : null;
+                      return (
+                        <SessionCard
+                          key={session.id}
+                          session={session}
+                          planId={plan.id}
+                          candidates={activityCandidates(plan, session)}
+                          followUp={followUp}
+                          onLink={(activityId) =>
+                            handleLinkActivity(plan.id, session.id, activityId)
+                          }
+                          onUnlink={() =>
+                            handleLinkActivity(plan.id, session.id, null)
+                          }
+                          onUpdated={refresh}
+                        />
+                      );
+                    })}
                   </div>
 
                   {extras.length > 0 && (
