@@ -2,11 +2,16 @@
 
 import { useState } from "react";
 import { Check, X } from "lucide-react";
-import { formatDistanceKm, formatPace } from "@/lib/format";
+import { formatDistanceKm, formatPace, formatWeekRange } from "@/lib/format";
 import { typeLabels } from "@/lib/training-display";
 import type {
   CoachProposal,
   GuidanceProposalKind,
+  ProposalBefore,
+  ProposalChanges,
+  ProposalSessionBefore,
+  ProposalSessionChanges,
+  ProposalWeeksWindow,
   TrainingSessionType,
 } from "@/lib/api/types";
 import { Button } from "./button";
@@ -27,6 +32,16 @@ function distanceLabel(meters: number): string {
 
 function formatProposalPace(pace: number): string {
   return pace > 0 ? `${formatPace(pace)}/km` : "livre";
+}
+
+function isWeeksWindow(
+  value: ProposalBefore | ProposalChanges,
+): value is ProposalWeeksWindow {
+  return (
+    !!value &&
+    typeof value === "object" &&
+    Array.isArray((value as ProposalWeeksWindow).weeks)
+  );
 }
 
 export function ProposalCard({
@@ -59,47 +74,74 @@ export function ProposalCard({
   const [confirmingReject, setConfirmingReject] = useState(false);
   const [athleteReason, setAthleteReason] = useState("");
 
+  const freezeBefore = isWeeksWindow(before) ? before : null;
+  const freezeChanges = isWeeksWindow(changes) ? changes : null;
+  const isProgressionFreeze =
+    kind === "progression_freeze" || freezeBefore !== null || freezeChanges !== null;
+  const sessionBefore = isWeeksWindow(before)
+    ? null
+    : (before as ProposalSessionBefore);
+  const sessionChanges = isWeeksWindow(changes)
+    ? null
+    : (changes as ProposalSessionChanges);
   const isReturnSession = kind === "return_session";
-  const isDeactivation = changes.type === "rest" && before.type !== "rest";
-  const isActivation = before.type === "rest" && changes.type !== undefined;
-  const changeCopy = isReturnSession
-    ? "Este descanso vira a sessão de retorno no mesmo dia."
-    : isDeactivation
-      ? "Este treino vira descanso (distância zerada)."
-      : isActivation
-        ? "Este descanso vira treino no mesmo dia."
-        : null;
+  const isDeactivation =
+    sessionChanges?.type === "rest" && sessionBefore?.type !== "rest";
+  const isActivation =
+    sessionBefore?.type === "rest" && sessionChanges?.type !== undefined;
+  const changeCopy = isProgressionFreeze
+    ? "As duas semanas seguintes ficam limitadas ao volume da semana do relato, sem apagar sessões."
+    : isReturnSession
+      ? "Este descanso vira a sessão de retorno no mesmo dia."
+      : isDeactivation
+        ? "Este treino vira descanso (distância zerada)."
+        : isActivation
+          ? "Este descanso vira treino no mesmo dia."
+          : null;
 
   const rows: { label: string; from?: string; to: string }[] = [];
 
-  if (changes.day) {
-    rows.push({ label: "Dia", from: before.day, to: changes.day });
-  } else if (isReturnSession) {
-    rows.push({ label: "Dia", to: before.day });
-  }
-  if (changes.type) {
-    rows.push({
-      label: "Tipo",
-      from: typeLabel(before.type),
-      to: typeLabel(changes.type),
+  if (isProgressionFreeze && freezeBefore && freezeChanges) {
+    freezeChanges.weeks.forEach((week, index) => {
+      const beforeWeek =
+        freezeBefore.weeks.find((item) => item.weekStart === week.weekStart) ??
+        freezeBefore.weeks[index];
+      rows.push({
+        label: formatWeekRange(week.weekStart),
+        from: beforeWeek ? distanceLabel(beforeWeek.plannedKm) : undefined,
+        to: distanceLabel(week.plannedKm),
+      });
     });
-  }
-  if (!isDeactivation && changes.plannedDistance !== undefined) {
-    rows.push({
-      label: "Distância",
-      from: isActivation ? "—" : distanceLabel(before.plannedDistance),
-      to: distanceLabel(changes.plannedDistance),
-    });
-  }
-  if (!isDeactivation && changes.plannedPace !== undefined) {
-    rows.push({
-      label: "Pace",
-      from: isActivation ? "—" : formatProposalPace(before.plannedPace),
-      to: formatProposalPace(changes.plannedPace),
-    });
-  }
-  if (changes.notes) {
-    rows.push({ label: "Observações", to: changes.notes });
+  } else if (sessionBefore && sessionChanges) {
+    if (sessionChanges.day) {
+      rows.push({ label: "Dia", from: sessionBefore.day, to: sessionChanges.day });
+    } else if (isReturnSession) {
+      rows.push({ label: "Dia", to: sessionBefore.day });
+    }
+    if (sessionChanges.type) {
+      rows.push({
+        label: "Tipo",
+        from: typeLabel(sessionBefore.type),
+        to: typeLabel(sessionChanges.type),
+      });
+    }
+    if (!isDeactivation && sessionChanges.plannedDistance !== undefined) {
+      rows.push({
+        label: "Distância",
+        from: isActivation ? "—" : distanceLabel(sessionBefore.plannedDistance),
+        to: distanceLabel(sessionChanges.plannedDistance),
+      });
+    }
+    if (!isDeactivation && sessionChanges.plannedPace !== undefined) {
+      rows.push({
+        label: "Pace",
+        from: isActivation ? "—" : formatProposalPace(sessionBefore.plannedPace),
+        to: formatProposalPace(sessionChanges.plannedPace),
+      });
+    }
+    if (sessionChanges.notes) {
+      rows.push({ label: "Observações", to: sessionChanges.notes });
+    }
   }
 
   if (status === "discarded") {
@@ -123,7 +165,11 @@ export function ProposalCard({
   return (
     <div className="mt-3 rounded-lg border border-primary/30 bg-primary/5 p-4">
       <p className="text-xs font-semibold uppercase tracking-wider text-primary">
-        {isReturnSession ? "Proposta de sessão de retorno" : "Proposta de mudança"}
+        {isProgressionFreeze
+          ? "Proposta de congelamento da progressão"
+          : isReturnSession
+            ? "Proposta de sessão de retorno"
+            : "Proposta de mudança"}
       </p>
       {reason && (
         <p className="mt-1 font-geist text-sm text-on-surface-variant">{reason}</p>
@@ -135,9 +181,9 @@ export function ProposalCard({
       )}
 
       <div className="mt-3 space-y-1.5">
-        {rows.map((row) => (
+        {rows.map((row, index) => (
           <div
-            key={row.label}
+            key={`${row.label}-${index}`}
             className="flex items-baseline justify-between gap-3 font-geist text-sm"
           >
             <span className="text-on-surface-variant">{row.label}</span>

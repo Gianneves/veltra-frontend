@@ -120,14 +120,20 @@ Origem: PRD §3 fluxos 6 e 12, §5 critérios 10–12 e 17; `LLD §11.9` (decis�
 Aplicar `progression_freeze`:
 
 1. toma como base o volume planejado da **semana do relato** (`training_plans.plannedWeeklyKm` ou a
-   soma das sessões não-descanso);
-2. olha as **duas semanas seguintes** do plano do atleta (não a semana atual);
+   soma das sessões não-descanso); se não houver plano na semana do relato ou o volume-base não for
+   positivo, recusa com `NO_FUTURE_WEEK`;
+2. olha as **duas semanas seguintes** do plano do atleta (não a semana atual), cobrindo as semanas
+   existentes na janela, de 1 a 2; sem nenhuma, recusa com `NO_FUTURE_WEEK`;
 3. em cada uma, se o volume passar da base, reduz as distâncias das sessões não-descanso
    proporcionalmente, sem mudar dia, tipo, pace ou conclusão, respeitando os pisos já usados pelo
    ajuste de volume (`long_run` 60% do planejado e mínimo de 3 km; qualidade até 10% de corte;
-   demais mínimo de 3 km, `LLD §8.10`);
-4. grava `plannedWeeklyKm` do estado final e marca o plano com `frozenAt` e `frozenReason`;
-5. é idempotente: aplicar de novo não reduz abaixo da base.
+   demais mínimo de 3 km, `LLD §8.10`); a sessão `race` fica fora do corte proporcional, mas continua
+   entrando no volume da semana e no cálculo da base;
+4. grava `plannedWeeklyKm` do estado final e marca cada plano da janela com `frozenAt` e
+   `frozenReason`, mesmo quando ele já está no/abaixo da base;
+5. é idempotente: aplicar de novo não reduz abaixo da base; quando os pisos impedem chegar à base, uma
+   nova aplicação só pode reduzir o excedente restante, nunca abaixo dele; a base é recalculada no
+   apply a partir do estado atual, sem ser gravada na proposta.
 
 O congelamento vale por **duas semanas** e depois a progressão original volta sozinha, porque as
 semanas seguintes não foram tocadas. Se a recuperação durar mais, um novo relato pode propor outro

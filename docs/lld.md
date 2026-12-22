@@ -4,7 +4,6 @@
 > **Escopo:** frontend `veltra-frontend` + backend `veltra-backend`
 > **Documento de contexto:** [HLD](./hld.md)
 > **Fonte de verdade:** este documento descreve a implementação **as-built**. Divergências entre código e documento devem ser resolvidas na mesma tarefa.
-> **Planejado:** o que está marcado `(F06, planejado)` registra o contrato aprovado na [spec da F06](./features/06-health-guidance-alerts/spec.md) e ainda não implementado.
 
 ---
 
@@ -222,8 +221,8 @@ Relação: `goals 1:N milestones` (cascade).
 | `volumeAdjusted` | boolean default false | Ajuste automático aplicado. |
 | `volumeAdjustedReason` | varchar nullable | Motivo. |
 | `volumeAdjustedAt` | timestamptz nullable | Quando. |
-| `frozenAt` | timestamptz nullable | F06, planejado: quando o congelamento foi aplicado. |
-| `frozenReason` | varchar nullable | F06, planejado: motivo do congelamento. |
+| `frozenAt` | timestamptz nullable | F06: quando o congelamento foi aplicado. |
+| `frozenReason` | varchar nullable | F06: motivo do congelamento. |
 | `createdAt`, `updatedAt` | timestamptz | Auditoria. |
 
 Relação: `training_plans 1:N training_sessions` (cascade).
@@ -322,7 +321,7 @@ relatos ao longo do tempo. Sem `CHECK`: `status` e `risk` são `varchar` validad
 - As métricas do balanço não são persistidas: volume, aderência, longão, qualidade, pace e atraso são recalculados na leitura a partir do banco. Só texto, propostas e decisões são artefatos.
 - `weekly_reviews.decisions` guarda o retrato da proposta no momento da decisão; atualizar as propostas vigentes não apaga o que o atleta já decidiu. A geração substitui `proposals` e nunca escreve `decisions`, e a `key` muda quando a proposta é regerada porque o `generatedAt` entra no hash. `includedActivityIds` é o retrato das atividades da finalização e o único sinal disponível para a nota de atividade atrasada, porque `activities` não registra a data de chegada.
 - `discomfort_reports` guarda só metadados do relato; o texto livre e a orientação continuam em `coach_messages`, escopados pela conversa. A FK em cascata da conversa apaga o relato junto com o histórico. A classificação de risco (T02), as decisões (T03), o vínculo `returnSessionId` com fechamento na leitura (T04) e o acompanhamento da sessão concluída com `followUpMessageId`, `followUpAskedAt` e `followUpAnsweredAt` (T05) usam essas colunas; a pergunta fixa é uma linha em `coach_messages`, sem coluna nova.
-- `training_plans.frozenAt`/`frozenReason` (F06, planejado) só são gravados pelo congelamento; nenhuma outra operação os escreve. O congelamento não apaga sessões nem muda dia, tipo, pace ou conclusão.
+- `training_plans.frozenAt`/`frozenReason` (F06, entregue na T06) só são gravados pelo congelamento; nenhuma outra operação os escreve. O congelamento não apaga sessões nem muda dia, tipo, pace ou conclusão.
 
 ---
 
@@ -873,24 +872,35 @@ grava o vínculo — repete a guarda antes de qualquer escrita.
   - medium: ≥ 10 corridas e ≥ 4 semanas
   - low: caso contrário
 
-### 8.13 Congelamento da progressão (F06, planejado)
+### 8.13 Congelamento da progressão (F06, entregue na T06)
 
-`TrainingPlansService.freezeProgression(userId, baselineWeeklyKm, weeks = 2)`:
+`TrainingPlansService.freezeProgression(userId, baselineWeeklyKm, weeks = 2, reason?)` (a janela é
+limitada a 1–2 semanas; `reason` vazio usa um texto de fallback em pt-BR):
 
-1. Resolve as **duas semanas seguintes** ao plano do relato (`weekStart > semana atual`), escopadas por
-   usuário.
-2. Em cada plano, soma o volume das sessões não-descanso e, se passar da base, reduz as distâncias
-   proporcionalmente, mantendo `day`, `type`, `plannedPace` e `completed`.
+1. Resolve as **duas semanas seguintes** à semana atual (`weekStart > semana atual`), escopadas por
+   usuário, cobrindo as semanas existentes na janela, de 1 a 2. A base vem da semana do relato
+   (`plannedWeeklyKm` ou soma das sessões não-descanso) e é recalculada no apply; sem plano na semana
+   do relato, base não positiva ou nenhuma semana na janela, devolve `NO_FUTURE_WEEK` sem alterar nada.
+2. Em cada plano da janela, soma o volume das sessões não-descanso e, se passar da base, reduz as
+   distâncias proporcionalmente, mantendo `day`, `type`, `plannedPace` e `completed`. A sessão `race`
+   fica fora do corte proporcional, mas continua no volume da semana e na base.
 3. Respeita os pisos do ajuste de volume (§8.10): `long_run` ≥ 60% do planejado e ≥ 3 km; qualidade
    com até 10% de corte; demais ≥ 3 km. Se os pisos impedirem chegar à base, o volume final fica o
    mais próximo possível.
-4. Trava os planos na ordem plano → sessões, grava `plannedWeeklyKm` do estado final e marca
-   `frozenAt`/`frozenReason`.
-5. É idempotente: aplicar de novo não reduz abaixo da base. Sem semanas seguintes, devolve
-   `NO_FUTURE_WEEK` e não altera nada.
+4. Trava os planos na ordem plano → sessões, grava `plannedWeeklyKm` do estado final e marca todos os
+   planos da janela com `frozenAt`/`frozenReason`, mesmo os que já estão no/abaixo da base.
+5. É idempotente: aplicar de novo não reduz abaixo da base; quando os pisos impedem chegar à base, uma
+   nova aplicação só pode reduzir o excedente restante, nunca abaixo dele. Sem semanas seguintes,
+   devolve `NO_FUTURE_WEEK` e não altera nada.
 
-A semana atual e as passadas não entram. O congelamento não apaga sessão, não muda data e não tem
-endpoint de descongelar; a progressão original volta depois da janela de 2 semanas.
+A semana atual e as passadas não entram. O congelamento não apaga sessão, não muda data, não corta
+`race` e não tem endpoint de descongelar; a progressão original volta depois da janela de 2 semanas.
+O cálculo puro por semana vive em `training-plans/progression-freeze.ts`
+(`computeProgressionFreezeWeek`), reutiliza `sessionDistanceFloorMeters` de
+`volume-adjustment.service.ts` e é compartilhado por `previewProgressionFreeze` e `freezeProgression`.
+A prévia e a aplicação devolvem `before`/`changes` com `{ weeks: [{ weekStart, plannedKm }] }` em
+metros; `plannedWeeklyKm` e `changes.weeks` são a soma do estado final após arredondar as distâncias
+para metros inteiros.
 
 ### 8.14 Sessão de retorno (F06)
 
@@ -1289,8 +1299,8 @@ Decisões. `POST /weekly-reviews/:reviewId/proposals/:proposalKey/decision`:
   orientação continua na resposta.
 - **Entregue (T03).** O leve permanece em `guidance` e recebe propostas de sessão decoradas com
   `kind`, `key` e `reportId`; as decisões persistidas entram no relato (§11.11). A sessão de retorno
-  entra na T04 (§8.14 e §11.12); o follow-up entra na T05 (§11.12); congelamento (T06) segue
-  planejado.
+  entra na T04 (§8.14 e §11.12); o follow-up entra na T05 (§11.12); o congelamento entra na T06
+  (§8.13 e §11.11).
 
 ### 11.11 Propostas de orientação e decisões (F06)
 
@@ -1327,8 +1337,21 @@ Decisões. `POST /weekly-reviews/:reviewId/proposals/:proposalKey/decision`:
   relato, no máximo uma por resposta, delega ao `HealthGuidanceService.buildReturnSessionProposal` e
   propaga `NO_REST_DAY`/`AGE_CAP` no array `rejections`; a decoração preserva o `kind` e usa a mesma
   chave canônica. O bloco de cuidado leve e a retentativa do relato instruem o formato.
-- **Planejado (T06).** `progression_freeze` (§8.13) entra na mesma forma e na mesma rota de decisão,
-  com no máximo uma por resposta, dentro do limite de 5.
+- **Entregue (T06).** `progression_freeze` (§8.13) usa a mesma forma e a mesma rota de decisão, com
+  no máximo uma por resposta, dentro do limite de 5. O item é
+  `{ kind, key, reportId, before: { weeks }, changes: { weeks }, reason }`, sem `session`,
+  `sessionId` nem `planId`; `before`/`changes` trazem `{ weekStart, plannedKm }` em metros, com
+  `changes` já considerando os pisos. A `key` é 12 hex do SHA-256 canônico de
+  `{ reportId, kind, weeks, changes, generatedAt }`, com `weeks` igual a `changes.weeks`. O parser
+  de `<proposta>` aceita `{"kind":"progression_freeze","reason":"..."}` sem sessão e descarta
+  semana, volume, dia, distância e pace enviados pelo modelo; o balanço semanal continua recusando
+  o tipo. `ProposalValidationService` aceita só com `allowProgressionFreeze` (relato em `guidance`),
+  no máximo uma por resposta, delega ao `HealthGuidanceService.buildProgressionFreezeProposal` e
+  propaga `NO_FUTURE_WEEK` no array `rejections` com `session: null`. Aplicar resolve a base da
+  semana do relato com `getWeekVolumeBaseline`, chama `freezeProgression` com o motivo da proposta e
+  só no sucesso anexa `applied` de `kind = progression_freeze` com o retrato `changes` retornado; o
+  status do relato continua `guidance`. Rejeitar não chama a operação de plano, e relato fora de
+  `guidance` devolve `PROPOSAL_NOT_FOUND`.
 - O balanço semanal continua só com `session_change`; `generateWeeklyReview` não oferece os tipos
   novos.
 
@@ -1518,7 +1541,7 @@ cobre apenas a distância por sessão; volume e qualidade são recusados mesmo c
 `birthDate`, nenhum limite de idade é aplicado.
 
 Na F06, a sessão de retorno (T04) valida a distância de 3 km com a mesma `assessDistanceForAge` e
-recusa com `AGE_CAP` antes de virar proposta; o congelamento (T06, planejado) só reduz volume e não
+recusa com `AGE_CAP` antes de virar proposta; o congelamento (T06, entregue) só reduz volume e não
 cria limite novo.
 
 ### 13.3 Alertas
@@ -1704,7 +1727,7 @@ Componentes em `src/components/ui`:
 
 - `button`, `performance-card`, `data-display`, `stat-item`, `metric-chip`, `progress-bar`, `alert-dialog`, `insight-sections`, `health-alerts`, `orientation-alert`, `return-session-card`, `weekly-review-card`, `proposal-card`.
 - `weekly-review-card`: cartão do balanço na semana expandida do plano, com métricas, leitura, conquista, a nota de atividade atrasada, as propostas das semanas seguintes com aplicar/rejeitar e o histórico de decisões, além dos estados de carregamento, `waiting_anchor`, `pending`, `partial`, `final` e `failed`, com as ações de pedir o balanço, atualizar e tentar de novo; consulta uma semana por vez e volta a consultar enquanto o estado for `pending`.
-- `proposal-card`: diff de uma proposta (`before` e `changes`), motivo, estados `applied`, `discarded`, `rejected` e `error`; recebe só os campos de exibição, `kind` e callbacks, e o motivo opcional de rejeição aparece quando a tela habilita. Na F06, o chat usa o card para as propostas do relato, com aplicar/rejeitar persistidos e a rejeição exibindo o motivo do atleta (ou o da proposta, quando ele não escreveu). Em `return_session` (T04), também mostra o dia do descanso, a cópia de que o descanso vira sessão de retorno, o diff de tipo/distância/pace e as notas; `progression_freeze` (T06) segue planejado.
+- `proposal-card`: diff de uma proposta (`before` e `changes`), motivo, estados `applied`, `discarded`, `rejected` e `error`; recebe só os campos de exibição, `kind` e callbacks, e o motivo opcional de rejeição aparece quando a tela habilita. Na F06, o chat usa o card para as propostas do relato, com aplicar/rejeitar persistidos e a rejeição exibindo o motivo do atleta (ou o da proposta, quando ele não escreveu). Em `return_session` (T04), também mostra o dia do descanso, a cópia de que o descanso vira sessão de retorno, o diff de tipo/distância/pace e as notas; em `progression_freeze` (T06), mostra o título do congelamento, a cópia de que as duas semanas seguintes ficam limitadas ao volume da semana do relato sem apagar sessões, uma linha por semana com `weekStart` em pt-BR e o volume antes `→` depois já com os pisos, e o motivo, com os mesmos estados e ações.
 - `orientation-alert` (F06): cartão estático do alerta de orientação, com a ação para abrir o relato no coach; usado na sessão do plano e no detalhe da atividade.
 - `return-session-card` (F06): pergunta fixa no ponto da sessão de retorno concluída, com o texto recebido em `question` e o link para `/coach/chat?conversationId=<conversationId>`.
 
@@ -1742,7 +1765,8 @@ hidrata as decisões do relato e usa `decideGuidanceProposal` para aplicar/rejei
 O Plano consulta `getActiveGuidanceReport` uma vez para mostrar a sessão de retorno e a pergunta no
 ponto da sessão concluída (entregue na T05); o Chat abre o fio de `?conversationId=` e lê os relatos
 antes das mensagens para trazer a pergunta criada na primeira leitura (T05). A semana com `frozenAt`
-ganha o selo de progressão congelada (T06, planejado). Nenhuma página ou item de sidebar novo.
+mostra o selo "Progressão congelada" e o motivo de `frozenReason` (T06, entregue), sem nova
+consulta. Nenhuma página ou item de sidebar novo.
 
 ---
 
@@ -1909,8 +1933,8 @@ escrita pela IA — só o endpoint acionado pelo atleta aplica.
 - **Relato de desconforto (F06)**: a classificação de risco é feita por IA, sem revisão humana; a lista clínica dos sinais ainda será validada por profissional de saúde e a dúvida cai em `professional`. Cada mensagem de saúde paga duas chamadas (classificação premium + resposta do coach), sem orçamento por atleta.
 - **Sessão de retorno (F06, entregue na T04)**: usa 3 km fixos e o pace de recuperação do plano; a idade é validada na proposta e de novo na edição de sessão. O atleta pode editar a sessão depois, e a leitura fecha o relato se ela for removida ou convertida em `rest`.
 - **Acompanhamento da sessão de retorno (F06, entregue na T05)**: a pergunta só nasce na primeira leitura da conversa ou do plano, sem push nem cron; até o atleta abrir o produto e responder, o relato fica em `awaiting_follow_up` e a pergunta não se repete.
-- **Congelamento (F06, planejado)**: cobre 2 semanas e os pisos do ajuste de volume podem deixar o volume final um pouco acima da base. Não há endpoint de descongelar: a progressão original volta depois da janela.
-- **Histórico do relato (F06, planejado)**: o relato e as decisões são apagados junto com a conversa; não há retenção própria, exportação nem compartilhamento. É uma decisão de privacidade, não um efeito colateral.
+- **Congelamento (F06, entregue na T06)**: cobre até 2 semanas seguintes existentes, preserva `race` do corte (ela continua no volume da semana e na base) e os pisos do ajuste de volume podem deixar o volume final um pouco acima da base; a base é recalculada no apply e a idempotência não deixa o volume abaixo dela. Não há endpoint de descongelar: a progressão original volta depois da janela.
+- **Histórico do relato (F06, entregue na T01/T03)**: o relato e as decisões são apagados junto com a conversa; não há retenção própria, exportação nem compartilhamento. É uma decisão de privacidade, não um efeito colateral.
 - **Sem migration (F06)**: `discomfort_reports` e as colunas `frozenAt`/`frozenReason` não têm migration versionada; desenvolvimento depende de `synchronize` e produção continua bloqueada pela lacuna de migrations.
 
 ---
