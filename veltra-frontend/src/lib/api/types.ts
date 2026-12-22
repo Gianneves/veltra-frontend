@@ -336,3 +336,118 @@ export interface StreakData {
   currentStreak: number;
   bestStreak: number;
 }
+
+export type WeeklyReviewState =
+  | "no_plan"
+  | "not_started"
+  | "waiting_anchor"
+  | "pending"
+  | "partial"
+  | "final"
+  | "failed";
+
+export type WeeklyReviewStatus = "pending" | "partial" | "final" | "failed";
+
+export type WeeklyReviewAnchorType = "race" | "long_run" | null;
+
+export interface WeeklyReviewAnchor {
+  type: WeeklyReviewAnchorType;
+  completed: boolean;
+}
+
+export type WeeklyReviewSessionStatus = "done" | "missed" | "swapped" | "pending";
+
+export interface WeeklyReviewAchievement {
+  kind: "trophy" | "best_effort";
+  name: string;
+  detail: string;
+  date: string;
+}
+
+export interface WeeklyReviewContent {
+  overview: string;
+  wentWell: string[];
+  toImprove: string[];
+  goalLink: string;
+  achievements: WeeklyReviewAchievement[];
+}
+
+export interface WeeklyReviewLongRun {
+  plannedKm: number;
+  actualKm: number;
+  status: WeeklyReviewSessionStatus;
+}
+
+export interface WeeklyReviewQuality {
+  planned: number;
+  completed: number;
+  missed: number;
+  swapped: number;
+}
+
+export interface WeeklyReviewMetrics {
+  plannedKm: number;
+  actualKm: number;
+  plannedSessions: number;
+  completedSessions: number;
+  longRun: WeeklyReviewLongRun | null;
+  quality: WeeklyReviewQuality;
+  pace: { planned: number; actual: number } | null;
+  extraActivities: number;
+  noRuns: boolean;
+  noRunSessions: boolean;
+}
+
+export interface WeeklyReview {
+  id: string;
+  weekStart: string;
+  status: WeeklyReviewStatus;
+  generatedAt: string | null;
+  finalizedAt: string | null;
+  content: WeeklyReviewContent | null;
+  metrics: WeeklyReviewMetrics;
+  proposals: WeeklyReviewProposal[];
+  decisions: WeeklyReviewDecision[];
+  lateActivities: { count: number; note: string } | null;
+}
+
+export interface WeeklyReviewProposal {
+  key: string;
+  sessionId: string;
+  planId: string;
+  weekStart: string;
+  before: CoachProposal["before"];
+  changes: CoachProposal["changes"];
+  reason: string;
+}
+
+export interface WeeklyReviewDecision {
+  proposalKey: string;
+  sessionId: string;
+  planId: string;
+  weekStart: string;
+  changes: CoachProposal["changes"];
+  decision: "applied" | "rejected";
+  reason: {
+    proposal: string;
+    athlete?: string;
+  };
+  decidedAt: string;
+}
+
+export interface WeeklyReviewView {
+  weekStart: string;
+  state: WeeklyReviewState;
+  anchor: WeeklyReviewAnchor;
+  review: WeeklyReview | null;
+}
+
+export interface WeeklyReviewLatest {
+  weekStart: string | null;
+  review: WeeklyReview | null;
+  currentWeek: {
+    weekStart: string;
+    hasPlan: boolean;
+    state: WeeklyReviewState;
+  };
+}

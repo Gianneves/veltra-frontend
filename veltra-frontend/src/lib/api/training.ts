@@ -16,11 +16,19 @@ export async function getTrainingPlan(): Promise<TrainingPlan | null> {
 }
 
 export async function getAllPlans(): Promise<TrainingPlan[]> {
-  if (USE_MOCK) return Promise.resolve([mockTrainingPlan]);
+  const { plans } = await getAllPlansResult();
+  return plans;
+}
+
+export async function getAllPlansResult(): Promise<{
+  plans: TrainingPlan[];
+  error: boolean;
+}> {
+  if (USE_MOCK) return { plans: [mockTrainingPlan], error: false };
   try {
-    return await api.get<TrainingPlan[]>("/training-plans");
+    return { plans: await api.get<TrainingPlan[]>("/training-plans"), error: false };
   } catch {
-    return [];
+    return { plans: [], error: true };
   }
 }
 

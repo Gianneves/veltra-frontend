@@ -96,3 +96,18 @@ export function formatMonthLabel(value: string): string {
   });
   return formatted.charAt(0).toUpperCase() + formatted.slice(1);
 }
+
+export function formatWeekRange(value: string): string {
+  if (!value) return "-";
+  const start = new Date(value);
+  const end = new Date(start);
+  end.setDate(end.getDate() + 6);
+  const format = (date: Date) =>
+    date.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+  return `${format(start)} a ${format(end)}`;
+}
+
+export function formatDistanceKm(meters: number, fractionDigits = 1): string {
+  if (!Number.isFinite(meters)) return "0";
+  return (meters / 1000).toFixed(fractionDigits);
+}

@@ -50,6 +50,11 @@ _Avoid_: um treino por dia, exclusividade de dia
 A sessão que ocupa um dia sem treino e nunca é marcada como concluída.
 _Avoid_: folga, off, rest day
 
+**Sessão de retorno**:
+A sessão proposta depois de um relato de desconforto para o atleta sentir como o corpo responde
+antes de retomar o plano.
+_Avoid_: treino de teste, volta de teste, treino de retorno
+
 **Longão**:
 A sessão mais longa da semana, que sustenta a resistência para a meta.
 _Avoid_: long run, corrida longa, treino longo
@@ -65,6 +70,11 @@ _Avoid_: quilometragem, carga
 **Ajuste de volume**:
 A redução automática do volume de uma semana que passaria do limite seguro do atleta.
 _Avoid_: corte, diminuição, correção de carga
+
+**Congelamento do plano**:
+A suspensão da progressão das semanas seguintes do plano até o atleta retomar, sem apagar sessões
+já planejadas.
+_Avoid_: pausa, freeze, bloqueio
 
 **Pareamento**:
 O vínculo entre uma atividade realizada e a sessão que ela cumpriu.
@@ -126,6 +136,11 @@ _Avoid_: próximo, treino de hoje, agenda
 O resumo de distância, pace e tempo da semana atual do atleta.
 _Avoid_: estatísticas, relatório, dashboard
 
+**Balanço semanal**:
+A leitura do coach sobre uma semana do plano, do planejado contra o realizado até as propostas para
+as semanas seguintes.
+_Avoid_: relatório, resumo semanal, review, feedback
+
 ### Saúde e segurança
 
 **Perfil do atleta**:
@@ -139,6 +154,16 @@ _Avoid_: restrição, limite de idade, regra de segurança
 **Alerta de saúde**:
 O aviso gerado quando o treino do atleta passa de um limite da política de idade.
 _Avoid_: aviso, warning, notificação
+
+**Alerta de orientação**:
+O aviso que orienta o atleta a parar ao sentir dor ou desconforto e a relatar ao coach antes de
+continuar o treino.
+_Avoid_: alerta de saúde, aviso, notificação
+
+**Relato de desconforto**:
+A comunicação do atleta ao coach sobre dor ou desconforto sentido antes, durante ou depois do
+treino.
+_Avoid_: queixa, sintoma, reclamação
 
 **Consentimento de saúde**:
 O registro de que o atleta está ciente do uso dos seus dados de saúde.
