@@ -1,6 +1,6 @@
 # LLD — Veltra (Low-Level Design)
 
-> **Última atualização:** 14/12/2026
+> **Última atualização:** 22/12/2026
 > **Escopo:** frontend `veltra-frontend` + backend `veltra-backend`
 > **Documento de contexto:** [HLD](./hld.md)
 > **Fonte de verdade:** este documento descreve a implementação **as-built**. Divergências entre código e documento devem ser resolvidas na mesma tarefa.
@@ -1344,14 +1344,20 @@ Decisões. `POST /weekly-reviews/:reviewId/proposals/:proposalKey/decision`:
   `returnSessionId` é nulo, a sessão não existe no plano do atleta ou virou `rest`, grava
   `status = closed` sem criar pergunta; uma sessão `recovery` mantém `awaiting_return`.
 - **Planejado (T05).** Quando a sessão é concluída pelo pareamento (§8.9), a primeira leitura da
-  conversa ou de `GET /health-guidance/reports/active` grava **uma** mensagem fixa do coach
-  perguntando como o atleta se sentiu. A chave `health-guidance:follow-up:<reportId>` (`SET NX`,
-  60 s, §16) e `followUpAskedAt` impedem duplicidade.
-- **Planejado (T05).** A pergunta aparece na conversa e no ponto da sessão concluída; não há push.
-  Sem resposta, não há repetição e o plano fica como está.
+  conversa (`GET /health-guidance/reports?conversationId=`) ou do plano
+  (`GET /health-guidance/reports/active`) promove o relato `awaiting_return` para
+  `awaiting_follow_up`, grava **uma** mensagem fixa do coach em pt-BR perguntando como o atleta se
+  sentiu e preenche `followUpMessageId` e `followUpAskedAt`. A chave
+  `health-guidance:follow-up:<reportId>` (`SET NX`, 60 s, §16) e esses campos impedem duplicidade. A
+  view devolve o texto fixo em `question` só nesse estado; `GET /health-guidance/reports/active`
+  devolve o relato não fechado mais recente ou `null`, sem criar relato.
+- **Planejado (T05).** A pergunta aparece na conversa e no ponto da sessão concluída pelo componente
+  `return-session-card`; o link abre `/coach/chat?conversationId=<conversationId>`. Não há push. Sem
+  resposta, não há repetição e o plano fica como está.
 - **Planejado (T05).** A resposta é a próxima mensagem enquanto o relato está `awaiting_follow_up`;
-  recalcula o risco, fecha o relato e recomenda retomar, ajustar de novo ou procurar ajuda. Se a
-  resposta piorar ou pedir urgência, não há proposta de novo treino.
+  recalcula o risco (maior observado), fecha o relato em `closed` com `followUpAnsweredAt` e
+  recomenda retomar o plano, ajustar de novo ou procurar ajuda. Se a resposta piorar ou pedir
+  urgência, não há proposta de novo treino; se indicar melhora, pode propor `session_change`.
 
 ---
 
@@ -1669,15 +1675,17 @@ Módulos por domínio:
 - Aplica uma proposta via `applySessionChange` ou todas via `applySessionsBatch`.
 - Mostra rejeições e mensagens de erro.
 
-Na F06, a página lê `?report=discomfort` para pré-preencher o relato (entregue na T01). A leitura das
-mensagens é a mesma de qualquer conversa: o chat abre o fio mais recente, não há parâmetro
-`?conversationId=`. Na T03, as mensagens do relato trazem `proposal-card` com `key`/`reportId`; aplicar
-e rejeitar chamam `decideGuidanceProposal` (uma chamada por proposta), a resposta atualiza o mapa de
-decisões da conversa e, ao abrir o fio, a página busca `getGuidanceReports(conversationId)` depois das
-mensagens e mapeia `decision.proposalKey` para o card. Falha dessa leitura não apaga as mensagens e o
-card fica com o estado local; `PROPOSAL_DECIDED` relê as decisões antes de reoferecer a ação. Proposta
-sem `kind`/`reportId` continua com o aplicar/descartar local e não mostra rejeição persistida. O erro
-de regra do servidor aparece no card e o plano não muda.
+Na F06, a página lê `?report=discomfort` para pré-preencher o relato (entregue na T01). Na T05
+(planejado), o chat passa a ler `?conversationId=` para abrir o fio indicado em vez do mais recente e,
+ao abrir um fio, chama `getGuidanceReports(conversationId)` antes de `getConversationMessages` para
+que a pergunta do follow-up criada na primeira leitura já venha nas mensagens e para hidratar as
+decisões; falha dessa leitura não apaga as mensagens. Na T03, as mensagens do relato trazem
+`proposal-card` com `key`/`reportId`; aplicar e rejeitar chamam `decideGuidanceProposal` (uma chamada
+por proposta), a resposta atualiza o mapa de decisões da conversa e o mapeamento é por
+`decision.proposalKey` para o card. Falha da leitura não apaga as mensagens e o card fica com o estado
+local; `PROPOSAL_DECIDED` relê as decisões antes de reoferecer a ação. Proposta sem `kind`/`reportId`
+continua com o aplicar/descartar local e não mostra rejeição persistida. O erro de regra do servidor
+aparece no card e o plano não muda.
 
 ### 17.5 Design system
 
@@ -1895,6 +1903,7 @@ escrita pela IA — só o endpoint acionado pelo atleta aplica.
 - **Ordem de trava no ajuste de volume**: o ajuste grava as sessões antes de atualizar o plano, ao contrário da edição (plano → sessões); uma edição concorrente com o pareamento da mesma sessão pode, em tese, ser abortada pelo Postgres por deadlock, sem deixar dado inconsistente.
 - **Relato de desconforto (F06)**: a classificação de risco é feita por IA, sem revisão humana; a lista clínica dos sinais ainda será validada por profissional de saúde e a dúvida cai em `professional`. Cada mensagem de saúde paga duas chamadas (classificação premium + resposta do coach), sem orçamento por atleta.
 - **Sessão de retorno (F06, entregue na T04)**: usa 3 km fixos e o pace de recuperação do plano; a idade é validada na proposta e de novo na edição de sessão. O atleta pode editar a sessão depois, e a leitura fecha o relato se ela for removida ou convertida em `rest`.
+- **Acompanhamento da sessão de retorno (F06, T05 planejado)**: a pergunta só nasce na primeira leitura da conversa ou do plano, sem push nem cron; até o atleta abrir o produto e responder, o relato fica em `awaiting_follow_up` e a pergunta não se repete.
 - **Congelamento (F06, planejado)**: cobre 2 semanas e os pisos do ajuste de volume podem deixar o volume final um pouco acima da base. Não há endpoint de descongelar: a progressão original volta depois da janela.
 - **Histórico do relato (F06, planejado)**: o relato e as decisões são apagados junto com a conversa; não há retenção própria, exportação nem compartilhamento. É uma decisão de privacidade, não um efeito colateral.
 - **Sem migration (F06)**: `discomfort_reports` e as colunas `frozenAt`/`frozenReason` não têm migration versionada; desenvolvimento depende de `synchronize` e produção continua bloqueada pela lacuna de migrations.

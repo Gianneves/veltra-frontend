@@ -1,6 +1,6 @@
 # 05: Pergunta após a sessão de retorno
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** Quando a sessão de retorno é concluída, o coach pergunta como o atleta se sentiu na conversa e no ponto da sessão concluída; a resposta fecha o relato e define o próximo passo, sem repetir a cobrança se o atleta não responder.
 
