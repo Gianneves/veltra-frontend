@@ -1,6 +1,6 @@
 # 05: Pergunta após a sessão de retorno
 
-**Status:** em andamento
+**Status:** concluída
 
 **Objetivo:** Quando a sessão de retorno é concluída, o coach pergunta como o atleta se sentiu na conversa e no ponto da sessão concluída; a resposta fecha o relato e define o próximo passo, sem repetir a cobrança se o atleta não responder.
 
@@ -16,9 +16,9 @@
 
 ## Critérios de aceite
 
-- [ ] **CA1** · A primeira leitura da conversa ou do plano depois da conclusão da sessão de retorno grava **uma** pergunta fixa do coach, em pt-BR; a segunda leitura não duplica e a trava impede duas gravações concorrentes.
-- [ ] **CA2** · A pergunta aparece na conversa e no ponto da sessão concluída, com link que abre o fio correto; ela não depende de push nem de notificação fora do produto.
-- [ ] **CA3** · A resposta do atleta fecha o relato e o coach recomenda retomar o plano, ajustar de novo ou procurar ajuda profissional, conforme o relato.
-- [ ] **CA4** · Resposta que indica piora ou urgência recebe orientação profissional e **nenhuma** proposta de novo treino; resposta de melhora pode receber uma proposta de ajuste pelas regras existentes.
-- [ ] **CA5** · Sem resposta, a pergunta não se repete, o plano permanece como estava e o alerta de orientação continua disponível.
-- [ ] **CA6** · `health-guidance.service.spec.ts` prova a pergunta única, a trava, a resposta, o fechamento e o risco; `npx jest` nos specs tocados, `npx eslint` nos arquivos alterados, `npm run build` e `npx tsc --noEmit` no frontend passam.
+- [x] **CA1** · A primeira leitura da conversa ou do plano depois da conclusão da sessão de retorno grava **uma** pergunta fixa do coach, em pt-BR; a segunda leitura não duplica e a trava impede duas gravações concorrentes.
+- [x] **CA2** · A pergunta aparece na conversa e no ponto da sessão concluída, com link que abre o fio correto; ela não depende de push nem de notificação fora do produto.
+- [x] **CA3** · A resposta do atleta fecha o relato e o coach recomenda retomar o plano, ajustar de novo ou procurar ajuda profissional, conforme o relato.
+- [x] **CA4** · Resposta que indica piora ou urgência recebe orientação profissional e **nenhuma** proposta de novo treino; resposta de melhora pode receber uma proposta de ajuste pelas regras existentes.
+- [x] **CA5** · Sem resposta, a pergunta não se repete, o plano permanece como estava e o alerta de orientação continua disponível.
+- [x] **CA6** · `health-guidance.service.spec.ts` prova a pergunta única, a trava, a resposta, o fechamento e o risco; `npx jest` nos specs tocados, `npx eslint` nos arquivos alterados, `npm run build` e `npx tsc --noEmit` no frontend passam.
