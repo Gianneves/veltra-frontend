@@ -1,6 +1,6 @@
 # 02: Classificação de risco e orientação de segurança
 
-**Status:** a fazer
+**Status:** concluída
 
 **Objetivo:** Um relato de desconforto é classificado em urgência, avaliação profissional ou cuidado leve; urgência e avaliação recebem a orientação de segurança em pt-BR e não podem gerar proposta de plano, enquanto o caso leve volta a permitir ajustes.
 
@@ -16,10 +16,10 @@
 
 ## Critérios de aceite
 
-- [ ] **CA1** · Relato com sinal de urgência recebe orientação para parar, não continuar o treino e procurar atendimento de emergência, e **nenhuma** proposta de plano é exibida.
-- [ ] **CA2** · Relato que pede avaliação profissional recebe orientação para procurar ajuda antes de voltar a treinar, e **nenhuma** proposta de plano é exibida.
-- [ ] **CA3** · Relato de desconforto leve ou excesso de treino pode receber proposta de ajuste, com o texto em pt-BR e sem diagnóstico, prescrição ou tratamento.
-- [ ] **CA4** · Falha, timeout, saída inválida ou ausência de fornecedor na classificação resulta em `professional`; a dúvida nunca vira `self_care`.
-- [ ] **CA5** · O risco do relato é o maior já observado; uma mensagem que escala o risco não volta a permitir propostas no mesmo relato.
-- [ ] **CA6** · Relato de urgência/avaliação fecha em `closed` e uma nova mensagem de saúde na mesma conversa cria outro relato; relato leve permanece em `guidance` e pode receber propostas depois.
-- [ ] **CA7** · `ai.service.spec.ts` prova o parser e a tarefa; `health-guidance.service.spec.ts` prova a classificação, o default e a supressão; `npx jest` nos specs tocados, `npx eslint` nos arquivos alterados e `npm run build` passam.
+- [x] **CA1** · Relato com sinal de urgência recebe orientação para parar, não continuar o treino e procurar atendimento de emergência, e **nenhuma** proposta de plano é exibida.
+- [x] **CA2** · Relato que pede avaliação profissional recebe orientação para procurar ajuda antes de voltar a treinar, e **nenhuma** proposta de plano é exibida.
+- [x] **CA3** · Relato de desconforto leve ou excesso de treino pode receber proposta de ajuste, com o texto em pt-BR e sem diagnóstico, prescrição ou tratamento.
+- [x] **CA4** · Falha, timeout, saída inválida ou ausência de fornecedor na classificação resulta em `professional`; a dúvida nunca vira `self_care`.
+- [x] **CA5** · O risco do relato é o maior já observado; uma mensagem que escala o risco não volta a permitir propostas no mesmo relato.
+- [x] **CA6** · Relato de urgência/avaliação fecha em `closed` e uma nova mensagem de saúde na mesma conversa cria outro relato; relato leve permanece em `guidance` e pode receber propostas depois.
+- [x] **CA7** · `ai.service.spec.ts` prova o parser e a tarefa; `health-guidance.service.spec.ts` prova a classificação, o default e a supressão; `npx jest` nos specs tocados, `npx eslint` nos arquivos alterados e `npm run build` passam.
