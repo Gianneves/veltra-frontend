@@ -194,7 +194,8 @@ FK `activityId` → `activities.id` com `ON DELETE CASCADE`.
 | `longestRunDistance`, `longestRunTime` | double/int nullable | Histórico declarado. |
 | `createdAt`, `updatedAt` | timestamptz | Auditoria. |
 
-Relação: `goals 1:N milestones` (cascade).
+Relação: `goals 1:N milestones` (cascade). `training_plans.goalId` não tem FK: excluir a meta
+remove, em transação, todos os planos com aquele `goalId` (`§9`).
 
 #### `milestones`
 
@@ -225,7 +226,9 @@ Relação: `goals 1:N milestones` (cascade).
 | `frozenReason` | varchar nullable | F06: motivo do congelamento. |
 | `createdAt`, `updatedAt` | timestamptz | Auditoria. |
 
-Relação: `training_plans 1:N training_sessions` (cascade).
+Relação: `training_plans 1:N training_sessions` (cascade) e `1:0..1 weekly_reviews` (cascade); a
+exclusão da meta remove os planos por `goalId` + `userId` e as sessões e revisões saem em cascata
+do plano (`§9`).
 
 #### `training_sessions`
 
@@ -318,6 +321,7 @@ relatos ao longo do tempo. Sem `CHECK`: `status` e `risk` são `varchar` validad
 - `plannedWeeklyKm` é o volume planejado da semana em **metros**, apesar do nome; é derivado das sessões não-descanso, recalculado em edição e no ajuste de volume e normalizado na leitura.
 - Sessão `rest` nunca é concluída nem recebe vínculo; distância e pace planejados são zero. Planos antigos com descanso concluído ou vinculado são normalizados apenas na leitura: o banco continua com o estado antigo e não há script nem migration.
 - `weekly_reviews.planId` é único e cascateia com o plano: regenerar uma semana futura remove o plano e, com ele, a revisão daquela semana. `weekStart` é copiado do plano para ordenar e responder sem juntar com `training_plans`.
+- Excluir a meta remove em uma única transação a meta e todos os planos com aquele `goalId` (semanas passadas e futuras); as sessões e as revisões, com conteúdo, propostas e decisões, saem em cascata do plano (`training_sessions.planId` e `weekly_reviews.planId` em `ON DELETE CASCADE`). Não há FK em `training_plans.goalId` nem remoção manual de sessões ou revisões; falha em qualquer passo aborta a transação e propaga o erro. Planos órfãos deixados por exclusões anteriores a esta regra continuam no banco e ficam apenas ocultos pelo plano vigente (`F05-T07`), sem limpeza única.
 - As métricas do balanço não são persistidas: volume, aderência, longão, qualidade, pace e atraso são recalculados na leitura a partir do banco. Só texto, propostas e decisões são artefatos.
 - `weekly_reviews.decisions` guarda o retrato da proposta no momento da decisão; atualizar as propostas vigentes não apaga o que o atleta já decidiu. A geração substitui `proposals` e nunca escreve `decisions`, e a `key` muda quando a proposta é regerada porque o `generatedAt` entra no hash. `includedActivityIds` é o retrato das atividades da finalização e o único sinal disponível para a nota de atividade atrasada, porque `activities` não registra a data de chegada.
 - `discomfort_reports` guarda só metadados do relato; o texto livre e a orientação continuam em `coach_messages`, escopados pela conversa. A FK em cascata da conversa apaga o relato junto com o histórico. A classificação de risco (T02), as decisões (T03), o vínculo `returnSessionId` com fechamento na leitura (T04) e o acompanhamento da sessão concluída com `followUpMessageId`, `followUpAskedAt` e `followUpAnsweredAt` (T05) usam essas colunas; a pergunta fixa é uma linha em `coach_messages`, sem coluna nova.
@@ -942,8 +946,10 @@ Na validação de uma proposta `return_session`, resolvida por
     - senão, próxima segunda se a semana atual tiver sessões concluídas;
     - senão, hoje.
 - `delete`:
-  - Remove meta por `{ id, userId }`.
-  - Remove planos futuros daquela meta.
+  - Em uma única transação, remove a meta por `{ id, userId }` (`404` se não existir ou for de outro atleta) e todos os planos do usuário com aquele `goalId`, passados e futuros (`deletePlansForGoal`).
+  - Sessões e revisões saem em cascata do plano pelas FKs existentes; nenhuma FK nova é criada.
+  - Erro em qualquer passo aborta a transação, mantém meta, planos, sessões e revisões intactos e sobe para o chamador; a falha não é engolida.
+  - Devolve `{ deleted: true, id }`.
 - `findAll` / `findOne`: sempre com `userId`, incluindo milestones.
 
 ---
@@ -1267,6 +1273,15 @@ Decisões. `POST /weekly-reviews/:reviewId/proposals/:proposalKey/decision`:
   propostas. Aplicar é uma sequência do cliente: `PUT /training-plans/:planId/sessions/:sessionId`
   (§8.8) e, só no sucesso, a decisão `applied`. O servidor da decisão não altera sessão; a falha da
   segunda chamada deixa o plano alterado sem histórico (§20).
+
+Exclusão da meta. `DELETE /goals/:id` remove, na mesma transação, a meta e todos os planos com
+aquele `goalId` (passados e futuros); sessões e revisões (conteúdo, propostas e decisões) saem em
+cascata do plano pelas FKs existentes (`§4.1`, `§4.2`, `§9`). Depois da exclusão,
+`GET /training-plans`, `GET /training-plans/by-week`, `GET /weekly-reviews?weekStart=`,
+`GET /weekly-reviews/latest` e a decisão de proposta não devolvem mais dados daquelas semanas;
+revisão removida responde `404` na decisão e semana sem plano responde `no_plan`. Uma geração em
+background em andamento confere a revisão existente antes de gravar e não recria revisão para plano
+removido.
 
 ### 11.10 Relato de desconforto e risco (F06)
 
@@ -1759,6 +1774,11 @@ O balanço é pedido uma vez por semana, só quando a semana está expandida (`G
 
 O Dashboard consulta `getLatestWeeklyReview` uma vez: com `review`, mostra o cartão de descoberta com a semana e o estado e liga para `/training-plan?week=<weekStart>`; sem revisão e com `currentWeek.hasPlan` falso, mostra o bloco vazio com os caminhos para criar a meta (`/goal`) e gerar o plano (`/training-plan`); sem revisão e com plano, não renderiza cartão. O Plano lê `?week=` na carga, ativa o histórico quando a semana é passada e expande a semana indicada, na página em que ela estiver; parâmetro ausente, inválido ou fora dos planos cai no comportamento atual de focar a semana atual. A comparação de semana normaliza `YYYY-MM-DD` como data local, para o parâmetro não deslocar de dia em fusos negativos. A carga da lista no Plano tem estado de carregamento em pt-BR e, quando `getAllPlansResult` sinaliza falha, um erro com "Tentar novamente"; lista vazia continua com o bloco "Nenhum plano ainda". Quando a semana atual não tem plano, o Plano mostra o bloco vazio com os caminhos para criar ou gerar o plano, sem inventar balanço.
 
+Excluir a meta no Plano remove todas as semanas e os balanços dela (inclusive semanas passadas e
+suas propostas e decisões); a próxima leitura de `getGoals`, `getAllPlans` e `getLatestWeeklyReview`
+não devolve os dados removidos. Não há UI nova: a lista do Plano e o atalho do Dashboard refletem a
+exclusão pelas leituras existentes.
+
 Na F06, o alerta de orientação aparece na sessão expandida do Plano e no detalhe da atividade, sem
 depender de dados e sem substituir o alerta de saúde (entregue na T01). O Chat lê `?report=discomfort`,
 hidrata as decisões do relato e usa `decideGuidanceProposal` para aplicar/rejeitar (entregue na T03).
@@ -1936,6 +1956,8 @@ escrita pela IA — só o endpoint acionado pelo atleta aplica.
 - **Congelamento (F06, entregue na T06)**: cobre até 2 semanas seguintes existentes, preserva `race` do corte (ela continua no volume da semana e na base) e os pisos do ajuste de volume podem deixar o volume final um pouco acima da base; a base é recalculada no apply e a idempotência não deixa o volume abaixo dela. Não há endpoint de descongelar: a progressão original volta depois da janela.
 - **Histórico do relato (F06, entregue na T01/T03)**: o relato e as decisões são apagados junto com a conversa; não há retenção própria, exportação nem compartilhamento. É uma decisão de privacidade, não um efeito colateral.
 - **Sem migration (F06)**: `discomfort_reports` e as colunas `frozenAt`/`frozenReason` não têm migration versionada; desenvolvimento depende de `synchronize` e produção continua bloqueada pela lacuna de migrations.
+- **Planos órfãos antigos**: planos e revisões deixados por exclusões de meta anteriores à exclusão transacional continuam no banco; ficam apenas ocultos pelo plano vigente (`F05-T07`), sem limpeza única nesta entrega.
+- **Exclusão da meta apaga histórico**: por desenho do PRD, excluir a meta remove também as semanas passadas e o histórico de balanços, propostas e decisões daquele plano; não há arquivo nem retenção.
 
 ---
 
