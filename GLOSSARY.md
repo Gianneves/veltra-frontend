@@ -38,6 +38,11 @@ _Avoid_: atividade, treino do dia, workout
 O conjunto de semanas de treino de um atleta até uma meta.
 _Avoid_: cronograma, programação, planilha
 
+**Plano vigente**:
+O Plano associado à Meta ativa mais recente do atleta; semanas fora dele não aparecem no plano nem
+têm balanço.
+_Avoid_: plano atual, plano ativo, plano principal
+
 **Semana do plano**:
 O bloco de segunda a domingo ao qual as sessões pertencem.
 _Avoid_: semana, ciclo

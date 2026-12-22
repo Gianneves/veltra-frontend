@@ -192,8 +192,9 @@ Componentes transversais:
 10. Excluir a meta remove, em uma única transação, a meta e todas as semanas do plano dela (passadas e futuras); sessões e balanços, com propostas e decisões, saem em cascata do plano. Falha em qualquer passo aborta a exclusão e propaga o erro. Não há FK nova nem limpeza de planos órfãos antigos, que ficam apenas ocultos pelo plano vigente.
 
 Na leitura, `GET /training-plans/current` e `GET /training-plans` podem disparar em background a
-revisão da semana atual quando ela ficou sem foco e notas; a resposta não espera a IA e a trava
-`ai:plan-review:attempt:<planId>` limita a uma tentativa por minuto (LLD §8.1, §8.2 e §16).
+revisão da semana atual quando ela ficou sem foco e notas e pertence ao plano vigente; a resposta não
+espera a IA e a trava `ai:plan-review:attempt:<planId>` limita a uma tentativa por minuto (LLD §8.1,
+§8.2 e §16).
 
 ### 6.4 Insight por corrida
 
@@ -251,14 +252,17 @@ revisão da semana atual quando ela ficou sem foco e notas; a resposta não espe
 
 ### 6.9 Balanço semanal
 
-1. O atleta abre uma semana do plano (`/training-plan`); só a semana expandida consulta o balanço.
+1. O atleta abre uma semana do plano (`/training-plan`); só a semana expandida de um plano do
+   **plano vigente** (meta `active` mais recente e planos com aquele `goalId`) consulta o balanço.
+   Semana fora do plano vigente não aparece na lista do plano e não exibe cartão.
 2. `GET /weekly-reviews?weekStart=` responde sem esperar a IA: deriva o estado (`no_plan`,
    `not_started`, `waiting_anchor`, `pending`, `partial`, `final` ou `failed`) e devolve a revisão
-   existente.
-3. Com plano na semana, semana começada e **longão** (ou **prova**) concluído, a primeira leitura
-   grava a revisão em `pending` e dispara o coach em background; a trava
-   `weekly-review:attempt:<planId>` impede duas gerações simultâneas. `POST /weekly-reviews/generate`
-   faz o mesmo pedido explícito desde o início da semana, antes da âncora.
+   existente. Semana sem plano do plano vigente devolve `no_plan`, sem chamar a IA nem mostrar erro.
+3. Com plano do plano vigente na semana, semana começada e **longão** (ou **prova**) concluído, a
+   primeira leitura grava a revisão em `pending` e dispara o coach em background; a trava
+   `weekly-review:attempt:<planId>` impede duas gerações simultâneas.
+   `POST /weekly-reviews/generate` faz o mesmo pedido explícito desde o início da semana, antes da
+   âncora; semana fora do plano vigente devolve `400 NO_PLAN`, sem chamar a IA.
 4. O hash do insumo (plano, sessões, atividades da semana, meta, perfil e semanas seguintes)
    atualiza a mesma revisão quando muda; duas leituras com o mesmo insumo não chamam a IA. Ao
    terminar o domingo, a primeira leitura regenera uma vez para produzir o texto final.
@@ -281,13 +285,16 @@ revisão da semana atual quando ela ficou sem foco e notas; a resposta não espe
 10. O balanço não altera o plano: o texto, os números e as propostas são conteúdo derivado
     (ADR-0002); qualquer mudança de sessão continua exigindo a edição do atleta.
 11. O dashboard consulta `GET /weekly-reviews/latest`: devolve a revisão da semana atual quando ela
-    existe, senão a de maior semana, junto do estado da semana atual. O cartão abre
-    `/training-plan?week=<weekStart>` já naquela semana, com o histórico visível quando ela é
-    passada; quando a semana atual não tem plano, mostra o caminho para criar ou gerar o plano, sem
-    inventar balanço.
+    existe e o plano é do plano vigente, senão a de maior semana entre as revisões do plano vigente,
+    junto do estado da semana atual. Revisões de planos fora do plano vigente são ignoradas e
+    `currentWeek.hasPlan` reflete o plano vigente. O cartão abre `/training-plan?week=<weekStart>`
+    já naquela semana, com o histórico visível quando ela é passada; quando a semana atual não tem
+    plano vigente, mostra o caminho para criar ou gerar o plano, sem inventar balanço.
 12. Excluir a meta encerra o plano inteiro e os balanços, propostas e decisões daquelas semanas; as
     rotas do plano e do balanço deixam de devolver esses dados e nenhuma geração em background recria
-    revisão para plano removido.
+    revisão para plano removido. `GET /training-plans`, `GET /training-plans/current` e
+    `GET /training-plans/by-week` só devolvem planos do plano vigente; planos órfãos já existentes
+    ficam ocultos no banco, sem limpeza nem geração.
 
 Sem agendador nem cron: o artefato nasce, é atualizado e finaliza na leitura ou no pedido explícito, e a resposta nunca bloqueia na IA.
 
