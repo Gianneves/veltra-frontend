@@ -1,6 +1,6 @@
 # 06: Congelamento da progressão
 
-**Status:** em andamento
+**Status:** concluída
 
 **Objetivo:** Em um relato leve, o coach propõe congelar a progressão; aplicar limita as duas semanas seguintes ao volume da semana do relato, mantendo dias, tipos e sessões, e o plano mostra o congelamento.
 
@@ -16,9 +16,9 @@
 
 ## Critérios de aceite
 
-- [ ] **CA1** · Em relato `self_care`, a proposta de congelamento cobre as **duas semanas seguintes** ao relato e mostra o volume antes/depois; a semana atual e as passadas nunca entram.
-- [ ] **CA2** · Aplicar limita cada semana acima da base ao volume da semana do relato, mantém dia, tipo, pace e conclusão das sessões, preserva `race` do corte proporcional (ela continua no volume da semana), não apaga nenhuma sessão e grava `plannedWeeklyKm` do estado final com `frozenAt`/`frozenReason`.
-- [ ] **CA3** · Os pisos do ajuste de volume são respeitados; se os pisos impedirem chegar exatamente à base, o volume final fica o mais próximo possível e o card mostra o resultado.
-- [ ] **CA4** · A operação é idempotente: aplicar de novo não reduz abaixo da base; sem semanas seguintes, devolve `NO_FUTURE_WEEK` sem mudar o plano nem gravar decisão.
-- [ ] **CA5** · Planos de outro atleta não são tocados; a semana atual e as passadas permanecem iguais; o plano mostra o selo de congelado com o motivo.
-- [ ] **CA6** · `training-plans.service.spec.ts` prova o cálculo, os pisos, a idempotência, o escopo e os campos; `health-guidance.service.spec.ts` prova a prévia e a aplicação; `npx jest` nos specs tocados, `npx eslint` nos arquivos alterados, `npm run build` e `npx tsc --noEmit` no frontend passam.
+- [x] **CA1** · Em relato `self_care`, a proposta de congelamento cobre as **duas semanas seguintes** ao relato e mostra o volume antes/depois; a semana atual e as passadas nunca entram.
+- [x] **CA2** · Aplicar limita cada semana acima da base ao volume da semana do relato, mantém dia, tipo, pace e conclusão das sessões, preserva `race` do corte proporcional (ela continua no volume da semana), não apaga nenhuma sessão e grava `plannedWeeklyKm` do estado final com `frozenAt`/`frozenReason`.
+- [x] **CA3** · Os pisos do ajuste de volume são respeitados; se os pisos impedirem chegar exatamente à base, o volume final fica o mais próximo possível e o card mostra o resultado.
+- [x] **CA4** · A operação é idempotente: aplicar de novo não reduz abaixo da base; sem semanas seguintes, devolve `NO_FUTURE_WEEK` sem mudar o plano nem gravar decisão.
+- [x] **CA5** · Planos de outro atleta não são tocados; a semana atual e as passadas permanecem iguais; o plano mostra o selo de congelado com o motivo.
+- [x] **CA6** · `training-plans.service.spec.ts` prova o cálculo, os pisos, a idempotência, o escopo e os campos; `health-guidance.service.spec.ts` prova a prévia e a aplicação; `npx jest` nos specs tocados, `npx eslint` nos arquivos alterados, `npm run build` e `npx tsc --noEmit` no frontend passam.
