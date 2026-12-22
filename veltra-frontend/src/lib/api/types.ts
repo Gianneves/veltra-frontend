@@ -315,6 +315,9 @@ export interface CoachProposal {
     notes?: string;
   };
   reason: string;
+  key?: string;
+  reportId?: string;
+  kind?: GuidanceProposalKind;
 }
 
 export type CoachRejectionCode =
@@ -450,4 +453,46 @@ export interface WeeklyReviewLatest {
     hasPlan: boolean;
     state: WeeklyReviewState;
   };
+}
+
+export type GuidanceProposalKind = "session_change";
+
+export type GuidanceRisk = "self_care" | "professional" | "emergency";
+
+export type GuidanceReportStatus =
+  | "guidance"
+  | "awaiting_return"
+  | "awaiting_follow_up"
+  | "closed";
+
+export type GuidanceDecisionValue = "applied" | "rejected";
+
+export interface GuidanceDecision {
+  proposalKey: string;
+  kind: GuidanceProposalKind;
+  decision: GuidanceDecisionValue;
+  changes: CoachProposal["changes"];
+  reason: { proposal: string; athlete?: string };
+  decidedAt: string;
+}
+
+export interface GuidanceProposal extends CoachProposal {
+  key: string;
+  reportId: string;
+  kind: GuidanceProposalKind;
+}
+
+export interface GuidanceReport {
+  id: string;
+  conversationId: string;
+  status: GuidanceReportStatus;
+  risk: GuidanceRisk | null;
+  returnSessionId: string | null;
+  guidanceMessageId: string | null;
+  followUpMessageId: string | null;
+  question: string | null;
+  decisions: GuidanceDecision[];
+  followUpAskedAt: string | null;
+  followUpAnsweredAt: string | null;
+  createdAt: string | null;
 }

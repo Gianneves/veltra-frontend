@@ -1,6 +1,13 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import {
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { useSearchParams } from "next/navigation";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -25,12 +32,23 @@ import {
   streamCoachMessage,
 } from "@/lib/api/coach";
 import { applySessionChange, applySessionsBatch } from "@/lib/api/training";
+import {
+  decideGuidanceProposal,
+  getGuidanceReports,
+} from "@/lib/api/health-guidance";
 import { cn } from "@/lib/utils";
 import {
   ProposalCard,
   type ProposalCardStatus,
 } from "@/components/ui/proposal-card";
-import type { ChatMessage, CoachProposal, CoachRejection } from "@/lib/api/types";
+import type {
+  ChatMessage,
+  CoachProposal,
+  CoachRejection,
+  GuidanceDecision,
+  GuidanceDecisionValue,
+  GuidanceProposal,
+} from "@/lib/api/types";
 
 const WELCOME: ChatMessage = {
   id: "welcome",
@@ -108,6 +126,12 @@ function RejectionList({ rejections }: { rejections: CoachRejection[] }) {
   );
 }
 
+function isGuidanceProposal(
+  proposal: CoachProposal,
+): proposal is GuidanceProposal {
+  return Boolean(proposal.reportId && proposal.key && proposal.kind);
+}
+
 function CoachChatContent() {
   const { user } = useAuth();
   const searchParams = useSearchParams();
@@ -122,8 +146,12 @@ function CoachChatContent() {
   const [proposalStatus, setProposalStatus] = useState<
     Record<string, ProposalCardStatus>
   >({});
+  const [guidanceDecisions, setGuidanceDecisions] = useState<
+    Record<string, GuidanceDecision>
+  >({});
   const [proposalErrors, setProposalErrors] = useState<Record<string, string>>({});
   const [applyingKeys, setApplyingKeys] = useState<Record<string, boolean>>({});
+  const [rejectingKeys, setRejectingKeys] = useState<Record<string, boolean>>({});
   const [applyingAllId, setApplyingAllId] = useState<string | null>(null);
   const [confirmingNew, setConfirmingNew] = useState(false);
   const [clearingChat, setClearingChat] = useState(false);
@@ -131,7 +159,47 @@ function CoachChatContent() {
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const proposalKey = (messageId: string, proposal: CoachProposal) =>
-    `${messageId}:${proposal.sessionId}`;
+    `${messageId}:${proposal.key ?? proposal.sessionId}`;
+
+  const decisionStatus = (
+    proposal: CoachProposal,
+  ): ProposalCardStatus | undefined => {
+    if (!proposal.key) return undefined;
+    return guidanceDecisions[proposal.key]?.decision;
+  };
+
+  const mergeDecisions = (decisions: GuidanceDecision[]) => {
+    if (decisions.length === 0) return;
+    setGuidanceDecisions((current) => {
+      const next = { ...current };
+      for (const decision of decisions) {
+        next[decision.proposalKey] = decision;
+      }
+      return next;
+    });
+  };
+
+  const refreshDecisions = async (id: string) => {
+    if (!id) return;
+    try {
+      const reports = await getGuidanceReports(id);
+      mergeDecisions(reports.flatMap((report) => report.decisions ?? []));
+    } catch {
+      // Sem as decisões persistidas, o cartão segue com o estado local.
+    }
+  };
+
+  const setFlag = (
+    setter: Dispatch<SetStateAction<Record<string, boolean>>>,
+    key: string,
+    active: boolean,
+  ) =>
+    setter((current) => {
+      const next = { ...current };
+      if (active) next[key] = true;
+      else delete next[key];
+      return next;
+    });
 
   useEffect(() => {
     let active = true;
@@ -161,6 +229,11 @@ function CoachChatContent() {
           setProposals(hydratedProposals);
           setRejections(hydratedRejections);
         }
+
+        // As decisões do relato são lidas depois das mensagens; falha da
+        // leitura não apaga a conversa, e o cartão fica com o estado local.
+        await refreshDecisions(latest.id);
+        if (!active) return;
       } catch {
         // keep the welcome message
       } finally {
@@ -252,6 +325,48 @@ function CoachChatContent() {
     }
   };
 
+  const handleGuidanceDecision = async (
+    messageId: string,
+    proposal: GuidanceProposal,
+    decision: GuidanceDecisionValue,
+    reason?: string,
+  ) => {
+    const key = proposalKey(messageId, proposal);
+    const flagSetter = decision === "rejected" ? setRejectingKeys : setApplyingKeys;
+    setFlag(flagSetter, key, true);
+
+    const result = await decideGuidanceProposal(
+      proposal.reportId,
+      proposal.key,
+      decision,
+      reason,
+    );
+
+    if ("decisions" in result) {
+      mergeDecisions(result.decisions);
+      setProposalErrors((current) => {
+        const next = { ...current };
+        delete next[key];
+        return next;
+      });
+    } else {
+      setProposalStatus((current) => ({ ...current, [key]: "error" }));
+      setProposalErrors((current) => ({
+        ...current,
+        [key]:
+          result.message ??
+          "Não foi possível registrar a decisão. Tente novamente.",
+      }));
+      // A chave já decidida em outra aba ou sessão: relê as decisões para o
+      // card mostrar o estado persistido em vez de oferecer a ação de novo.
+      if (result.code === "PROPOSAL_DECIDED") {
+        await refreshDecisions(conversationId ?? "");
+      }
+    }
+
+    setFlag(flagSetter, key, false);
+  };
+
   const handleApply = async (messageId: string, proposal: CoachProposal) => {
     const key = proposalKey(messageId, proposal);
     setApplyingKeys((current) => ({ ...current, [key]: true }));
@@ -279,6 +394,7 @@ function CoachChatContent() {
   const handleApplyAll = async (messageId: string) => {
     const items = (proposals[messageId] ?? []).filter(
       (proposal) =>
+        !isGuidanceProposal(proposal) &&
         proposalStatus[proposalKey(messageId, proposal)] !== "applied" &&
         proposalStatus[proposalKey(messageId, proposal)] !== "discarded",
     );
@@ -346,6 +462,7 @@ function CoachChatContent() {
     setProposals({});
     setRejections({});
     setProposalStatus({});
+    setGuidanceDecisions({});
     setProposalErrors({});
     setInput("");
   };
@@ -496,22 +613,60 @@ function CoachChatContent() {
                 <div className="mt-3 space-y-3">
                   {proposals[message.id].map((proposal) => {
                     const key = proposalKey(message.id, proposal);
+                    const guidance = isGuidanceProposal(proposal)
+                      ? proposal
+                      : null;
+                    const persisted = proposal.key
+                      ? guidanceDecisions[proposal.key]
+                      : undefined;
+                    const status =
+                      decisionStatus(proposal) ?? proposalStatus[key];
+                    const rejectedReason =
+                      persisted?.decision === "rejected"
+                        ? persisted.reason.athlete ||
+                          persisted.reason.proposal
+                        : proposal.reason;
                     return (
                       <ProposalCard
-                        key={proposal.sessionId}
+                        key={proposal.key ?? proposal.sessionId}
                         before={proposal.before}
                         changes={proposal.changes}
-                        reason={proposal.reason}
-                        status={proposalStatus[key]}
+                        reason={rejectedReason}
+                        status={status}
                         errorMessage={proposalErrors[key]}
                         applying={applyingKeys[key] === true}
-                        onApply={() => handleApply(message.id, proposal)}
-                        onDiscard={() => handleDiscard(message.id, proposal)}
+                        rejecting={rejectingKeys[key] === true}
+                        onApply={() =>
+                          void (guidance
+                            ? handleGuidanceDecision(
+                                message.id,
+                                guidance,
+                                "applied",
+                              )
+                            : handleApply(message.id, proposal))
+                        }
+                        onDiscard={
+                          guidance
+                            ? undefined
+                            : () => handleDiscard(message.id, proposal)
+                        }
+                        onReject={
+                          guidance
+                            ? (reason) =>
+                                void handleGuidanceDecision(
+                                  message.id,
+                                  guidance,
+                                  "rejected",
+                                  reason,
+                                )
+                            : undefined
+                        }
                       />
                     );
                   })}
                   {(() => {
                     const items = proposals[message.id];
+                    if (items.some(isGuidanceProposal)) return null;
                     const applied = items.filter(
                       (proposal) =>
                         proposalStatus[proposalKey(message.id, proposal)] ===
