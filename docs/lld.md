@@ -877,20 +877,24 @@ grava o vínculo — repete a guarda antes de qualquer escrita.
 
 `TrainingPlansService.freezeProgression(userId, baselineWeeklyKm, weeks = 2)`:
 
-1. Resolve as **duas semanas seguintes** ao plano do relato (`weekStart > semana atual`), escopadas por
-   usuário.
-2. Em cada plano, soma o volume das sessões não-descanso e, se passar da base, reduz as distâncias
-   proporcionalmente, mantendo `day`, `type`, `plannedPace` e `completed`.
+1. Resolve as **duas semanas seguintes** à semana atual (`weekStart > semana atual`), escopadas por
+   usuário, cobrindo as semanas existentes na janela, de 1 a 2. A base vem da semana do relato
+   (`plannedWeeklyKm` ou soma das sessões não-descanso) e é recalculada no apply; sem plano na semana
+   do relato, base não positiva ou nenhuma semana na janela, devolve `NO_FUTURE_WEEK` sem alterar nada.
+2. Em cada plano da janela, soma o volume das sessões não-descanso e, se passar da base, reduz as
+   distâncias proporcionalmente, mantendo `day`, `type`, `plannedPace` e `completed`. A sessão `race`
+   fica fora do corte proporcional, mas continua no volume da semana e na base.
 3. Respeita os pisos do ajuste de volume (§8.10): `long_run` ≥ 60% do planejado e ≥ 3 km; qualidade
    com até 10% de corte; demais ≥ 3 km. Se os pisos impedirem chegar à base, o volume final fica o
    mais próximo possível.
-4. Trava os planos na ordem plano → sessões, grava `plannedWeeklyKm` do estado final e marca
-   `frozenAt`/`frozenReason`.
-5. É idempotente: aplicar de novo não reduz abaixo da base. Sem semanas seguintes, devolve
-   `NO_FUTURE_WEEK` e não altera nada.
+4. Trava os planos na ordem plano → sessões, grava `plannedWeeklyKm` do estado final e marca todos os
+   planos da janela com `frozenAt`/`frozenReason`, mesmo os que já estão no/abaixo da base.
+5. É idempotente: aplicar de novo não reduz abaixo da base; quando os pisos impedem chegar à base, uma
+   nova aplicação só pode reduzir o excedente restante, nunca abaixo dele. Sem semanas seguintes,
+   devolve `NO_FUTURE_WEEK` e não altera nada.
 
-A semana atual e as passadas não entram. O congelamento não apaga sessão, não muda data e não tem
-endpoint de descongelar; a progressão original volta depois da janela de 2 semanas.
+A semana atual e as passadas não entram. O congelamento não apaga sessão, não muda data, não corta
+`race` e não tem endpoint de descongelar; a progressão original volta depois da janela de 2 semanas.
 
 ### 8.14 Sessão de retorno (F06)
 
@@ -1909,7 +1913,7 @@ escrita pela IA — só o endpoint acionado pelo atleta aplica.
 - **Relato de desconforto (F06)**: a classificação de risco é feita por IA, sem revisão humana; a lista clínica dos sinais ainda será validada por profissional de saúde e a dúvida cai em `professional`. Cada mensagem de saúde paga duas chamadas (classificação premium + resposta do coach), sem orçamento por atleta.
 - **Sessão de retorno (F06, entregue na T04)**: usa 3 km fixos e o pace de recuperação do plano; a idade é validada na proposta e de novo na edição de sessão. O atleta pode editar a sessão depois, e a leitura fecha o relato se ela for removida ou convertida em `rest`.
 - **Acompanhamento da sessão de retorno (F06, entregue na T05)**: a pergunta só nasce na primeira leitura da conversa ou do plano, sem push nem cron; até o atleta abrir o produto e responder, o relato fica em `awaiting_follow_up` e a pergunta não se repete.
-- **Congelamento (F06, planejado)**: cobre 2 semanas e os pisos do ajuste de volume podem deixar o volume final um pouco acima da base. Não há endpoint de descongelar: a progressão original volta depois da janela.
+- **Congelamento (F06, planejado)**: cobre até 2 semanas seguintes existentes, preserva `race` do corte (ela continua no volume da semana e na base) e os pisos do ajuste de volume podem deixar o volume final um pouco acima da base; a base é recalculada no apply e a idempotência não deixa o volume abaixo dela. Não há endpoint de descongelar: a progressão original volta depois da janela.
 - **Histórico do relato (F06, planejado)**: o relato e as decisões são apagados junto com a conversa; não há retenção própria, exportação nem compartilhamento. É uma decisão de privacidade, não um efeito colateral.
 - **Sem migration (F06)**: `discomfort_reports` e as colunas `frozenAt`/`frozenReason` não têm migration versionada; desenvolvimento depende de `synchronize` e produção continua bloqueada pela lacuna de migrations.
 
