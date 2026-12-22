@@ -256,6 +256,28 @@ corrida, chat, conquistas e política de idade continuam como estão. Nenhuma en
 coluna. `GET /training-plans` não passa a carregar o balanço: a revisão é uma chamada própria, para
 não acoplar a leitura do plano a uma geração de IA.
 
+### 2.11 Plano vigente, semanas fora dele e exclusão da meta
+
+**Plano vigente.** É o plano da meta `active` mais recente (`createdAt DESC`): as semanas cujo
+`training_plans.goalId` é o dessa meta. Planos com `goalId` nulo, de metas antigas ou inativas, ou
+quando não há meta ativa, ficam fora do plano vigente e são **ocultos**: não aparecem em
+`GET /training-plans`, não resolvem balanço (`GET /weekly-reviews?weekStart=` → `no_plan`;
+`POST /weekly-reviews/generate` → `400 NO_PLAN`), não são considerados em
+`GET /weekly-reviews/latest` e não disparam geração nem erro. A semana atual sem plano vigente mantém
+o bloco vazio com o caminho para criar ou gerar o plano. Os planos órfãos já existentes ficam apenas
+ocultos; não há limpeza única nesta entrega (PRD §8 resolvida).
+
+**Exclusão da meta.** `DELETE /goals/:id` remove a meta e, na mesma transação, todos os planos com
+aquele `goalId` — semanas passadas e futuras —, suas sessões e suas revisões (com conteúdo, propostas
+e decisões), que cascateiam do plano (`§4.1`). Não há FK nova nem mudança de schema: a remoção é
+explícita e transacional. Falha em qualquer passo aborta a exclusão e mantém meta, planos, sessões e
+revisões intactos; o erro sobe em vez de ser engolido. Depois da exclusão, nenhuma rota devolve os
+dados removidos e uma geração em background em andamento não recria revisão para plano que não
+existe. A exclusão continua escopada pelo par `id` + `userId`.
+
+Origem: PRD §1, §3 fluxos 12 e 16, §5 critérios 16 e 22, §8; `LLD §4.1`; `LLD §4.2`; `LLD §8.1`;
+`LLD §9`; `LLD §11.9`; `LLD §17.6`.
+
 ---
 
 ## 3. Componentes afetados
@@ -266,7 +288,7 @@ não acoplar a leitura do plano a uma geração de IA.
 |---|---|---|---|
 | `weekly-reviews/entities/weekly-review.entity.ts` | planejada | Entidade `weekly_reviews`, UUID v7, FK em cascata para o plano | `§4.1`, `§4.2`, `§19.2` |
 | `weekly-reviews/weekly-review-context.ts` | planejada | Construtor puro: janela da semana, métricas, hash de insumo, conquista da semana, contexto do prompt e mapa de sessões das semanas seguintes | `§8.1`, `§8.9`, `§10`, `§14`, `§15`, `§19.4` |
-| `weekly-reviews/weekly-reviews.service.ts` | planejada | Estados, elegibilidade, âncora, disparo em background, trava, persistência, finalização, atividade atrasada, decisões e escopo | `§8.1`, `§8.2`, `§11.7`, `§16` |
+| `weekly-reviews/weekly-reviews.service.ts` | planejada | Estados, elegibilidade, âncora, disparo em background, trava, persistência, finalização, atividade atrasada, decisões, escopo e filtro de plano vigente | `§8.1`, `§8.2`, `§11.7`, `§11.9`, `§16` |
 | `weekly-reviews/weekly-reviews.controller.ts` | planejada | Rotas de leitura, pedido e decisão | `§19.1` |
 | `weekly-reviews/dto/*.dto.ts` | planejada | `weekStart` e decisão validados por `class-validator` | `§3.1`, `§19.1` |
 | `weekly-reviews/weekly-reviews.module.ts` | planejada | Registra entidade, repositórios de plano/sessão/atividade/meta, serviço, controller e `AthleteProfileService` (como o `CoachModule`); importa `AiModule`, `HealthModule`, `AchievementsModule`, `SessionModule` e `CoachModule` | `§3.2`, `§5.2` |
@@ -277,7 +299,9 @@ não acoplar a leitura do plano a uma geração de IA.
 | `coach/coach.module.ts` | existe | Registra e exporta o serviço de validação | `§11.2` |
 | `weekly-reviews/...` (trava) | planejada | Chave `weekly-review:attempt:<planId>` via `RedisService`, com tolerância a Redis fora | `§16` |
 | `app.module.ts` | existe | Registra `WeeklyReviewsModule` | `§3.2` |
-| `achievements`, `health`, `training-plans`, `activities` | existem | Só consumo; nenhuma mudança de código prevista | `§8`, `§10`, `§13`, `§14`, `§15` |
+| `goals/goals.service.ts` | existe | Exclusão da meta remove em transação a meta, todos os planos dela (passados e futuros), sessões e revisões; erro não é engolido | `§4.1`, `§4.2`, `§9` |
+| `training-plans/training-plans.service.ts` | existe | `findAll` passa a devolver só planos do plano vigente; `deleteFuturePlansForGoal` é substituído pela exclusão de todos os planos da meta; resolução da meta ativa reutilizada | `§8.1`, `§9` |
+| `achievements`, `health`, `activities` | existem | Só consumo; nenhuma mudança de código prevista | `§8`, `§10`, `§13`, `§14`, `§15` |
 | `strava-webhook`, `activity-matcher`, `volume-adjustment` | existem | Sem gancho novo: a atualização vem do hash na leitura | `§7.3`, `§8.9`, `§8.10` |
 
 ### 3.2 `veltra-frontend`
@@ -329,7 +353,9 @@ Observações:
 - `includedActivityIds` é o único sinal de atraso disponível hoje: `activities` não tem carimbo de
   chegada (`LLD §4.1`), então “atrasada” significa “chegou depois da finalização” (§9).
 - A FK em cascata é intencional: regenerar remove o plano futuro e, com ele, a revisão daquela
-  semana; semanas passadas permanecem.
+  semana; semanas passadas permanecem. Excluir a meta remove explicitamente, em transação, todos os
+  planos daquele `goalId` (passados e futuros); as sessões e revisões saem em cascata do plano, sem
+  FK nova em `training_plans.goalId` (§2.11).
 
 Segue o `LLD §4.1 — Entidades e colunas`, o `LLD §4.2 — Observações de modelagem` e o
 `LLD §19.2 — Nova entidade`. Nenhuma entidade existente muda.
@@ -349,9 +375,9 @@ linha própria de Weekly reviews:
 
 | Rota | Corpo/query | Resposta | Regras |
 |---|---|---|---|
-| `GET /weekly-reviews?weekStart=` | `weekStart` ISO da segunda | Estado + revisão (§5.1) | Semana sem plano → `no_plan` (não é erro); semana futura → `not_started`; pode disparar geração em background |
-| `GET /weekly-reviews/latest` | — | Revisão mais recente + estado da semana atual (§5.2) | Dispara a semana atual quando elegível; sem revisão → `review: null` |
-| `POST /weekly-reviews/generate` | `{ weekStart }` | Mesma forma do `GET` por semana | Pedido explícito a partir do início da semana; semana futura devolve `not_started` sem gerar; semana sem plano → `400 NO_PLAN` |
+| `GET /weekly-reviews?weekStart=` | `weekStart` ISO da segunda | Estado + revisão (§5.1) | Semana sem plano vigente → `no_plan` (não é erro, não dispara IA); semana futura → `not_started`; pode disparar geração em background só para semana do plano vigente |
+| `GET /weekly-reviews/latest` | — | Revisão mais recente do plano vigente + estado da semana atual (§5.2) | Dispara a semana atual quando elegível e ela tem plano vigente; ignora revisões de planos fora do plano vigente; sem revisão → `review: null` |
+| `POST /weekly-reviews/generate` | `{ weekStart }` | Mesma forma do `GET` por semana | Pedido explícito a partir do início da semana; semana futura devolve `not_started` sem gerar; semana sem plano vigente → `400 NO_PLAN`, sem chamar IA |
 | `POST /weekly-reviews/:reviewId/proposals/:proposalKey/decision` | `{ decision: "applied" \| "rejected", reason?: string }` | Revisão atualizada | Escopo por usuário; chave inexistente → `400 PROPOSAL_NOT_FOUND`; já decidida → `400 PROPOSAL_DECIDED`; revisão de outro atleta → `404` |
 
 Códigos novos de erro seguem `BadRequestException({ code, message })` (`LLD §2 — Convenções
@@ -359,7 +385,7 @@ transversais`):
 
 | Código | Situação |
 |---|---|
-| `NO_PLAN` | Pedido explícito para semana sem plano. |
+| `NO_PLAN` | Pedido explícito para semana sem plano vigente. |
 | `INVALID_WEEK` | `weekStart` ausente, inválido ou que não é segunda-feira. |
 | `PROPOSAL_NOT_FOUND` | Chave de proposta não existe na revisão vigente. |
 | `PROPOSAL_DECIDED` | A proposta já recebeu decisão. |
@@ -409,8 +435,9 @@ para a URL e estável enquanto aquela proposta existir.
 ```
 
 O dashboard usa `review` para o atalho e `currentWeek` para o estado vazio quando a semana atual não
-tem plano. O mais recente é a revisão da semana atual, se existir; senão, a de maior `weekStart`
-entre as revisões persistidas; senão, `null`.
+tem plano. O mais recente é a revisão da semana atual, se existir e o plano for do plano vigente;
+senão, a de maior `weekStart` entre as revisões persistidas de planos do plano vigente; senão,
+`null`. Revisões de planos fora do plano vigente não entram na escolha.
 
 ### 5.3 Cliente
 
@@ -491,13 +518,18 @@ A quebra em fatias, os bloqueios e os arquivos `tasks/<NN>-<titulo>/task.md` sã
 | `03` | [`weekly-review-lifecycle`](./tasks/03-weekly-review-lifecycle/task.md) | Âncora e fim do domingo, parcial que atualiza por hash, final congelado, nota de atraso, falha e pedido explícito | `02` |
 | `04` | [`weekly-review-proposals`](./tasks/04-weekly-review-proposals/task.md) | Propostas para as semanas seguintes, aplicação pela edição, rejeição com motivo e histórico de decisões | `01`, `02`, `03` |
 | `05` | [`weekly-review-dashboard-shortcut`](./tasks/05-weekly-review-dashboard-shortcut/task.md) | `GET /latest`, cartão no dashboard, foco por `?week=` e bloco de semana atual sem plano | `02`, `03` |
+| `06` | [`goal-deletion-removes-plan`](./tasks/06-goal-deletion-removes-plan/task.md) | Excluir a meta remove em transação o plano inteiro (passado e futuro), sessões e balanços, sem deixar semanas órfãs | — |
+| `07` | [`week-outside-active-plan`](./tasks/07-week-outside-active-plan/task.md) | Só o plano da meta ativa mais recente aparece e gera balanço; semanas fora dele são ocultadas sem IA nem erro | `06` |
 
-**Ondas.** 1: `01`, `02`. 2: `03`. 3: `04`, `05`.
+**Ondas.** 1: `01`, `02`, `06`. 2: `03`, `07`. 3: `04`, `05`. (Para as tarefas novas: `06` e depois
+`07`.)
 
 **Decisões compartilhadas.** O contrato do payload e o vocabulário de estados nascem em `02`; `03`,
 `04` e `05` consomem. A janela da semana e o hash de insumo também nascem em `02` e são consumidos por
 `03` e `04`. O contrato da proposta (forma, `key` e códigos de rejeição) nasce em `01` e é consumido
-por `04`. O formato do link `?week=` nasce em `05` (único consumidor).
+por `04`. O formato do link `?week=` nasce em `05` (único consumidor). A regra de plano vigente (meta
+`active` mais recente → planos com aquele `goalId`) e a identificação dos planos da meta nascem em
+`06`; `07` consome. Apenas ocultar os órfãos já existentes é decisão registrada em `§2.11`.
 
 ---
 
@@ -540,6 +572,13 @@ Nenhum spec novo no frontend (não há runner) e nenhum teste de integração no
   criado.
 - Hash: mesma entrada em ordem diferente gera o mesmo hash; mudança de atividade, sessão, meta ou
   semana seguinte muda o hash.
+- Plano vigente: só planos da meta `active` mais recente aparecem em `GET /training-plans` e resolvem
+  balanço; plano com `goalId` nulo, de meta antiga ou sem meta ativa devolve `no_plan` no `GET` e
+  `400 NO_PLAN` no pedido explícito, sem chamar IA; `latest` ignora revisão de plano fora do plano
+  vigente; `currentWeek.hasPlan` reflete o plano vigente.
+- Exclusão da meta: remove em transação a meta, todos os planos com aquele `goalId` (passados e
+  futuros), sessões e revisões; falha no meio mantém tudo intacto e propaga o erro; geração em
+  background não recria revisão de plano removido; dados de outra meta/atleta permanecem.
 
 ### 8.3 Roteiro manual
 
@@ -567,6 +606,12 @@ O frontend é verificado com `npx tsc --noEmit` e o roteiro abaixo (rules de tes
 11. Dashboard: o cartão abre a semana do balanço mais recente e, sem plano na semana atual, mostra o
     caminho para o plano.
 12. Chat: aplicar uma proposta continua com o mesmo diff, botões e mensagens.
+13. Excluir a meta: as semanas passadas e futuras do plano, com seus balanços, propostas e decisões,
+    somem da tela de plano e do dashboard; nenhuma rota devolve esses dados e nenhuma geração é
+    tentada para eles.
+14. Plano vigente: um plano antigo/órfão (de exclusão anterior ou sem meta ativa) não aparece na
+    lista nem no dashboard, não gera balanço e não mostra erro; a semana atual sem plano vigente
+    mostra o bloco vazio com o caminho para criar ou gerar o plano.
 
 ### 8.4 Mapa dos critérios do PRD §5
 
@@ -578,12 +623,13 @@ O frontend é verificado com `npx tsc --noEmit` e o roteiro abaixo (rules de tes
 | 8, 9 | Construtor puro (citação da conquista) + parser + roteiros 1, 4 e 6 para a prosa final |
 | 10, 11, 12, 13 | Serviço (propostas, códigos, decisões) + `CoachService` + roteiro 9 |
 | 14, 15 | Construtor puro (`noRuns`, `noRunSessions`) + roteiro 7 |
-| 16 | Serviço (`no_plan`) + roteiro 8 |
+| 16 | Serviço (`no_plan` e plano vigente sem IA) + roteiro 8 e 14 |
 | 17 | Serviço (atraso) + roteiro 5 |
 | 18 | Serviço (decisões append-only) + roteiro 4 |
 | 19 | Serviço e rotas (escopo) |
 | 20 | Serviço (`failed`, trava) + roteiro 10 |
 | 21 | Serviço (`latest`) + roteiro 11 |
+| 22 | Serviço (exclusão transacional da meta) + roteiro 13 |
 
 ---
 
@@ -621,11 +667,17 @@ O frontend é verificado com `npx tsc --noEmit` e o roteiro abaixo (rules de tes
 - **`AGE_CAP` inalcançável.** A validação atual aceita a proposta cuja única mudança foi reprovada
   pela política de idade, com `changes` vazio, em vez de emitir `AGE_CAP`; a extração da tarefa `01`
   preserva esse comportamento e a correção fica para uma tarefa própria.
+- **Órfãos antigos continuam no banco.** Planos deixados por exclusões de meta anteriores a esta
+  correção ficam apenas ocultos; ocupam espaço e continuam no banco até uma limpeza futura, mas não
+  aparecem nem geram balanço.
+- **Exclusão da meta apaga histórico.** Por desenho da PRD, excluir a meta remove também as semanas
+  passadas e o histórico de balanços/decisões daquele plano; não há arquivo nem retenção.
 
 ### Questões em aberto
 
 Decididas nesta spec: o momento e a forma da geração (2.2), o grão e a aplicação das propostas
-(2.6), o lugar na interface (2.8) e o tratamento de atividade atrasada (2.3). Continuam em aberto:
+(2.6), o lugar na interface (2.8), o tratamento de atividade atrasada (2.3), a vigência do plano e a
+exclusão da meta (2.11). Continuam em aberto:
 
 - [ ] **Carimbo de chegada da atividade** — hoje `activities` não tem `createdAt`, então “atrasada”
       é “chegou depois da finalização”. Se o produto exigir a nota para toda atividade que chega
@@ -654,14 +706,15 @@ Decididas nesta spec: o momento e a forma da geração (2.2), o grão e a aplica
 
 ### Documentos a atualizar na implementação
 
-- `HLD §5.1` (dashboard e plano usando o balanço), `§6` (fluxo do balanço semanal), `§7` (entidade
-  `weekly_reviews`), `§8` (quatro rotas novas), `§10` (timeout, teto de tokens e custo) e `§11` se a
-  lacuna de retenção for registrada.
-- `LLD §3.2` (módulo `WeeklyReviews`), `§4.1` e `§4.2` (entidade e observações), `§8.2` (padrão de
-  disparo na leitura e trava), `§11` (nova subseção do balanço semanal), `§12` e `§12.1` (tarefa,
-  tier e teto), `§12.2` (custo), `§13.2` (limites usados pelas propostas), `§15` (conquista citada),
-  `§16` (chave `weekly-review:attempt`), `§17.3`–`§17.6` (client, chat, design system e páginas),
-  `§19.4` (receita cumprida) e `§20` (lacunas mantidas).
+- `HLD §5.1` (dashboard e plano usando o balanço), `§6.3` e `§6.9` (exclusão da meta e plano
+  vigente), `§7` (entidade `weekly_reviews`), `§8` (quatro rotas novas), `§10` (timeout, teto de
+  tokens e custo) e `§11` se a lacuna de retenção for registrada.
+- `LLD §3.2` (módulo `WeeklyReviews`), `§4.1` e `§4.2` (entidade, observações e exclusão
+  transacional), `§8.1` (filtro do plano vigente e padrão de disparo na leitura e trava), `§9`
+  (`delete` da meta), `§11` (nova subseção do balanço semanal e plano vigente), `§12` e `§12.1`
+  (tarefa, tier e teto), `§12.2` (custo), `§13.2` (limites usados pelas propostas), `§15` (conquista
+  citada), `§16` (chave `weekly-review:attempt`), `§17.3`–`§17.6` (client, chat, design system e
+  páginas), `§19.4` (receita cumprida) e `§20` (lacunas mantidas, órfãos ocultos).
 - `docs/design-system.md` §Componentes: `weekly-review-card` e `proposal-card`.
 - `docs/roadmap.md`: status da `F05` para `spec pronta` após a aprovação; `em andamento` no primeiro
   plano de tarefa.

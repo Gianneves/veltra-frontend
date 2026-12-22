@@ -29,6 +29,12 @@ O balanço complementa, e não substitui, o **Analytics semanal** (os números d
 por corrida (a leitura de cada atividade) e o chat (a conversa livre). Ele mora na semana do plano, e
 o dashboard aponta para o mais recente — descoberta, não uma segunda cópia do conteúdo.
 
+O balanço só existe enquanto a **Semana do plano** pertence ao **Plano vigente**. Uma semana fora do
+plano não aparece na aba de plano, não exibe balanço e não dispara geração; excluir a **Meta** encerra
+o plano inteiro — inclusive as semanas já passadas — e, com ele, os balanços, propostas e decisões
+daquelas semanas, sem deixar semanas órfãs. O **Plano vigente** é o da **Meta** ativa mais recente;
+planos sem meta ou de metas antigas ficam fora.
+
 ---
 
 ## 2. Rastreabilidade
@@ -81,15 +87,20 @@ continuam sendo as questões em aberto do product brief.
 11. **Semana sem corrida.** O atleta vê o balanço mesmo numa semana sem nenhuma atividade
     registrada: o coach diz que não houve corrida registrada, o que isso significa para a meta e o
     que fazer na semana seguinte, sem mudar o plano sozinho.
-12. **Semana sem plano.** Se a semana não pertence a um plano, não há balanço: a tela mostra o estado
-    vazio e o caminho para criar ou gerar o plano. Vale também depois da data da meta enquanto não
-    houver novo plano.
+12. **Semana sem plano.** Se a semana não pertence ao **Plano** vigente, não há balanço: a semana não
+    aparece na lista do plano, o cartão não é exibido e nenhuma geração é disparada. Quando a tela
+    precisa representar a semana atual sem plano, ela mostra o estado vazio e o caminho para criar ou
+    gerar o plano. Vale também depois da data da meta enquanto não houver novo plano.
 13. **Atividade depois do fim do domingo.** Uma atividade que chega atrasada aparece nos números
     daquela semana com uma nota; a leitura e as decisões já tomadas não são reescritas.
 14. **Reler um balanço antigo.** O atleta volta a uma semana passada e encontra o balanço que
     recebeu, com as propostas e o que ele decidiu em cada uma.
 15. **Coach indisponível.** Se o balanço não puder ser gerado, o atleta vê o erro em pt-BR, pode
     pedir de novo e continua com acesso à semana e ao plano.
+16. **Meta excluída.** Quando o atleta exclui a **Meta**, o **Plano** associado e todas as suas
+    **Semanas do plano** são removidos, inclusive as passadas. Os balanços dessas semanas, com
+    propostas e decisões, deixam de existir, a aba de plano não mostra semanas órfãs e nenhuma
+    geração de balanço é tentada para elas.
 
 ---
 
@@ -118,6 +129,10 @@ continuam sendo as questões em aberto do product brief.
   já decidi.
 - Como atleta, quero que uma atividade atrasada não desfaça uma decisão que já tomei, para o
   histórico continuar confiável.
+- Como atleta, quero que uma semana fora do meu plano não exiba balanço nem tente gerar um, para não
+  encontrar erro numa semana que não faz parte do meu plano.
+- Como atleta, quero que excluir a minha meta remova o plano e os balanços daquele plano, para não
+  sobrar semana antiga órfã na aba de plano.
 
 ---
 
@@ -149,8 +164,10 @@ continuam sendo as questões em aberto do product brief.
     que isso significa para a meta, sem alterar o plano.
 15. Uma semana coberta por um plano, mas sem sessões de corrida, recebe balanço que diz que não
     havia o que comparar, sem inventar aderência.
-16. Uma semana sem plano não tem balanço; a pessoa vê o estado vazio com o caminho para criar ou
-    gerar o plano, inclusive depois da data da meta enquanto não houver novo plano.
+16. Uma semana que não pertence ao plano vigente não aparece na lista do plano, não exibe cartão de
+    balanço e não dispara geração nem erro; quando a semana atual não tem plano, a pessoa vê o estado
+    vazio com o caminho para criar ou gerar o plano, inclusive depois da data da meta enquanto não
+    houver novo plano.
 17. A atividade que chega depois do fim do domingo aparece nos números daquela semana com uma nota;
     a leitura e as decisões já tomadas não são reescritas.
 18. O balanço de uma semana passada continua acessível, com as propostas e o que a pessoa decidiu em
@@ -159,6 +176,9 @@ continuam sendo as questões em aberto do product brief.
 20. Se o balanço não puder ser gerado, a pessoa vê o erro em pt-BR e pode pedir de novo.
 21. A pessoa encontra o balanço na semana do plano e, no dashboard, um atalho para o balanço mais
     recente que abre aquela semana.
+22. Quando a pessoa exclui a meta, o plano associado e todas as suas semanas, inclusive as passadas,
+    são removidos da tela; nenhum balanço, proposta ou decisão dessas semanas fica acessível e
+    nenhuma geração é tentada para elas.
 
 ---
 
@@ -183,8 +203,9 @@ continuam sendo as questões em aberto do product brief.
   entra.
 - **Notificação fora do produto** (push, e-mail, aplicativo nativo) — o aplicativo mobile está fora
   do escopo do [product brief](../../product-brief.md); o balanço é visto no produto.
-- **Criar, trocar ou redefinir a meta e regenerar o plano inteiro** — pertence ao fluxo de meta e
-  plano existente; o balanço ajusta as semanas seguintes do plano atual.
+- **Criar, trocar ou redefinir a meta e gerar ou regenerar o plano inteiro** — pertencem ao fluxo de
+  meta e plano existente; o balanço ajusta as semanas seguintes do plano atual. A exclusão da meta
+  encerra o plano e os balanços dele, sem deixar semanas órfãs (fluxo 16, critério 22).
 - **Substituir o Analytics semanal, o insight por corrida ou o chat** — os três continuam como
   estão; o balanço é uma leitura a mais.
 - **Análise de dados que o produto não coleta** (sono, frequência cardíaca de repouso, nutrição,
@@ -213,5 +234,9 @@ A regra de quando o balanço nasce e finaliza está na
 
 ## 8. Questões em aberto
 
-Nenhuma questão de produto. Formato exato do texto, armazenamento do balanço, como o atalho do
-dashboard abre a semana e como a conquista da semana é verificada são decisões da spec.
+- [x] **Semanas órfãs já existentes** — decidido: planos antigos deixados por exclusões de meta feitas
+      antes desta revisão ficam apenas ocultos por não pertencerem ao plano vigente; não há limpeza
+      única nesta entrega.
+
+Formato exato do texto, armazenamento do balanço, como o atalho do dashboard abre a semana e como a
+conquista da semana é verificada são decisões da spec.

@@ -526,10 +526,10 @@ Arquivo principal: `src/training-plans/training-plans.service.ts` (~2 mil linhas
 
 | Rota | Serviço |
 | --- | --- |
-| `GET /training-plans/current` | Plano da semana atual (segunda local). |
-| `GET /training-plans` | Todos os planos do usuário. |
+| `GET /training-plans/current` | Plano da semana atual (segunda local) na meta `active` mais recente (plano vigente). |
+| `GET /training-plans` | Planos do usuário na meta `active` mais recente (plano vigente). |
 | `GET /training-plans/pattern` | Padrão de treino do atleta. |
-| `GET /training-plans/by-week?weekStart=` | Plano de uma semana. |
+| `GET /training-plans/by-week?weekStart=` | Plano de uma semana na meta `active` mais recente (plano vigente). |
 | `POST /training-plans/regenerate` | Regenera a partir da meta ativa. |
 | `PUT /training-plans/:planId/sessions/batch` | Atualização em lote (1–7 sessões). |
 | `PUT /training-plans/:planId/sessions/:sessionId/activity` | Vínculo manual. |
@@ -538,6 +538,13 @@ Arquivo principal: `src/training-plans/training-plans.service.ts` (~2 mil linhas
 Leitura: `findCurrent`, `findAll` e `findByWeek` normalizam sessão de descanso (nunca concluída,
 distância/pace zero, realizados nulos) e devolvem `plannedWeeklyKm` como a soma das distâncias
 planejadas das sessões não-descanso, em metros; a normalização não grava no banco.
+
+`findAll`, `findCurrent` e `findByWeek` resolvem a meta `active` mais recente (`findActiveGoal`,
+`active-plan.ts`) e devolvem só planos com aquele `goalId`: `findAll` devolve lista vazia sem meta
+ativa, e `findCurrent`/`findByWeek` devolvem `null` quando não há meta ativa ou o plano da semana é
+só de meta antiga/inativa ou com `goalId` nulo. Planos de outro atleta continuam fora pelo filtro de
+`userId`; todos os órfãos ficam ocultos no banco, sem limpeza nem migration. A normalização e o
+backfill rodam só sobre os planos filtrados.
 
 Backfill da anotação: `findCurrent` e `findAll` disparam, sem `await`, a revisão da semana atual
 (§8.2) quando o plano está sem `focus` e sem `coachNotes` e há fornecedor de IA configurado; a
@@ -1130,10 +1137,17 @@ plano. O balanço não é mensagem do chat e não altera sessão: texto, métric
 conteúdo derivado; qualquer mudança de plano continua exigindo a edição do atleta (`LLD §8.8`,
 ADR-0002).
 
+Plano vigente. É o plano da meta `active` mais recente (`createdAt DESC`): só planos cujo `goalId` é
+o dessa meta resolvem balanço. Plano com `goalId` nulo, de meta antiga ou inativa, de outro atleta
+ou quando não há meta ativa fica oculto: não resolve a semana, não dispara geração nem erro, não entra
+em `latest` e não participa do hash nem das propostas das semanas seguintes. Os planos órfãos já
+existentes permanecem no banco sem limpeza nesta entrega.
+
 `GET /weekly-reviews?weekStart=`:
 
 - autenticada; o usuário vem de `AuthSessionService.resolveUserId(req)` e o plano é buscado por
-  `userId` + `weekStart`;
+  `userId` + `weekStart` cujo `goalId` é o da meta ativa; semana sem plano do plano vigente devolve
+  `state = "no_plan"` e `review = null`, sem chamar a IA nem erro;
 - `weekStart` aceita `YYYY-MM-DD` ou ISO completo; a data é lida no calendário local do servidor,
   precisa ser segunda-feira e é normalizada para 00:00 local em `toISOString()`, o mesmo formato de
   `training_plans.weekStart`; ausente, inválida ou não segunda → `400 INVALID_WEEK`;
@@ -1147,11 +1161,12 @@ ADR-0002).
 `POST /weekly-reviews/generate`:
 
 - autenticada; o usuário vem de `AuthSessionService.resolveUserId(req)` e o plano é buscado por
-  `userId` + `weekStart`, como no `GET`;
+  `userId` + `weekStart` cujo `goalId` é o da meta ativa, como no `GET`;
 - o corpo é `{ weekStart }`, com a mesma leitura de data do `GET`; ausente, inválida ou não segunda →
   `400 INVALID_WEEK`;
-- semana sem plano → `400 NO_PLAN`; semana futura → `200` com `state = "not_started"` e sem gerar;
-  revisão `final` → `200` com a revisão final, sem chamar a IA;
+- semana sem plano do plano vigente → `400 NO_PLAN`, sem chamar a IA; semana futura do plano vigente
+  → `200` com `state = "not_started"` e sem gerar; revisão `final` → `200` com a revisão final, sem
+  chamar a IA;
 - nos demais casos usa a mesma linha do plano (cria `pending` se não existir), grava `pending` antes
   da chamada e dispara a geração em background; a resposta é a mesma forma do `GET`, com `200`;
 - o pedido explícito dispensa a âncora, mas não a semana começada, e nunca cria uma segunda revisão.
@@ -1161,11 +1176,12 @@ ADR-0002).
 - autenticada; o usuário vem de `AuthSessionService.resolveUserId(req)` e não há parâmetro de
   entrada;
 - resolve a semana atual (segunda a domingo, horário local do servidor) e faz a mesma leitura do
-  `GET` por semana para ela, inclusive o disparo em background quando elegível; `currentWeek` traz
-  `{ weekStart, hasPlan, state }`, com `state` derivado igual ao daquela semana e `hasPlan` falso
-  quando não existe plano;
-- `review` é a revisão da semana atual quando ela existe; senão, a revisão persistida de maior
-  `weekStart` do atleta; senão, `null`. `weekStart` é a semana da revisão devolvida ou `null`;
+  `GET` por semana para ela, inclusive o disparo em background quando elegível e ela tem plano do
+  plano vigente; `currentWeek` traz `{ weekStart, hasPlan, state }`, com `state` derivado igual ao
+  daquela semana e `hasPlan` verdadeiro só quando existe plano do plano vigente;
+- `review` é a revisão da semana atual quando ela existe e o plano é do plano vigente; senão, a
+  revisão persistida de maior `weekStart` entre planos do plano vigente; senão, `null`. Revisões de
+  planos fora do plano vigente são ignoradas. `weekStart` é a semana da revisão devolvida ou `null`;
 - a resposta é `{ review, weekStart, currentWeek }`, com `review` na mesma forma interna do `GET`
   por semana, e responde `200` sem esperar a IA; não tem erro de entrada além do `401` de sessão
   ausente, e a montagem da revisão mais recente mantém o `404` de integridade da visão.
@@ -1772,7 +1788,7 @@ Plano e Dashboard exibem o mesmo total planejado da semana, lido de `plannedWeek
 
 O balanço é pedido uma vez por semana, só quando a semana está expandida (`GET /weekly-reviews?weekStart=`); nenhuma lista carrega o balanço de todas as semanas. O cartão pede o balanço sob demanda (`POST /weekly-reviews/generate`) antes da âncora, durante a semana ou depois de uma falha. Enquanto o estado for `pending`, o cartão consulta de novo a cada 3 s, por até 60 s; depois disso mostra o estado com um botão de atualizar. `no_plan` e `not_started` não renderizam cartão. As propostas aparecem no cartão em `partial` e `final`: aplicar chama `applySessionChange` e, no sucesso, registra `applied`; rejeitar registra `rejected` com motivo opcional. A decisão atualiza a mesma visão, e as decisões já tomadas aparecem no lugar dos botões.
 
-O Dashboard consulta `getLatestWeeklyReview` uma vez: com `review`, mostra o cartão de descoberta com a semana e o estado e liga para `/training-plan?week=<weekStart>`; sem revisão e com `currentWeek.hasPlan` falso, mostra o bloco vazio com os caminhos para criar a meta (`/goal`) e gerar o plano (`/training-plan`); sem revisão e com plano, não renderiza cartão. O Plano lê `?week=` na carga, ativa o histórico quando a semana é passada e expande a semana indicada, na página em que ela estiver; parâmetro ausente, inválido ou fora dos planos cai no comportamento atual de focar a semana atual. A comparação de semana normaliza `YYYY-MM-DD` como data local, para o parâmetro não deslocar de dia em fusos negativos. A carga da lista no Plano tem estado de carregamento em pt-BR e, quando `getAllPlansResult` sinaliza falha, um erro com "Tentar novamente"; lista vazia continua com o bloco "Nenhum plano ainda". Quando a semana atual não tem plano, o Plano mostra o bloco vazio com os caminhos para criar ou gerar o plano, sem inventar balanço.
+O Dashboard consulta `getLatestWeeklyReview` uma vez: com `review`, mostra o cartão de descoberta com a semana e o estado e liga para `/training-plan?week=<weekStart>`; sem revisão e com `currentWeek.hasPlan` falso, mostra o bloco vazio com os caminhos para criar a meta (`/goal`) e gerar o plano (`/training-plan`); sem revisão e com plano, não renderiza cartão. `getLatestWeeklyReview` só escolhe revisões do plano vigente e `currentWeek.hasPlan` reflete esse plano; plano órfão não aparece no cartão de balanço, e `getTrainingPlan`/`getPlanByWeek` (que leem `current`/`by-week`) também não devolvem plano fora do plano vigente, então "Esta Semana" e "Próximo Treino" não exibem treino órfão. O Plano lê `?week=` na carga, ativa o histórico quando a semana é passada e expande a semana indicada, na página em que ela estiver; parâmetro ausente, inválido ou fora dos planos cai no comportamento atual de focar a semana atual. A comparação de semana normaliza `YYYY-MM-DD` como data local, para o parâmetro não deslocar de dia em fusos negativos. A carga da lista no Plano tem estado de carregamento em pt-BR e, quando `getAllPlansResult` sinaliza falha, um erro com "Tentar novamente"; a lista vem de `GET /training-plans` filtrada pelo plano vigente e semanas de planos fora dele não aparecem nem renderizam cartão (`no_plan` e `not_started` não renderizam). Quando a semana atual não tem plano vigente, o Plano mostra o bloco vazio com os caminhos para criar a meta e gerar o plano, inclusive quando a lista filtrada fica vazia, sem inventar balanço; nenhuma página ou componente novo é criado.
 
 Excluir a meta no Plano remove todas as semanas e os balanços dela (inclusive semanas passadas e
 suas propostas e decisões); a próxima leitura de `getGoals`, `getAllPlans` e `getLatestWeeklyReview`
@@ -1956,7 +1972,7 @@ escrita pela IA — só o endpoint acionado pelo atleta aplica.
 - **Congelamento (F06, entregue na T06)**: cobre até 2 semanas seguintes existentes, preserva `race` do corte (ela continua no volume da semana e na base) e os pisos do ajuste de volume podem deixar o volume final um pouco acima da base; a base é recalculada no apply e a idempotência não deixa o volume abaixo dela. Não há endpoint de descongelar: a progressão original volta depois da janela.
 - **Histórico do relato (F06, entregue na T01/T03)**: o relato e as decisões são apagados junto com a conversa; não há retenção própria, exportação nem compartilhamento. É uma decisão de privacidade, não um efeito colateral.
 - **Sem migration (F06)**: `discomfort_reports` e as colunas `frozenAt`/`frozenReason` não têm migration versionada; desenvolvimento depende de `synchronize` e produção continua bloqueada pela lacuna de migrations.
-- **Planos órfãos antigos**: planos e revisões deixados por exclusões de meta anteriores à exclusão transacional continuam no banco; ficam apenas ocultos pelo plano vigente (`F05-T07`), sem limpeza única nesta entrega.
+- **Planos órfãos antigos**: planos e revisões deixados por exclusões de meta anteriores à exclusão transacional continuam no banco; ficam apenas ocultos pelo plano vigente (`F05-T07`) — fora de `GET /training-plans`, sem resolver balanço (`no_plan`/`NO_PLAN`), fora de `latest` e sem disparar IA —, sem limpeza única nesta entrega.
 - **Exclusão da meta apaga histórico**: por desenho do PRD, excluir a meta remove também as semanas passadas e o histórico de balanços, propostas e decisões daquele plano; não há arquivo nem retenção.
 
 ---
