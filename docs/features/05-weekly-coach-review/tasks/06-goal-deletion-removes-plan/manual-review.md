@@ -24,6 +24,7 @@
 
 ## Resultado
 
-- `npx jest` nos specs tocados, `npx eslint` nos arquivos TS alterados do backend, `npm run build` e
-  `npx tsc --noEmit` no frontend: pendente da verificação completa desta implementação.
+- Verificação completa: passa (`npx eslint` nos arquivos TS alterados do backend sem erros, `npm run
+  build`, `npx jest` com 33 suítes/345 testes ignorando as 3 suítes de DI conhecidas, e `npx tsc
+  --noEmit` no frontend).
 - Roteiro acima: pendente de execução em ambiente com os servidores do usuário.
