@@ -4,7 +4,11 @@ import { useState } from "react";
 import { Check, X } from "lucide-react";
 import { formatDistanceKm, formatPace } from "@/lib/format";
 import { typeLabels } from "@/lib/training-display";
-import type { CoachProposal, TrainingSessionType } from "@/lib/api/types";
+import type {
+  CoachProposal,
+  GuidanceProposalKind,
+  TrainingSessionType,
+} from "@/lib/api/types";
 import { Button } from "./button";
 
 export type ProposalCardStatus =
@@ -26,6 +30,7 @@ function formatProposalPace(pace: number): string {
 }
 
 export function ProposalCard({
+  kind,
   before,
   changes,
   reason,
@@ -38,6 +43,7 @@ export function ProposalCard({
   onDiscard,
   onReject,
 }: {
+  kind?: GuidanceProposalKind;
   before: CoachProposal["before"];
   changes: CoachProposal["changes"];
   reason: string;
@@ -53,13 +59,23 @@ export function ProposalCard({
   const [confirmingReject, setConfirmingReject] = useState(false);
   const [athleteReason, setAthleteReason] = useState("");
 
+  const isReturnSession = kind === "return_session";
   const isDeactivation = changes.type === "rest" && before.type !== "rest";
   const isActivation = before.type === "rest" && changes.type !== undefined;
+  const changeCopy = isReturnSession
+    ? "Este descanso vira a sessão de retorno no mesmo dia."
+    : isDeactivation
+      ? "Este treino vira descanso (distância zerada)."
+      : isActivation
+        ? "Este descanso vira treino no mesmo dia."
+        : null;
 
   const rows: { label: string; from?: string; to: string }[] = [];
 
   if (changes.day) {
     rows.push({ label: "Dia", from: before.day, to: changes.day });
+  } else if (isReturnSession) {
+    rows.push({ label: "Dia", to: before.day });
   }
   if (changes.type) {
     rows.push({
@@ -107,19 +123,14 @@ export function ProposalCard({
   return (
     <div className="mt-3 rounded-lg border border-primary/30 bg-primary/5 p-4">
       <p className="text-xs font-semibold uppercase tracking-wider text-primary">
-        Proposta de mudança
+        {isReturnSession ? "Proposta de sessão de retorno" : "Proposta de mudança"}
       </p>
       {reason && (
         <p className="mt-1 font-geist text-sm text-on-surface-variant">{reason}</p>
       )}
-      {isDeactivation && (
+      {changeCopy && (
         <p className="mt-1 font-geist text-sm text-on-surface-variant">
-          Este treino vira descanso (distância zerada).
-        </p>
-      )}
-      {isActivation && (
-        <p className="mt-1 font-geist text-sm text-on-surface-variant">
-          Este descanso vira treino no mesmo dia.
+          {changeCopy}
         </p>
       )}
 

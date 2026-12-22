@@ -1,6 +1,6 @@
 # HLD — Veltra (High-Level Design)
 
-> **Última atualização:** 10/12/2026
+> **Última atualização:** 14/12/2026
 > **Escopo:** frontend `veltra-frontend` + backend `veltra-backend`
 > **Documento detalhado:** [LLD](./lld.md)
 > **Fonte de verdade:** este documento descreve o estado **as-built** do projeto. Se o código divergir, a divergência deve ser corrigida no código ou registrada aqui e no LLD.
@@ -144,7 +144,7 @@ Componentes transversais:
 | `analytics` | Estatísticas da semana atual. | Activities |
 | `achievements` | Troféus, melhores esforços e previsões. | Activities |
 | `health` | Alertas e políticas de segurança por idade. | Activities, Users |
-| `health-guidance` (F06) | Relato de desconforto, classificação de risco, orientação de segurança, propostas de ajuste com decisão e, planejados, sessão de retorno e congelamento da progressão; relato, classificação e decisões de sessão estão entregues. | Coach, Training Plans, AI, Redis |
+| `health-guidance` (F06) | Relato de desconforto, classificação de risco, orientação de segurança, propostas de ajuste com decisão e sessão de retorno entregues; congelamento da progressão (T06) e acompanhamento da sessão de retorno (T05) planejados. | Coach, Training Plans, AI, Redis |
 | `ai` | Prompts, porta de fornecedor, roteamento de modelos, chamada do OpenAI com o DeepSeek como alternativa, estado do failover, limites de tokens e parsing. | OpenAI, DeepSeek, Redis |
 | `redis` | Wrapper de cache, locks e filas. | Redis |
 
@@ -290,8 +290,8 @@ Sem agendador nem cron: o artefato nasce, é atualizado e finaliza na leitura ou
 
 ### 6.10 Relato de desconforto e orientação (F06)
 
-Os passos 1–3 estão entregues nas T01–T02 e a redução de volume do passo 4 na T03; o congelamento, a
-sessão de retorno e o passo 6 seguem planejados para as tarefas seguintes.
+Os passos 1–3 estão entregues nas T01–T02, a redução de volume do passo 4 na T03 e a sessão de retorno
+nos passos 4–5 na T04; o congelamento (T06) e o passo 6 (T05) seguem planejados.
 
 1. O atleta vê o **alerta de orientação** na sessão do plano e no detalhe da atividade: ao sentir dor
    ou desconforto, pare, não force e avise o coach.
@@ -460,7 +460,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 | Outros esportes | Apenas `Run`/`TrailRun`/`VirtualRun` são considerados em fluxos de corrida; o restante é ignorado/removido. |
 | Consentimento de saúde | É armazenado e exibido, mas as políticas de idade são aplicadas independentemente do consentimento. |
 | Balanço semanal | Nasce, atualiza e finaliza na leitura ou no pedido explícito, sem cron; abrir várias semanas elegíveis paga uma chamada premium por semana, limitada pelo hash de insumo e pela trava de 60 s. A finalização depende da primeira leitura depois do domingo, e a atividade que chega antes dela entra no retrato final sem a nota de atraso. |
-| Relato de desconforto (F06) | A classificação de risco (T02) é feita por IA, sem revisão humana; a lista clínica dos sinais ainda será validada por profissional de saúde e a dúvida cai em `professional`. O congelamento e a sessão de retorno (T04–T06) seguem planejados. O histórico do relato é apagado junto com a conversa, e não há notificação fora do produto. |
+| Relato de desconforto (F06) | A classificação de risco (T02) é feita por IA, sem revisão humana; a lista clínica dos sinais ainda será validada por profissional de saúde e a dúvida cai em `professional`. O congelamento (T06) e o acompanhamento da sessão de retorno (T05) seguem planejados. O histórico do relato é apagado junto com a conversa, e não há notificação fora do produto. |
 
 ---
 
