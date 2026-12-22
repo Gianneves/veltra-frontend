@@ -682,23 +682,6 @@ function TrainingPlanContent() {
     );
   }
 
-  if (plans.length === 0) {
-    return (
-      <div>
-        <Header title="Plano de Treino" subtitle="Sua programação semanal" />
-        <PerformanceCard label="Nenhum plano ainda">
-          <p className="text-sm text-on-surface-variant mb-4">
-            Você ainda não definiu uma meta. Defina sua meta para gerar seu plano de
-            treino personalizado.
-          </p>
-          <Button variant="primary" onClick={() => router.push("/goal")}>
-            Definir Meta
-          </Button>
-        </PerformanceCard>
-      </div>
-    );
-  }
-
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
