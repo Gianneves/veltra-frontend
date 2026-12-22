@@ -23,7 +23,10 @@ import {
 import { cn } from "@/lib/utils";
 import { HealthDisclaimer } from "@/components/ui/health-alerts";
 import { OrientationAlert } from "@/components/ui/orientation-alert";
-import { ReturnSessionCard } from "@/components/ui/return-session-card";
+import {
+  ReturnSessionCard,
+  type ReturnSessionFollowUp,
+} from "@/components/ui/return-session-card";
 import { WeeklyReviewCard } from "@/components/ui/weekly-review-card";
 import { getActiveGuidanceReport } from "@/lib/api/health-guidance";
 import type { GuidanceReport, HealthPolicy } from "@/lib/api/types";
@@ -202,7 +205,7 @@ function SessionCard({
   session: TrainingSession;
   planId: string;
   candidates: Activity[];
-  followUp?: { question: string; conversationId: string } | null;
+  followUp?: ReturnSessionFollowUp | null;
   onLink: (activityId: string) => void;
   onUnlink: () => void;
   onUpdated: () => void;
@@ -541,7 +544,13 @@ function TrainingPlanContent() {
   }, []);
 
   useEffect(() => {
-    void getActiveGuidanceReport().then(setActiveReport);
+    let active = true;
+    void getActiveGuidanceReport().then((report) => {
+      if (active) setActiveReport(report);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleToggleHistory = () => {
@@ -863,7 +872,7 @@ function TrainingPlanContent() {
                   )}
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                     {plan.sessions.map((session) => {
-                      const followUp =
+                      const followUp: ReturnSessionFollowUp | null =
                         activeReport?.status === "awaiting_follow_up" &&
                         activeReport.question &&
                         activeReport.returnSessionId === session.id

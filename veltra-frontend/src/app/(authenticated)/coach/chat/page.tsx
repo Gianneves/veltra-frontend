@@ -180,14 +180,22 @@ function CoachChatContent() {
     });
   };
 
-  const refreshDecisions = async (id: string) => {
-    if (!id) return;
+  const loadGuidanceDecisions = async (
+    id: string,
+  ): Promise<GuidanceDecision[] | null> => {
     try {
       const reports = await getGuidanceReports(id);
-      mergeDecisions(reports.flatMap((report) => report.decisions ?? []));
+      return reports.flatMap((report) => report.decisions ?? []);
     } catch {
       // Sem as decisões persistidas, o cartão segue com o estado local.
+      return null;
     }
+  };
+
+  const refreshDecisions = async (id: string) => {
+    if (!id) return;
+    const decisions = await loadGuidanceDecisions(id);
+    if (decisions) mergeDecisions(decisions);
   };
 
   const setFlag = (
@@ -218,13 +226,9 @@ function CoachChatContent() {
         // Lê os relatos antes das mensagens: a primeira leitura grava a
         // pergunta do follow-up, que já vem no histórico, e hidrata as
         // decisões. Falha desta leitura não apaga as mensagens.
-        try {
-          const reports = await getGuidanceReports(selected.id);
-          if (!active) return;
-          mergeDecisions(reports.flatMap((report) => report.decisions ?? []));
-        } catch {
-          // Sem as decisões persistidas, o cartão segue com o estado local.
-        }
+        const decisions = await loadGuidanceDecisions(selected.id);
+        if (!active) return;
+        if (decisions) mergeDecisions(decisions);
 
         const history = await getConversationMessages(selected.id);
         if (!active) return;

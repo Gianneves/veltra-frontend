@@ -2,15 +2,16 @@ import Link from "next/link";
 import { MessageCircleQuestion } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+export interface ReturnSessionFollowUp {
+  question: string;
+  conversationId: string;
+}
+
 export function ReturnSessionCard({
   question,
   conversationId,
   className,
-}: {
-  question: string;
-  conversationId: string;
-  className?: string;
-}) {
+}: ReturnSessionFollowUp & { className?: string }) {
   return (
     <div
       className={cn(
