@@ -136,6 +136,7 @@ function CoachChatContent() {
   const { user } = useAuth();
   const searchParams = useSearchParams();
   const reportMode = searchParams.get("report") === "discomfort";
+  const conversationParam = searchParams.get("conversationId");
   const [messages, setMessages] = useState<ChatMessage[]>([WELCOME]);
   const [conversationId, setConversationId] = useState<string | undefined>();
   const [input, setInput] = useState(reportMode ? DISCOMFORT_DRAFT : "");
@@ -179,14 +180,22 @@ function CoachChatContent() {
     });
   };
 
-  const refreshDecisions = async (id: string) => {
-    if (!id) return;
+  const loadGuidanceDecisions = async (
+    id: string,
+  ): Promise<GuidanceDecision[] | null> => {
     try {
       const reports = await getGuidanceReports(id);
-      mergeDecisions(reports.flatMap((report) => report.decisions ?? []));
+      return reports.flatMap((report) => report.decisions ?? []);
     } catch {
       // Sem as decisões persistidas, o cartão segue com o estado local.
+      return null;
     }
+  };
+
+  const refreshDecisions = async (id: string) => {
+    if (!id) return;
+    const decisions = await loadGuidanceDecisions(id);
+    if (decisions) mergeDecisions(decisions);
   };
 
   const setFlag = (
@@ -209,11 +218,22 @@ function CoachChatContent() {
         const conversations = await getConversations();
         if (!active || conversations.length === 0) return;
 
-        const latest = conversations[0];
-        const history = await getConversationMessages(latest.id);
+        const selected =
+          (conversationParam &&
+            conversations.find((item) => item.id === conversationParam)) ||
+          conversations[0];
+
+        // Lê os relatos antes das mensagens: a primeira leitura grava a
+        // pergunta do follow-up, que já vem no histórico, e hidrata as
+        // decisões. Falha desta leitura não apaga as mensagens.
+        const decisions = await loadGuidanceDecisions(selected.id);
+        if (!active) return;
+        if (decisions) mergeDecisions(decisions);
+
+        const history = await getConversationMessages(selected.id);
         if (!active) return;
 
-        setConversationId(latest.id);
+        setConversationId(selected.id);
         if (history.length > 0) {
           setMessages(history);
           const hydratedProposals: Record<string, CoachProposal[]> = {};
@@ -229,11 +249,6 @@ function CoachChatContent() {
           setProposals(hydratedProposals);
           setRejections(hydratedRejections);
         }
-
-        // As decisões do relato são lidas depois das mensagens; falha da
-        // leitura não apaga a conversa, e o cartão fica com o estado local.
-        await refreshDecisions(latest.id);
-        if (!active) return;
       } catch {
         // keep the welcome message
       } finally {
@@ -246,7 +261,7 @@ function CoachChatContent() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [conversationParam]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });

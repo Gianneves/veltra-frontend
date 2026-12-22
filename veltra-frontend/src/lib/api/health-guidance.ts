@@ -11,6 +11,16 @@ export function getGuidanceReports(
   );
 }
 
+export async function getActiveGuidanceReport(): Promise<GuidanceReport | null> {
+  try {
+    return await api.get<GuidanceReport | null>(
+      "/health-guidance/reports/active",
+    );
+  } catch {
+    return null;
+  }
+}
+
 export type GuidanceDecisionError = {
   ok: false;
   status?: number;
