@@ -785,6 +785,8 @@ Cálculo:
      relação ao pico e mantendo a intensidade e a frequência (qualidade e dias de treino).
    - Deload quando `weekIndex % 4 === 3`, depois da primeira e antes do taper (72%).
    - Crescimento normal de no máximo 10%; 5% na reentrada após deload; 0% na primeira semana.
+     A reentrada de 5% é sobre o volume anterior ao deload (o pico antes da semana reduzida), não
+     sobre a semana de deload, para o volume não regredir entre ciclos.
    - Longão sempre limitado ao `longCap`.
 9. **Guarda de salto de sessão única** (`singleSessionGuard`): toda sessão de treino — exceto
    `race` e a Sessão de benchmark — tem `plannedDistance ≤ 1.10 × referenceLongest`, onde
@@ -816,6 +818,12 @@ teto semanal; `capSessionDistanceMeters` também usa o `maxLongRunKm` da idade c
 `fastStart` = perfil tem dados e nível `intermediate` ou `advanced`. O taper de 2 semanas corta
 41–60% do volume sem retirar intensidade nem frequência (ADR-0005).
 
+Implementação (F07-T01 — entregue): `resolvePhase` vem de `workout-library.ts` e é reexportado por
+`plan-methodology.ts`, que concentra `isDeloadWeek` (`weekIndex % 4 === 3`, fora da primeira semana e
+do taper) e as constantes de progressão (`WEEKLY_GROWTH_MAX = 1.1`, `DELOAD_REENTRY_GROWTH = 1.05`,
+`DELOAD_FACTOR = 0.72`, `TAPER_PENULTIMATE_FACTOR = 0.75`, `TAPER_LAST_FACTOR = 0.55` e fatores de
+longão 0,7/0,5). Taper tem precedência sobre deload.
+
 ### 8.6 Quantidade de qualidade e layout
 
 `qualitySessionsPerWeek`:
@@ -833,6 +841,11 @@ teto semanal; `capSessionDistanceMeters` também usa o `maxLongRunKm` da idade c
 4. Se houver 2 qualidades, a segunda evita o dia da primeira e busca espaçamento.
 5. Escolhe recuperação adjacente ao longão ou à última qualidade, com preferência histórica.
 6. Demais dias de treino → `easy`; demais dias da semana → `rest`.
+
+Implementação (F07-T01 — entregue): `qualitySessionsPerWeek` e `buildWeekLayout` continuam em
+`training-plans.service.ts` e aplicam o teto de `maxQualitySessions` da política de idade;
+`qualityMainScale` (`workout-library.ts`) calcula a escala que mantém o volume principal da
+qualidade em até `MAX_QUALITY_MAIN_RATIO = 0.2` do volume semanal.
 
 ### 8.7 Construção das sessões
 
@@ -853,6 +866,13 @@ teto semanal; `capSessionDistanceMeters` também usa o `maxLongRunKm` da idade c
   quando há FC máxima. `QUALITY_SESSION_TYPES` inclui `benchmark`.
 - Notas recebem zona de FC (`easy/recovery/long_run` → Z2; `tempo/fartlek` → Z3; `interval/race` → Z4) e faixa de bpm quando há FC máxima.
 - Notas finais são truncadas em 500 caracteres ao receber dicas da IA.
+
+Implementação (F07-T01 — entregue): `singleSessionReferenceLongestKm` escolhe a maior corrida dos
+últimos 30 dias, ou a maior dos 90 dias, ou o `longStart`; `singleSessionGuardCapKm` aplica 110% e o
+`ageMaxLongRunKm`; `capSessionDistanceMeters` corta sessões acima do teto em múltiplos de 100 m,
+exceto `race` e a Sessão de benchmark. `fitSessionsToWeeklyCap` faz o encaixe final no
+`maxWeeklyKm` da idade, cortando `easy`/`recovery` só até 2 km, longão até `max(3 km, 60%)`,
+qualidade até 10% de corte e sem cortar `race`, `rest` nem a Sessão de benchmark.
 
 ### 8.8 Edição de sessão
 
@@ -2256,6 +2276,7 @@ página nova (§19.3 para o molde de página, não aplicável aqui).
 - **Histórico do relato (F06, entregue na T01/T03)**: o relato e as decisões são apagados junto com a conversa; não há retenção própria, exportação nem compartilhamento. É uma decisão de privacidade, não um efeito colateral.
 - **Sem migration (F06)**: `discomfort_reports` e as colunas `frozenAt`/`frozenReason` não têm migration versionada; desenvolvimento depende de `synchronize` e produção continua bloqueada pela lacuna de migrations.
 - **Planos órfãos antigos**: planos e revisões deixados por exclusões de meta anteriores à exclusão transacional continuam no banco; ficam apenas ocultos pelo plano vigente (`F05-T07`) — fora de `GET /training-plans`, sem resolver balanço (`no_plan`/`NO_PLAN`), fora de `latest` e sem disparar IA —, sem limpeza única nesta entrega.
+- **Metodologia baseada em evidência só para planos novos (F07-T01, entregue)**: paces VDOT/fallback, teto efetivo, fases, deload, taper, 80/20 e guarda de salto valem para geração e regeneração explícita; planos existentes não são recalculados nem recebem benchmark retroativo, então planos antigos e novos podem conviver com regras diferentes até a próxima regeneração.
 - **Exclusão da meta apaga histórico**: por desenho do PRD, excluir a meta remove também as semanas passadas e o histórico de balanços, propostas e decisões daquele plano; não há arquivo nem retenção.
 - **Benchmark e extração (F07-T03, entregue)**: a extração do trecho de 3 km depende de voltas (`laps`) ou de atividade inteira com ~3 km; sem isso, o Benchmark anterior permanece e a pessoa recebe a orientação de repetir registrando a volta de 3 km. Abaixo de 12 anos a política de idade impede a Sessão de benchmark, e o plano fica conservador sem medição. `suffer_score` só existe quando o detalhe da atividade o traz (T04 planejada).
 - **Calibração do plano (F07, planejado)**: o artefato nasce, atualiza e finaliza na leitura (sem cron), uma linha por plano da semana 1; a aplicação preserva semanas com `frozenAt` do F06 e só altera sessões futuras, então pode deixar uma semana congelada fora do novo volume até a janela de congelamento acabar. Sem migration versionada, novas colunas/entidade dependem de `synchronize`.
