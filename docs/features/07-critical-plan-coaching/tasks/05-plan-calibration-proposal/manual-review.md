@@ -81,3 +81,15 @@ Status: roteiro registrado; execução manual fica para o ambiente com os servid
   `training-plans.service.spec.ts`, `goals.service.spec.ts`), `npx eslint` nos arquivos
   TypeScript alterados e `npm run build`.
 
+
+## Resultado
+
+- Revisão humana do diff: aprovada — contrato da visão consumido pelo cartão, estados e textos
+  fixos, `not_enough_evidence` com o que falta, rejeição sem recarregar o plano, integração na
+  semana 1 e no dashboard, helper puro e serviço com hash/trava/transação/escopo/cascata.
+- Verificação completa: passa — backend com 38 suítes/450 testes verdes ignorando as 4 suítes de
+  DI conhecidas (`auth.service.spec`, `auth.controller.spec`, `users.service.spec`,
+  `insights.service.spec`), `npx eslint` nos arquivos alterados com 0 erros (78 avisos
+  `no-unsafe-argument` de dublês de spec) e `npm run build`; frontend com `npx tsc --noEmit` e
+  `npm run build` em cópia em `/tmp/opencode/veltra-frontend-build`.
+- Roteiro acima: pendente de execução em ambiente com os servidores do usuário.
