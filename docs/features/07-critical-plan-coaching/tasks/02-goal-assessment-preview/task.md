@@ -1,6 +1,6 @@
 # 02: Prévia da Avaliação do coach
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** mostrar a Avaliação do coach antes de criar ou editar a Meta e gerar o plano, explicando inconsistências entre o declarado e os dados demonstrados, oferecendo usar o valor conservador ou manter o valor informado e aplicando a escolha no servidor antes de salvar e regenerar o plano.
 

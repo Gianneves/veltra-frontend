@@ -7,6 +7,7 @@ export const typeColors: Record<string, string> = {
   rest: "bg-surface-container-highest text-on-surface-variant border-surface-container-highest",
   recovery: "bg-purple-100 text-purple-700 border-purple-200",
   race: "bg-red-100 text-red-700 border-red-200",
+  benchmark: "bg-sky-100 text-sky-700 border-sky-200",
 };
 
 export const typeLabels: Record<string, string> = {
@@ -18,6 +19,7 @@ export const typeLabels: Record<string, string> = {
   rest: "Descanso",
   recovery: "Recuperação",
   race: "Prova",
+  benchmark: "Sessão de benchmark",
 };
 
 export const typeIcons: Record<string, string> = {
@@ -29,6 +31,7 @@ export const typeIcons: Record<string, string> = {
   rest: "/images/icon-training-rest.svg",
   recovery: "/images/icon-training-recovery.svg",
   race: "/images/icon-training-long.svg",
+  benchmark: "/images/icon-training-interval.svg",
 };
 
 export const DAY_ORDER: Record<string, number> = {
