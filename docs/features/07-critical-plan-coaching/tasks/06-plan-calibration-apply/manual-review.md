@@ -56,3 +56,28 @@ Resultado: aprovado.
      motivo e a data.
 
 Status: roteiro registrado; execução manual fica para o ambiente com os servidores do usuário.
+
+## CA6 — verificação automática
+
+- Backend: `npx jest` ignorando as 3 suítes de DI conhecidas (`auth.service.spec`,
+  `auth.controller.spec`, `users.service.spec`) — 39 suítes/469 testes verdes; `npx eslint` nos
+  arquivos alterados (`plan-calibration.ts`, `plan-calibration.spec.ts`,
+  `training-plans.service.ts`, `training-plans.service.spec.ts`, `goals.service.spec.ts`) com 0
+  erros (78 avisos de dublês de spec); `npm run build` verde.
+- Frontend: `npx tsc --noEmit` verde; `npm run build` verde em cópia em
+  `/tmp/opencode/veltra-frontend-build` com `node_modules` simbólico, sem rodar `next build` no
+  diretório real.
+
+## Resultado
+
+- Revisão humana do diff (CA5): aprovada — ação "Calibrar plano" com confirmação no cartão,
+  desabilitação durante o envio, erro do servidor em pt-BR (incluindo `AGE_POLICY`), estado
+  `applied` com decisão/data e recarregamento dos planos no Plano e no Dashboard; `decideCalibration`
+  aceita `applied`/`rejected` e mantém fallback em pt-BR por código.
+- Revisão cruzada (Standards/Spec): corrigidos o fallback de mensagem do client, a duplicação/erro
+  do recarregamento no Dashboard, a checagem de plano/sessão da proposta que sumiu ou mudou de dono,
+  a validação de idade nas semanas com sessão alvo e a guarda de tipo do build.
+- Verificação completa: passa — backend com 39 suítes/469 testes verdes ignorando as 3 suítes de DI
+  conhecidas, `npx eslint` com 0 erros nos arquivos alterados e `npm run build`; frontend com
+  `npx tsc --noEmit` e `npm run build` em cópia em `/tmp/opencode/veltra-frontend-build`.
+- Roteiro manual: registrado; execução fica para o ambiente com os servidores do usuário.
