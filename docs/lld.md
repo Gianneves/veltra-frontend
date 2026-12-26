@@ -1198,7 +1198,11 @@ vez. Sem cron.
   `TrainingPlansModule`) e `AiService` (`GoalsModule` importa `AiModule`), reconstrói a Meta com
   `recentOnly: true` e usa o `threeKmVerifiedAt` da Meta existente apenas quando o tempo informado é
   o mesmo; editar o tempo manualmente o trata como declarado. `update` limpa o marcador de verificação
-  ao mudar `threeKmTime`.
+  ao mudar `threeKmTime`. `weeksToGoal` da prévia usa a mesma data de início da geração/regeneração
+  (início futuro do ciclo ou, na edição sem início futuro, próxima segunda quando a semana atual tem
+  sessão concluída); `TRAINING_DAYS` conta os dias escolhidos e `daysPerWeek` sem somar `longRunDay`
+  fora da lista escolhida, e a mensagem de `BENCHMARK_INCONSISTENT` só promete a Sessão de benchmark
+  para beginner/novice (no intermediário/avançado diz que o plano segue o desempenho demonstrado).
 - `create`:
   - Normaliza `startDate`.
   - `status = "active"`.
@@ -1214,7 +1218,8 @@ vez. Sem cron.
 - `update`:
   - Busca meta escopada por usuário.
   - Aplica campos (e `assessmentChoices` no mesmo critério de `create`, recomputando a avaliação
-    sobre a Meta mesclada) e normaliza `startDate`.
+    sobre a Meta mesclada) e normaliza `startDate`. `daysPerWeek` enviado sem `runDays` também passa
+    pela avaliação e é persistido; `keep` mantém o valor informado e a omissão aplica o conservador.
   - Regenera plano se possível:
     - `startDate` do ciclo, se futuro;
     - senão, próxima segunda se a semana atual tiver sessões concluídas;
