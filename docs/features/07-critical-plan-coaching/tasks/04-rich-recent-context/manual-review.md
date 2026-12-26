@@ -61,3 +61,14 @@ Status: roteiro registrado; execução manual fica para o ambiente com os servid
   `npm run build`.
 - Frontend: `npx tsc --noEmit` e `npm run build` em cópia em `/tmp/opencode`, fora do diretório
   com dev server ativo.
+
+## Resultado
+
+- Revisão humana do diff: aprovada — `suffer_score` capturado/preservado, construtor puro com
+  `ausente` e Melhores tempos recentes, injeção nos quatro contextos e no hash do Balanço, regras
+  críticas compartilhadas nos quatro prompts e `sufferScore` no tipo do frontend.
+- Verificação completa: passa — backend com 38 suítes/432 testes verdes ignorando as 3 suítes de DI
+  conhecidas (`auth.service.spec`, `auth.controller.spec`, `users.service.spec`), `npx eslint` nos
+  arquivos alterados com 0 erros (55 avisos `no-unsafe-argument` de dublês de spec) e
+  `npm run build`; frontend com `npx tsc --noEmit` e `npm run build` em cópia em `/tmp/opencode`.
+- Roteiro acima: pendente de execução em ambiente com os servidores do usuário.
