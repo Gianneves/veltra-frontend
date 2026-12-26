@@ -850,7 +850,9 @@ function TrainingPlanContent() {
 
               {isExpanded && (
                 <div className="px-5 pb-5">
-                  {plan.id === weekOnePlanId && <CalibrationCard />}
+                  {plan.id === weekOnePlanId && (
+                    <CalibrationCard onApplied={() => void loadPlansData()} />
+                  )}
                   {!isFuture && <WeeklyReviewCard weekStart={plan.weekStart} />}
                   {plan.frozenAt && (
                     <div className="mb-4 rounded-xl border border-primary/20 bg-primary/5 p-4">

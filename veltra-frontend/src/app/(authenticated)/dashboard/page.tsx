@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Activity as ActivityIcon,
@@ -88,6 +88,32 @@ export default function DashboardPage() {
   const [latestReviewLoading, setLatestReviewLoading] = useState(true);
   const [latestReviewError, setLatestReviewError] = useState("");
 
+  const loadPlanData = useCallback(async (isActive: () => boolean) => {
+    let current: TrainingPlan | null;
+    try {
+      current = await getTrainingPlan();
+    } catch {
+      return;
+    }
+    if (!isActive()) return;
+    setPlan(current);
+
+    if (!current?.weekStart) {
+      setNextWeekPlan(null);
+      return;
+    }
+    const nextWeekStart = new Date(
+      new Date(current.weekStart).getTime() + WEEK_MS,
+    ).toISOString();
+
+    try {
+      const next = await getPlanByWeek(nextWeekStart);
+      if (isActive()) setNextWeekPlan(next);
+    } catch {
+      // Falha ao recarregar a semana seguinte mantém o estado atual da tela.
+    }
+  }, []);
+
   useEffect(() => {
     let active = true;
 
@@ -100,19 +126,7 @@ export default function DashboardPage() {
       setActivities(sorted);
     });
 
-    getTrainingPlan().then((current) => {
-      if (!active) return;
-      setPlan(current);
-
-      if (!current?.weekStart) return;
-      const nextWeekStart = new Date(
-        new Date(current.weekStart).getTime() + WEEK_MS,
-      ).toISOString();
-
-      getPlanByWeek(nextWeekStart).then((next) => {
-        if (active) setNextWeekPlan(next);
-      });
-    });
+    void loadPlanData(() => active);
 
     getWeeklyStats().then((stats) => {
       if (active) setWeekly(stats);
@@ -211,7 +225,10 @@ export default function DashboardPage() {
         subtitle="Resumo da sua semana de treinos"
       />
 
-      <CalibrationCard className="mb-6" />
+      <CalibrationCard
+        className="mb-6"
+        onApplied={() => void loadPlanData(() => true)}
+      />
 
       {health && health.age === null && (
         <Link
