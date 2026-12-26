@@ -1,6 +1,6 @@
 # 01: Metodologia de plano baseada em evidência
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** gerar o plano a partir dos Melhores tempos recentes demonstrados (voltas ou corrida inteira nos últimos 90 dias) no modelo VDOT/Daniels, com paces, volume, longão, fases, deload, taper, 80/20 e guarda de salto de sessão única da ADR-0005/LLD, caindo na base conservadora do nível quando não há evidência recente e ignorando Benchmark e maior corrida declarados no cálculo de pace, nível e volume.
 
