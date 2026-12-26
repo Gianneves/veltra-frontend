@@ -1,6 +1,6 @@
 # 01: Novidade do coach no backend
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** persistir no backend o corte do primeiro acesso e a última versão vista de cada Balanço semanal e Insight do atleta, calcular a versão do conteúdo visível e expor `GET /coach/updates` e `POST /coach/updates/seen` para o atalho flutuante do coach.
 
