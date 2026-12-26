@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -27,16 +28,22 @@ const CoachUpdatesContext = createContext<CoachUpdatesContextValue | null>(
 export function CoachUpdatesProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [hasUnread, setHasUnread] = useState(false);
+  const requestSeq = useRef(0);
 
   useEffect(() => {
     let active = true;
 
     const load = async () => {
+      const seq = ++requestSeq.current;
       try {
         const status = await getCoachUpdates();
-        if (active) setHasUnread(status.hasUnread);
+        if (active && seq === requestSeq.current) {
+          setHasUnread(status.hasUnread);
+        }
       } catch {
-        if (active) setHasUnread(false);
+        if (active && seq === requestSeq.current) {
+          setHasUnread(false);
+        }
       }
     };
 
@@ -62,9 +69,12 @@ export function CoachUpdatesProvider({ children }: { children: ReactNode }) {
 
   const markSeen = useCallback(async (items: CoachUpdateItem[]) => {
     if (items.length === 0) return;
+    const seq = ++requestSeq.current;
     try {
       const status = await markCoachUpdatesSeen(items);
-      setHasUnread(status.hasUnread);
+      if (seq === requestSeq.current) {
+        setHasUnread(status.hasUnread);
+      }
     } catch {
       // Falha ao marcar visto não apaga o conteúdo exibido nem bloqueia a tela.
     }

@@ -48,11 +48,16 @@ export default function ActivityDetailPage() {
   const { markSeen } = useCoachUpdates();
   const insightId = insight?.id ?? null;
   const insightContent = insight?.content ?? null;
+  const insightVisible =
+    !loading &&
+    activity !== null &&
+    insightId !== null &&
+    insightContent !== null;
 
   useEffect(() => {
-    if (!insightId || !insightContent) return;
+    if (!insightVisible || !insightId) return;
     void markSeen([{ kind: "insight", contentId: insightId }]);
-  }, [insightId, insightContent, markSeen]);
+  }, [insightVisible, insightId, insightContent, markSeen]);
 
   useEffect(() => {
     let active = true;
