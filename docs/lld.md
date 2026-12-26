@@ -351,7 +351,7 @@ relatos ao longo do tempo. Sem `CHECK`: `status` e `risk` são `varchar` validad
 - `plan_calibrations` (F07, planejado) é 1:0..1 com o plano da semana 1 (`planId` único) e cascateia com ele; excluir a Meta remove o plano e a calibração sem limpeza manual. `content` é a proposta, não muda sessões; a aplicação recalcula sobre as sessões existentes na transação (`§8.16`). `weekStart` é copiado do plano.
 - `activities.suffer_score` (F07-T04) existe só quando o detalhe da atividade o trouxe; `create`/`upsert` gravam quando presente e o upsert nunca apaga o valor com `null`/`undefined`, e a ausência é tratada como falta de evidência.
 - `training_sessions.type` aceita `benchmark` sem coluna nova; ao vincular a atividade, a extração do trecho de 3 km atualiza `goals.threeKmTime`, `threeKmVerifiedAt` e limpa `benchmarkRetryAt`, ou grava `benchmarkRetryAt` e a nota fixa nas notas da sessão (`§8.15`).
-- `goals.threeKmVerifiedAt` distingue Benchmark verificado pela Sessão de benchmark do declarado; `benchmarkRetryAt` registra a última tentativa concluída sem trecho de 3 km identificável e é limpo no sucesso (`§8.15`). As colunas já existem na entidade `Goal`; o preenchimento pela Sessão de benchmark entra na T03.
+- `goals.threeKmVerifiedAt` distingue Benchmark verificado pela Sessão de benchmark do declarado; `benchmarkRetryAt` registra a última tentativa concluída sem trecho de 3 km identificável e é limpo no sucesso (`§8.15`). As colunas já existem na entidade `Goal` e são preenchidas/limpas pela extração da Sessão de benchmark no vínculo da atividade (`F07-T03`).
 
 ---
 
@@ -847,7 +847,7 @@ longão 0,7/0,5). Taper tem precedência sobre deload.
 Implementação (F07-T01 — entregue): `qualitySessionsPerWeek` e `buildWeekLayout` continuam em
 `training-plans.service.ts` e aplicam o teto de `maxQualitySessions` da política de idade;
 `qualityMainScale` (`workout-library.ts`) calcula a escala que mantém o volume principal da
-qualidade em até `MAX_QUALITY_MAIN_RATIO = 0.2` do volume semanal.
+qualidade em até `MAX_QUALITY_MAIN_RATIO = 0.2` (`training-plans.service.ts`) do volume semanal.
 
 ### 8.7 Construção das sessões
 
@@ -1105,9 +1105,9 @@ Na validação de uma proposta `return_session`, resolvida por
   melhor trecho contíguo de voltas com soma entre 2,85 e 3,15 km (última volta proporcional ao que
   falta); se a atividade inteira tem 2,85–3,15 km e não há voltas, usa a atividade inteira; descarta
   pace fora de 150–600 s/km, escolhe o menor tempo e normaliza para 3.000 m. Sucesso grava
-  `goals.threeKmTime` e `threeKmVerifiedAt = agora`, limpa `benchmarkRetryAt`; falha mantém o
-  Benchmark, grava `benchmarkRetryAt = agora` e anexa a nota fixa de repetir registrando a volta de
-  3 km. O vínculo em si não muda.
+  `goals.threeKmTime` e `threeKmVerifiedAt = agora`, limpa `benchmarkRetryAt` e remove a nota fixa
+  das sessões `benchmark` do mesmo plano; falha mantém o Benchmark, grava `benchmarkRetryAt = agora`
+  e anexa a nota fixa de repetir registrando a volta de 3 km. O vínculo em si não muda.
 - **Efeito nos próximos cálculos:** Benchmark verificado entra como evidência de VDOT (`§8.3`) e a
   Calibração (`§8.16`) recalcula com ele; Benchmark declarado nunca acelera paces.
 - **Implementação (F07-T03):** `plan-methodology.ts` expõe `benchmarkCompositionForAge` (6,5 km
@@ -1117,7 +1117,8 @@ Na validação de uma proposta `return_session`, resolvida por
   atividade inteira sem voltas, descarte de pace fora de 150–600 s/km, menor tempo normalizado para
   3.000 m) e `BENCHMARK_RETRY_NOTE`. `ActivityMatcherService` resolve a Meta por `planId` + `userId`
   no vínculo (auto, IA, manual, webhook, resync ou backfill) e grava o resultado no `Goal`;
-  `VolumeAdjustmentService` trata `benchmark` como `race` (fora do corte automático).
+  `VolumeAdjustmentService` trata `benchmark` como `race` (fora do corte automático); no sucesso,
+  a nota fixa de repetição é removida das sessões `benchmark` do mesmo plano.
 
 ### 8.16 Calibração do plano (F07, planejado)
 
@@ -1853,8 +1854,8 @@ Arquivo: `src/health/age-policy.ts`.
 Na geração, os ajustes acima valem sobre a semana planejada. Na edição (`LLD §8.8`) valem apenas os
 limites **absolutos**, no estado final da semana: `maxWeeklyKm` (faixas até 17 anos) e
 `maxQualitySessions` (até 17 anos e 60+). O volume é a soma das distâncias planejadas das sessões
-não-descanso; a qualidade conta as sessões `interval`, `tempo`, `fartlek` e `benchmark` (F07,
-planejado). O `volumeFactor` de 60+ continua sendo aplicado só na geração: a edição não inventa um
+não-descanso; a qualidade conta as sessões `interval`, `tempo`, `fartlek` e `benchmark`
+(F07-T03, entregue). O `volumeFactor` de 60+ continua sendo aplicado só na geração: a edição não inventa um
 teto relativo. `acknowledgeAgePolicy` cobre apenas a distância por sessão; volume e qualidade são
 recusados mesmo com a ciência. Sem `birthDate`, nenhum limite de idade é aplicado. A Sessão de
 benchmark reduz sua composição para caber na política e é omitida abaixo de 12 anos (`§8.15`). A
@@ -2249,7 +2250,7 @@ escrita pela IA — só o endpoint acionado pelo atleta aplica.
 A F07 segue as quatro receitas: a Avaliação (T02, entregue) cria `POST /goals/assessment`
 (§19.1) e usa a tarefa `goal_assessment` (§19.4) só para o resumo; a Calibração (planejada — T05/T06)
 cria a entidade `plan_calibrations` (§19.2) e rotas autenticadas sob `/training-plans/calibration`
-(§19.1); a Sessão de benchmark (planejada — T03) estende o tipo de sessão e o pareamento sem
+(§19.1); a Sessão de benchmark (F07-T03, entregue) estende o tipo de sessão e o pareamento sem
 entidade nova; o `calibration-card` segue o molde de componente reutilizável do design system sem
 página nova (§19.3 para o molde de página, não aplicável aqui).
 
