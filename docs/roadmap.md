@@ -17,6 +17,7 @@
 | `F06` | Health guidance alerts | `concluída` | `F01` | [PRD](./features/06-health-guidance-alerts/prd.md) | [Spec](./features/06-health-guidance-alerts/spec.md) |
 | `F07` | Critical plan coaching | `spec pronta` | `F01`, `F05`, `F06` | [PRD](./features/07-critical-plan-coaching/prd.md) | [Spec](./features/07-critical-plan-coaching/spec.md) |
 | `F08` | Benchmark before plan | `PRD pronto` | `F07` | [PRD](./features/08-benchmark-before-plan/prd.md) | — |
+| `F09` | Floating coach shortcut | `PRD pronto` | `F05` | [PRD](./features/09-floating-coach-shortcut/prd.md) | — |
 
 ---
 
