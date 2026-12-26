@@ -33,6 +33,7 @@ import {
   formatPace,
   formatPaceFromMps,
 } from "@/lib/format";
+import { useCoachUpdates } from "@/hooks/use-coach-updates";
 import type { Activity, ActivityInsight, HealthOverview } from "@/lib/api/types";
 
 export default function ActivityDetailPage() {
@@ -44,6 +45,14 @@ export default function ActivityDetailPage() {
   const [insightLoading, setInsightLoading] = useState(true);
   const [insightReload, setInsightReload] = useState(0);
   const [health, setHealth] = useState<HealthOverview | null>(null);
+  const { markSeen } = useCoachUpdates();
+  const insightId = insight?.id ?? null;
+  const insightContent = insight?.content ?? null;
+
+  useEffect(() => {
+    if (!insightId || !insightContent) return;
+    void markSeen([{ kind: "insight", contentId: insightId }]);
+  }, [insightId, insightContent, markSeen]);
 
   useEffect(() => {
     let active = true;
