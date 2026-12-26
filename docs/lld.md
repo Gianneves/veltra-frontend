@@ -2027,8 +2027,8 @@ Arquivo: `src/achievements/achievement-rules.ts`.
 - `src/app/login/page.tsx`: botão de login com Strava.
 - `src/app/(authenticated)/layout.tsx`:
   - `AuthProvider` + `AuthGuard`.
-  - Sidebar fixa + `<main>` com scroll; na F09 (planejado) monta `CoachUpdatesProvider` e o
-    `coach-shortcut`, que não aparece em `/coach/chat`.
+  - Sidebar fixa + `<main>` com scroll e folga inferior (`pb-24`); o `CoachUpdatesProvider` fica
+    dentro do `AuthGuard` e monta o `CoachShortcut` (F09) após o `<main>`, fora de `/coach/chat`.
 - Todas as páginas autenticadas são client components com `useEffect`.
 
 ### 17.2 Autenticação no frontend
@@ -2057,14 +2057,14 @@ Arquivo: `src/achievements/achievement-rules.ts`.
 
 Módulos por domínio:
 
-- `activities.ts`, `training.ts`, `insights.ts`, `coach.ts`, `achievements.ts`, `analytics.ts`, `goals.ts`, `health.ts`, `health-guidance.ts`, `users.ts`, `auth.ts`, `weekly-reviews.ts`, `calibrations.ts` (F07, planejado), `coach-updates.ts` (F09, planejado).
+- `activities.ts`, `training.ts`, `insights.ts`, `coach.ts`, `achievements.ts`, `analytics.ts`, `goals.ts`, `health.ts`, `health-guidance.ts`, `users.ts`, `auth.ts`, `weekly-reviews.ts`, `calibrations.ts` (F07, planejado), `coach-updates.ts` (F09).
 - Muitos métodos capturam erro e retornam `null`/`[]` para simplificar estados de página.
 - `training.ts`: `updateSession`, `applySessionChange` e `applySessionsBatch` devolvem `{ ok, status?, code?, message? }`, com a mensagem do servidor quando o corpo do erro traz `code` (erro de regra); o fallback por status vale quando o corpo não é JSON ou não traz `code`. `getAllPlansResult` devolve `{ plans, error }` para a página do plano distinguir falha de lista vazia; `getAllPlans` continua devolvendo só a lista.
 - `weekly-reviews.ts`: `getWeeklyReview`, `getLatestWeeklyReview`, `generateWeeklyReview` e `decideWeeklyReviewProposal`; `getLatestWeeklyReview` devolve a revisão mais recente e o estado da semana atual para o dashboard, e a decisão devolve a visão atualizada ou `{ ok, status?, code?, message? }`, com a mensagem do servidor para `PROPOSAL_NOT_FOUND`, `PROPOSAL_DECIDED` e `404`.
 - `goals.ts` (F07-T02, entregue): `assessGoal` devolve `{ ok, assessment?, code?, message? }` com a prévia da Avaliação e a mensagem em pt-BR do servidor quando falha; `createGoal`/`updateGoal` aceitam o payload com `assessmentChoices`; `types.ts` tipa `GoalAssessment`, evidência, inconsistência, escolha e os campos de Benchmark do `Goal`.
 - `calibrations.ts` (F07, planejado): `getCurrentCalibration`, `retryCalibration` e `decideCalibration`; a decisão devolve a visão atualizada ou `{ ok, status?, code?, message? }` com a mensagem do servidor para `CALIBRATION_DECIDED`, `CALIBRATION_NOT_READY`, `CALIBRATION_NOT_APPLICABLE`, `AGE_POLICY` e `404`.
 - `health-guidance.ts` (F06): `getGuidanceReports(conversationId)` devolve os relatos da conversa e `decideGuidanceProposal(reportId, proposalKey, decision, reason?)` devolve o relato atualizado ou `{ ok, status?, code?, message? }`, com a mensagem do servidor para `PROPOSAL_NOT_FOUND`, `PROPOSAL_DECIDED` e `404`.
-- `coach-updates.ts` (F09, planejado): `getCoachUpdates()` lê `GET /coach/updates` e `markCoachUpdatesSeen(items)` envia `items: { kind, contentId }[]` a `POST /coach/updates/seen`, devolvendo os dois `{ hasUnread }`; tipos em `types.ts` (`CoachUpdateKind`, `CoachUpdateItem`, `CoachUpdatesStatus`).
+- `coach-updates.ts` (F09): `getCoachUpdates()` lê `GET /coach/updates` e `markCoachUpdatesSeen(items)` envia `items: { kind, contentId }[]` a `POST /coach/updates/seen`, devolvendo os dois `{ hasUnread }` sem capturar erro; tipos em `types.ts` (`CoachUpdateKind`, `CoachUpdateItem`, `CoachUpdatesStatus`).
 
 ### 17.4 Chat do coach
 
@@ -2107,13 +2107,13 @@ card e o plano não muda.
 
 Componentes em `src/components/ui`:
 
-- `button`, `performance-card`, `data-display`, `stat-item`, `metric-chip`, `progress-bar`, `alert-dialog`, `insight-sections`, `health-alerts`, `orientation-alert`, `return-session-card`, `weekly-review-card`, `proposal-card`, `calibration-card` (F07, planejado).
+- `button`, `performance-card`, `data-display`, `stat-item`, `metric-chip`, `progress-bar`, `alert-dialog`, `insight-sections`, `health-alerts`, `orientation-alert`, `return-session-card`, `weekly-review-card`, `proposal-card`, `calibration-card` (F07, planejado), `coach-shortcut` (F09).
 - `calibration-card` (F07, planejado): cartão da Calibração do plano na semana 1 e no dashboard, com estados `not_enough_evidence`, `failed` (erro em pt-BR + tentar de novo), proposta (`summary`, diff de paces/semanas/sessões), ações aplicar (pacote inteiro) / rejeitar com motivo opcional e estados `applied`/`rejected`; não renderiza em `no_plan`/`not_started`.
 - `weekly-review-card`: cartão do balanço na semana expandida do plano, com métricas, leitura, conquista, a nota de atividade atrasada, as propostas das semanas seguintes com aplicar/rejeitar e o histórico de decisões, além dos estados de carregamento, `waiting_anchor`, `pending`, `partial`, `final` e `failed`, com as ações de pedir o balanço, atualizar e tentar de novo; consulta uma semana por vez e volta a consultar enquanto o estado for `pending`.
 - `proposal-card`: diff de uma proposta (`before` e `changes`), motivo, estados `applied`, `discarded`, `rejected` e `error`; recebe só os campos de exibição, `kind` e callbacks, e o motivo opcional de rejeição aparece quando a tela habilita. Na F06, o chat usa o card para as propostas do relato, com aplicar/rejeitar persistidos e a rejeição exibindo o motivo do atleta (ou o da proposta, quando ele não escreveu). Em `return_session` (T04), também mostra o dia do descanso, a cópia de que o descanso vira sessão de retorno, o diff de tipo/distância/pace e as notas; em `progression_freeze` (T06), mostra o título do congelamento, a cópia de que as duas semanas seguintes ficam limitadas ao volume da semana do relato sem apagar sessões, uma linha por semana com `weekStart` em pt-BR e o volume antes `→` depois já com os pisos, e o motivo, com os mesmos estados e ações.
 - `orientation-alert` (F06): cartão estático do alerta de orientação, com a ação para abrir o relato no coach; usado na sessão do plano e no detalhe da atividade.
 - `return-session-card` (F06): pergunta fixa no ponto da sessão de retorno concluída, com o texto recebido em `question` e o link para `/coach/chat?conversationId=<conversationId>`.
-- `coach-shortcut` (F09, planejado): avatar flutuante fixo no canto inferior direito das páginas autenticadas (exceto `/coach/chat`), com o avatar do coach, rótulo "Falar com o coach" e indicador único de novidade sem contagem ("O coach tem uma novidade para você.") em `primary*`/`surface*`; o `<main>` ganha folga inferior para o conteúdo poder rolar acima do avatar. Erro na verificação ou ausência de novidade mantém o avatar sem indicador e sem bloquear a página.
+- `coach-shortcut` (F09): avatar flutuante fixo no canto inferior direito das páginas autenticadas (exceto `/coach/chat`), com o avatar do coach, link para `/coach/chat`, rótulo "Falar com o coach" (`aria-label`/`title`) e indicador único de novidade sem contagem ("O coach tem uma novidade para você.") como ponto `primary` com texto acessível e `title`; usa tokens `surface*`/`primary*` e o `<main>` ganha folga inferior (`pb-24`) para o conteúdo poder rolar acima do avatar. Erro na verificação ou ausência de novidade mantém o avatar sem indicador e sem bloquear a página.
 
 Constantes visuais:
 
@@ -2172,14 +2172,17 @@ Plano renderiza `calibration-card` na semana 1 e o Dashboard renderiza o mesmo c
 Calibração for a mais recente do Plano vigente; ambos consultam `getCurrentCalibration`,
 `retryCalibration` e `decideCalibration`, e aplicar recarrega a lista de planos.
 
-Na F09 (planejado), `CoachUpdatesProvider` consulta `GET /coach/updates` ao montar, ao trocar de
-rota e ao recuperar foco/visibilidade da janela; `coach-shortcut` fica oculto em `/coach/chat` e o
-clique abre `/coach/chat` sem marcar nada. O `weekly-review-card` chama `markCoachUpdatesSeen` com
-`kind: "weekly_review"` quando o conteúdo do balanço é exibido na semana expandida (o Dashboard e
-`/weekly-reviews/latest` não marcam); o detalhe da corrida marca `kind: "insight"` quando o
-conteúdo do insight é renderizado; o feed de insights marca em uma chamada os itens retornados com
-conteúdo. A resposta de `markCoachUpdatesSeen` atualiza o indicador sem nova consulta; falha ao
-consultar oculta o indicador e mantém o avatar navegável.
+Na F09, `CoachUpdatesProvider` consulta `GET /coach/updates` ao montar, ao trocar de rota e ao
+recuperar foco/visibilidade da janela (só com `document.visibilityState === "visible"`), sem polling;
+respostas antigas são ignoradas por uma flag `active` e pela sequência de requisições, e qualquer falha fixa `hasUnread` em falso. O
+`coach-shortcut` fica oculto em `/coach/chat` e o clique abre `/coach/chat` sem marcar nada. O
+`weekly-review-card` chama `markSeen` com `kind: "weekly_review"` quando `review.content` é exibido
+na semana expandida, com assinatura de `status`, `content`, `metrics`, `proposals` e `lateActivities`
+(o Dashboard e `/weekly-reviews/latest` não marcam); o detalhe da corrida marca `kind: "insight"`
+quando `insight.content` é renderizado, sem marcar `pending`/`failed` sem texto; o feed de insights
+marca em uma única chamada os itens retornados com `content` não nulo. O `markSeen` usa a resposta de
+`markCoachUpdatesSeen` sem novo `GET`, é estável (`useCallback`) e captura a falha sem bloquear a
+tela; falha ao consultar oculta o indicador e mantém o avatar navegável.
 
 ---
 
@@ -2223,7 +2226,8 @@ corrigir sem pedido explícito.
 ### 18.3 Testes existentes
 
 - Backend: specs unitários por módulo, com destaque para `training-plans`, `coach`, `activity-matcher`, `health`, `achievements`, `adherence`, `activity-features` e `health-guidance`.
-- Frontend: não há suíte de testes automatizados no repositório.
+- Frontend: não há suíte de testes automatizados no repositório; a F09-T02 mantém a prova de frontend
+  por `npx tsc --noEmit` e pelo roteiro manual da spec §8.3.
 
 ### 18.4 Pipelines GitHub Actions
 
@@ -2321,8 +2325,9 @@ entidade nova; o `calibration-card` segue o molde de componente reutilizável do
 página nova (§19.3 para o molde de página, não aplicável aqui).
 
 A F09 entregou no backend as rotas `GET /coach/updates` e `POST /coach/updates/seen` (§19.1) e a
-entidade `coach_update_marks` (§19.2); o `coach-shortcut` (frontend, planejado) segue o molde de
-componente reutilizável do design system, sem página, item de sidebar ou regra de IA nova.
+entidade `coach_update_marks` (§19.2), e no frontend o `coach-shortcut` (§17.5), que segue o molde de
+componente reutilizável do design system, sem página, item de sidebar ou regra de IA nova; o consumo
+das rotas fica em `coach-updates.ts` (§17.3) e no `CoachUpdatesProvider` (§17.6).
 
 ---
 
@@ -2367,7 +2372,7 @@ componente reutilizável do design system, sem página, item de sidebar ou regra
 - **Calibração do plano (F07, planejado)**: o artefato nasce, atualiza e finaliza na leitura (sem cron), uma linha por plano da semana 1; a aplicação preserva semanas com `frozenAt` do F06 e só altera sessões futuras, então pode deixar uma semana congelada fora do novo volume até a janela de congelamento acabar. Sem migration versionada, novas colunas/entidade dependem de `synchronize`.
 - **Avaliação do coach (F07, planejado)**: a prévia não é persistida e o resumo de IA é a única parte opcional; o timeout de 20 s pode adiar a resposta quando o fornecedor está lento, caindo no texto fixo e no plano conservador. Não há orçamento por atleta para essa chamada premium.
 - **Novidade do coach (F09, backend entregue)**: o primeiro acesso bem-sucedido define o baseline, inclusive o que foi gerado enquanto a rota de novidade estava indisponível. `GET /coach/updates` recalcula métricas e versões dos balanços do plano vigente e dos insights concluídos a cada chamada, sem cache, e consulta as atividades da semana por revisão. `POST /coach/updates/seen` marca a versão vigente no servidor: uma geração concorrente entre a tela e a marcação pode marcar como visto um conteúdo que o atleta ainda não viu. A nova entidade/coluna segue sem migration versionada.
-- **Atalho do coach (F09, planejado, frontend)**: o indicador só atualiza na montagem/troca de rota/foco/visibilidade e após marcar visto, sem polling nem push; conteúdo gerado em background aparece na próxima atualização.
+- **Atalho do coach (F09, entregue)**: o indicador só atualiza na montagem/troca de rota/foco/visibilidade e pela resposta de marcar visto, sem polling nem push; conteúdo gerado em background aparece na próxima atualização. Falha ao consultar mantém o indicador oculto e o avatar navegável; falha ao marcar não apaga o conteúdo exibido nem bloqueia a tela.
 
 ---
 

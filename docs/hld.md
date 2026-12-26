@@ -120,10 +120,10 @@ flowchart LR
 
 Componentes transversais:
 
-- `(authenticated)/layout.tsx` protege rotas com `AuthProvider` + `AuthGuard` e monta o provedor de novidade e o atalho do coach (F09, planejado).
+- `(authenticated)/layout.tsx` protege rotas com `AuthProvider` + `AuthGuard` e monta o provedor de novidade e o atalho do coach (F09).
 - `components/sidebar.tsx` e `components/header.tsx` compõem a navegação.
-- `components/ui/coach-shortcut.tsx` (F09, planejado) é o avatar flutuante nas páginas autenticadas, exceto a tela do chat, com indicador único de novidade.
-- `hooks/use-coach-updates.tsx` (F09, planejado) consulta a novidade do atleta, reage a navegação/foco/visibilidade e registra conteúdo visto.
+- `components/ui/coach-shortcut.tsx` (F09) é o avatar flutuante nas páginas autenticadas, exceto a tela do chat, com indicador único de novidade.
+- `hooks/use-coach-updates.tsx` (F09) consulta a novidade do atleta, reage a navegação/foco/visibilidade e registra conteúdo visto.
 - `components/ui/*` concentra o design system.
 - `lib/api/*` concentra o client HTTP e os módulos por domínio.
 - `lib/format.ts`, `lib/training-display.ts` e `lib/achievement-display.ts` concentram formatação e constantes visuais.
@@ -357,9 +357,9 @@ na T05.
 
 ### 6.12 Atalho flutuante e novidade do coach (F09)
 
-1. O layout autenticado monta um avatar flutuante na parte baixa das páginas, exceto na tela do
-   chat; o clique abre o chat existente. Em erro ao verificar novidade, o indicador não é exibido e
-   o avatar continua navegando ao chat.
+1. O layout autenticado monta `CoachUpdatesProvider` e um avatar flutuante na parte baixa das
+   páginas, exceto na tela do chat; o clique abre o chat existente. Em erro ao verificar novidade,
+   o indicador não é exibido e o avatar continua navegando ao chat.
 2. `GET /coach/updates` resolve o atleta pela sessão e responde `{ hasUnread }`. No primeiro acesso
    bem-sucedido (primeiro `GET` ou `POST`), o backend grava o corte em `users.coachShortcutStartedAt`
    e marca cada conteúdo visível daquele momento com a versão atual, para conteúdo anterior não
@@ -373,9 +373,10 @@ na T05.
    itens renderizados na semana expandida do Plano, no detalhe da corrida ou no feed de insights.
    Abrir o chat pelo avatar, o cartão-resumo do Dashboard ou outro conteúdo não marca nada como
    visto.
-5. O frontend reconsulta a novidade ao montar o layout, ao trocar de rota, ao recuperar foco ou
-   visibilidade da janela e depois de marcar conteúdo como visto. Não há cron, push nem notificação
-   fora do produto, e o atalho não altera plano, propostas, Balanço ou Insight.
+5. O frontend reconsulta a novidade ao montar o layout, ao trocar de rota e ao recuperar foco ou
+   visibilidade da janela; ao marcar conteúdo como visto, atualiza o indicador pela resposta do
+   `POST` sem nova consulta. Não há cron, push nem notificação fora do produto, e o atalho não
+   altera plano, propostas, Balanço ou Insight.
 
 ---
 
@@ -533,7 +534,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 | Balanço semanal | Nasce, atualiza e finaliza na leitura ou no pedido explícito, sem cron; abrir várias semanas elegíveis paga uma chamada premium por semana, limitada pelo hash de insumo e pela trava de 60 s. A finalização depende da primeira leitura depois do domingo, e a atividade que chega antes dela entra no retrato final sem a nota de atraso. |
 | Relato de desconforto (F06) | A classificação de risco (T02) é feita por IA, sem revisão humana; a lista clínica dos sinais ainda será validada por profissional de saúde e a dúvida cai em `professional`. O congelamento (T06) preserva `race` e os pisos podem deixar o volume acima da base. O histórico do relato é apagado junto com a conversa, e não há notificação fora do produto. |
 | Avaliação, benchmark e Calibração (F07) | A Avaliação do coach é uma prévia sem persistência; o resumo usa IA com timeout de 20 s e cai no texto fixo sem bloquear. O resultado do benchmark depende de voltas (`laps`) ou de atividade inteira com ~3 km; abaixo de 12 anos a política de idade impede a Sessão de benchmark. A Calibração nasce/atualiza/finaliza na leitura (sem cron), preserva semanas congeladas do F06 e só altera sessões futuras; planos antigos não mudam e não recebem benchmark retroativo. Novas colunas/entidade seguem sem migration versionada. |
-| Atalho do coach (F09) | O indicador é atualizado na navegação, no foco/visibilidade da janela e depois de marcar visto; não há polling nem push, então conteúdo gerado em background aparece na próxima atualização. A primeira leitura bem-sucedida define o corte do que já existia; recalcular versões dos balanços do plano vigente e insights concluídos custa consultas proporcionais ao histórico do plano a cada verificação. Marcar visto usa a versão vigente no servidor, sem token de versão vindo da tela. A nova entidade/coluna segue sem migration versionada. |
+| Atalho do coach (F09) | O indicador é atualizado na navegação, no foco/visibilidade da janela e pela resposta de marcar visto; não há polling nem push, então conteúdo gerado em background aparece na próxima atualização. A primeira leitura bem-sucedida define o corte do que já existia; recalcular versões dos balanços do plano vigente e insights concluídos custa consultas proporcionais ao histórico do plano a cada verificação. Marcar visto usa a versão vigente no servidor, sem token de versão vindo da tela. A nova entidade/coluna segue sem migration versionada. |
 
 ---
 

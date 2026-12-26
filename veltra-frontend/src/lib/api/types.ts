@@ -602,3 +602,14 @@ export interface GuidanceReport {
   followUpAnsweredAt: string | null;
   createdAt: string | null;
 }
+
+export type CoachUpdateKind = "weekly_review" | "insight";
+
+export interface CoachUpdateItem {
+  kind: CoachUpdateKind;
+  contentId: string;
+}
+
+export interface CoachUpdatesStatus {
+  hasUnread: boolean;
+}
