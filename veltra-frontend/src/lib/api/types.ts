@@ -559,6 +559,98 @@ export interface WeeklyReviewLatest {
   };
 }
 
+export type CalibrationState =
+  | "no_plan"
+  | "not_started"
+  | "not_enough_evidence"
+  | "partial"
+  | "final"
+  | "applied"
+  | "rejected"
+  | "failed";
+
+export interface CalibrationMissingEvidence {
+  benchmarkCompleted: boolean;
+  completedSessions: number;
+  requiredSessions: 2;
+}
+
+export interface CalibrationPaces {
+  easy: number;
+  recovery: number;
+  threshold: number;
+  interval: number;
+  rep: number;
+  goal: number;
+}
+
+export interface CalibrationSessionSnapshot {
+  type: string;
+  day: string;
+  plannedDistance: number;
+  plannedPace: number;
+  notes: string | null;
+}
+
+export interface CalibrationSessionChanges {
+  plannedDistance?: number;
+  plannedPace?: number;
+  notes?: string | null;
+}
+
+export interface CalibrationSessionDiff {
+  sessionId: string;
+  day: string;
+  type: string;
+  before: CalibrationSessionSnapshot;
+  after: CalibrationSessionSnapshot;
+  changes: CalibrationSessionChanges;
+}
+
+export interface CalibrationWeekDiff {
+  weekStart: string;
+  plannedKmBefore: number;
+  plannedKmAfter: number;
+  longRunKmBefore: number;
+  longRunKmAfter: number;
+  sessions: CalibrationSessionDiff[];
+}
+
+export interface CalibrationContent {
+  summary: string;
+  changes: {
+    paces: {
+      before: CalibrationPaces;
+      after: CalibrationPaces;
+    };
+    weeks: CalibrationWeekDiff[];
+  };
+}
+
+export interface CalibrationDecision {
+  decision: "applied" | "rejected";
+  reason: string | null;
+  decidedAt: string;
+}
+
+export interface CalibrationRecord {
+  id: string;
+  weekStart: string;
+  status: "partial" | "final" | "applied" | "rejected" | "failed";
+  generatedAt: string | null;
+  finalizedAt: string | null;
+  content: CalibrationContent | null;
+  decision: CalibrationDecision | null;
+}
+
+export interface CalibrationView {
+  state: CalibrationState;
+  weekStart: string | null;
+  missingEvidence: CalibrationMissingEvidence | null;
+  applicable: boolean;
+  calibration: CalibrationRecord | null;
+}
+
 export type GuidanceProposalKind =
   | "session_change"
   | "return_session"
