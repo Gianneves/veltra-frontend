@@ -157,7 +157,7 @@ Relação: `users 1:N activities`.
 | `laps` | simple-json nullable | Voltas. |
 | `average_heartrate`, `max_heartrate` | int nullable | bpm. |
 | `max_watts` | int nullable | Potência. |
-| `suffer_score` | int nullable | Esforço relativo do Strava, capturado no detalhe da atividade (F07, planejado); ausência = falta de evidência. |
+| `suffer_score` | int nullable | Esforço relativo do Strava, capturado do detalhe da atividade (`create`/`upsert`, webhook, resync e login quando presente) e preservado no upsert quando ausente; ausência = falta de evidência. |
 | `embedding` | vector(1563) nullable | Embedding do texto da atividade. |
 | `userId` | FK users | `ON DELETE CASCADE`. |
 
@@ -349,7 +349,7 @@ relatos ao longo do tempo. Sem `CHECK`: `status` e `risk` são `varchar` validad
 - `discomfort_reports` guarda só metadados do relato; o texto livre e a orientação continuam em `coach_messages`, escopados pela conversa. A FK em cascata da conversa apaga o relato junto com o histórico. A classificação de risco (T02), as decisões (T03), o vínculo `returnSessionId` com fechamento na leitura (T04) e o acompanhamento da sessão concluída com `followUpMessageId`, `followUpAskedAt` e `followUpAnsweredAt` (T05) usam essas colunas; a pergunta fixa é uma linha em `coach_messages`, sem coluna nova.
 - `training_plans.frozenAt`/`frozenReason` (F06, entregue na T06) só são gravados pelo congelamento; nenhuma outra operação os escreve. O congelamento não apaga sessões nem muda dia, tipo, pace ou conclusão.
 - `plan_calibrations` (F07, planejado) é 1:0..1 com o plano da semana 1 (`planId` único) e cascateia com ele; excluir a Meta remove o plano e a calibração sem limpeza manual. `content` é a proposta, não muda sessões; a aplicação recalcula sobre as sessões existentes na transação (`§8.16`). `weekStart` é copiado do plano.
-- `activities.suffer_score` (F07, planejado) existe só quando o detalhe da atividade o trouxe; upsert nunca apaga o valor com `null`/`undefined`, e a ausência é tratada como falta de evidência.
+- `activities.suffer_score` (F07-T04) existe só quando o detalhe da atividade o trouxe; `create`/`upsert` gravam quando presente e o upsert nunca apaga o valor com `null`/`undefined`, e a ausência é tratada como falta de evidência.
 - `training_sessions.type` aceita `benchmark` sem coluna nova; ao vincular a atividade, a extração do trecho de 3 km atualiza `goals.threeKmTime`, `threeKmVerifiedAt` e limpa `benchmarkRetryAt`, ou grava `benchmarkRetryAt` e a nota fixa nas notas da sessão (`§8.15`).
 - `goals.threeKmVerifiedAt` distingue Benchmark verificado pela Sessão de benchmark do declarado; `benchmarkRetryAt` registra a última tentativa concluída sem trecho de 3 km identificável e é limpo no sucesso (`§8.15`). As colunas já existem na entidade `Goal`; o preenchimento pela Sessão de benchmark entra na T03.
 
@@ -459,7 +459,7 @@ Regras de `updateProfile`:
 - `upsert`:
   - Resolve a atividade pelo par `activityStravaId` + dono (`user.id`).
   - Se existir para o dono, atualiza campos básicos.
-  - Campos que só vêm do detalhe (`laps`, `average_heartrate`, `max_heartrate`, `max_watts`, `suffer_score` — F07, planejado) só são sobrescritos quando não são `null/undefined`; `suffer_score` entra na criação quando presente.
+  - Campos que só vêm do detalhe (`laps`, `average_heartrate`, `max_heartrate`, `max_watts`, `suffer_score`) só são sobrescritos quando não são `null/undefined`; `suffer_score` entra na criação quando presente e o `CreateActivityDto` o aceita como número opcional.
   - Se não existir para o dono mas o `activityStravaId` pertencer a outro atleta (coluna única), não grava nada e devolve `null`; quem chama interrompe o fluxo daquela atividade.
   - Se não existir em lugar nenhum, cria sem gerar IA (`generateAI = false`).
 - `findOneForUser`:
@@ -530,7 +530,7 @@ Fluxo:
    - Resolve o atleta por `owner_id` (`users.stravaId`) e encerra se ele não existir.
    - `athlete` + `authorized=false` → limpa tokens.
    - `activity` + `delete` → resolve a atividade por `activityStravaId` + dono, desvincula apenas as sessões do plano daquele atleta, remove a atividade; evento de outro dono não desvincula nem apaga.
-   - `activity` + create/update → busca detalhe, faz upsert com o dono (incluindo `laps`, FC, `suffer_score` quando vierem no detalhe), respeita vínculo manual, tenta parear e gera insight. Atividade que deixou de ser corrida só é desvinculada e removida se for do dono do evento; evento cujo dono diverge da atividade gravada não altera nada.
+   - `activity` + create/update → busca detalhe, faz upsert com o dono (incluindo `laps`, FC e `suffer_score` quando vierem no detalhe; `toActivityDto` mapeia `suffer_score`), respeita vínculo manual, tenta parear e gera insight. Atividade que deixou de ser corrida só é desvinculada e removida se for do dono do evento; evento cujo dono diverge da atividade gravada não altera nada.
 
 ### 7.4 Resync e subscriptions
 
@@ -538,8 +538,9 @@ Fluxo:
   - `days` padrão 7.
   - Busca todas as atividades e filtra por `start_date >= cutoff`.
   - Para cada uma, tenta buscar detalhe somente se `has_heartrate`; caso contrário, usa o summary.
-  - Faz upsert, tenta parear e gera insight se faltar.
+  - Faz upsert, tenta parear e gera insight se faltar; o `toActivityDto` carrega `suffer_score` quando o detalhe o trouxer.
   - Atividade cujo `upsert` devolve `null` (o `activityStravaId` pertence a outro atleta) é pulada sem parear nem gerar insight.
+- O login (`UsersService.createOrUpdate`) continua usando os summaries de `fetchAllActivities`, sem chamada extra de detalhe, e o mapeamento carrega `suffer_score` quando o payload o trouxer.
 - `GET/POST/DELETE /strava/subscription` exigem sessão, mas operam a subscription global da aplicação.
 
 ---
@@ -628,17 +629,18 @@ alimentam nível, volume, longão nem paces. Planos existentes não são recalcu
 explícita da Meta ou do plano aplica a metodologia atual.
 
 A Sessão de benchmark (`type = benchmark`) na semana 1, no lugar da qualidade principal quando
-`!recentForm.hasData` ou quando iniciante/novice mantém Benchmark declarado inconsistente, e o
-resumo rico de corridas recentes nos contextos seguem planejados em `§8.15` e `§11.3` (F07,
-planejado — T03/T04).
+`!recentForm.hasData` ou quando iniciante/novice mantém Benchmark declarado inconsistente, está em
+`§8.15` (F07-T03). O resumo rico de corridas recentes (`activities/recent-activity-summary.ts`) e os
+Melhores tempos recentes entram no contexto da revisão do plano pela geração e pelo backfill
+(`§11.3`, F07-T04).
 
 Enriquecimento por IA (passo 11). É anotação, não mudança de plano (ADR-0002, HLD §9.7): monta
 o contexto do atleta pelo construtor puro `buildPlanReviewContext`
 (`src/training-plans/plan-review-context.ts`), compartilhado com o backfill da leitura, chama
 `AiService.generatePlanReview` e entrega a revisão ao construtor puro `buildPlanAnnotations`
-(`src/training-plans/plan-annotations.ts`). O construtor puro também recebe o resumo rico das
-corridas recentes e os Melhores tempos recentes (F07, planejado), o mesmo bloco dos contextos de
-chat, Balanço e Insight (`§11.3`, `§11.9`). O construtor devolve somente as atualizações de `focus`,
+(`src/training-plans/plan-annotations.ts`). O construtor puro também recebe `recentActivitySummary`
+(`activities/recent-activity-summary.ts`), o mesmo bloco dos contextos de chat, Balanço e Insight
+(`§11.3`, `§11.9`, F07-T04). O construtor devolve somente as atualizações de `focus`,
 `coachNotes` (notas do plano) e `notes` (dicas do coach nas sessões), e o service apenas as aplica
 pelo mesmo `applyPlanAnnotations`, sem tocar distância, pace, dia, tipo ou conclusão. Ele trunca
 `focus` em 120 caracteres, `coachNotes` em 1.200 e `notes` em 500. A revisão de uma semana é casada
@@ -985,8 +987,9 @@ grava o vínculo — repete a guarda antes de qualquer escrita.
   em `profile.verifiedBenchmark`. Entram no cálculo de VDOT e paces quando há forma recente (ou o
   Benchmark verificado, sem forma recente); `profile.recentLongest90dKm` e
   `profile.referenceLongestKm` alimentam volume/longão e a guarda de salto. `suffer_score` e os
-  demais campos de detalhe (`laps`, FC, elevação, cadência) alimentam o resumo rico planejado em
-  `§10`, `§11.3` e `§11.9` (F07, planejado — T04); ausência é falta de evidência.
+  demais campos de detalhe (`laps`, FC, elevação, cadência) alimentam o resumo rico em `§10`,
+  `§11.3` e `§11.9` (`activities/recent-activity-summary.ts`, F07-T04); ausência é falta de
+  evidência.
 - **Nível** por volume/maior corrida:
   - advanced: ≥ 25 km de longão ou ≥ 60 km/semana
   - intermediate: ≥ 15 km ou ≥ 35 km/semana
@@ -1232,9 +1235,11 @@ vez. Sem cron.
      - meta ativa;
      - perfil recente;
      - idade, FC prevista, limite por idade e recomendação médica;
-     - **resumo rico das corridas recentes e Melhores tempos recentes** (F07, planejado), o mesmo
-       construtor puro dos demais contextos (`§11.3`, `§11.9`), com ausência explícita de FC,
-       esforço relativo e voltas.
+     - **resumo rico das corridas recentes e Melhores tempos recentes** (F07-T04), o mesmo
+       construtor puro `activities/recent-activity-summary.ts` dos demais contextos (`§11.3`,
+       `§11.9`), com ausência explícita de FC, esforço relativo e voltas; o service busca até 10
+       corridas `RUN_SPORTS` de 90 dias e constrói o perfil com a Meta ativa para incluir o Benchmark
+       verificado.
   3. Chama a IA (`generateActivityInsight`).
   4. Sucesso → `content = JSON.stringify`, `status = "completed"`.
   5. Falha → `status = "failed"`.
@@ -1291,10 +1296,7 @@ Arquivo: `src/coach/coach.service.ts`.
    - Inclui dia, tipo, distância, pace e notas.
 6. Próximo longão.
 7. Alertas de saúde.
-8. **Corridas recentes e Melhores tempos recentes** (F07, planejado): até 10 corridas de 90 dias com
-   FC (média/máxima), elevação, cadência, voltas, esforço relativo (`suffer_score`) e a lista de
-   Melhores tempos recentes; campos ausentes aparecem como ausência explícita. O mesmo resumo
-   alimenta o Insight por corrida, a revisão do plano e o Balanço semanal.
+8. **Resumo rico das corridas recentes e Melhores tempos recentes** (`activities/recent-activity-summary.ts`, F07-T04): até 10 corridas (`RUN_SPORTS`) dos últimos 90 dias, da mais recente para a mais antiga, com data local, nome, distância, tempo, pace médio, FC média/máxima, elevação, cadência, esforço relativo (`suffer_score`), resumo das voltas (quantidade e distância/tempo/pace por volta) e a lista de Melhores tempos recentes com origem (`laps`, `corrida_inteira` ou `benchmark`), tempo, pace e data; campos ausentes saem com o marcador `ausente`, nunca zero/leve/favorável. O mesmo objeto `{ corridas, melhoresTemposRecentes }` entra serializado neste contexto, no Insight por corrida, na revisão do plano e no Balanço semanal (`§10`, `§11.9`).
 
 ### 11.4 Prompt do sistema
 
@@ -1310,11 +1312,12 @@ Regras principais:
 - Ativar descanso exige tipo, distância e pace.
 - Nunca afirmar que aplicou; apenas propor.
 - Segurança: sem diagnóstico, orientação de emergência em sintomas agudos, respeitar limite por idade.
-- **Postura crítica (F07, planejado):** usar somente os dados do contexto; questionar pedido ou dado
+- **Postura crítica (F07-T04):** usar somente os dados do contexto; questionar pedido ou dado
   incompatível com o resumo rico antes de propor mudança; tratar ausência de FC, esforço relativo ou
   voltas como falta de evidência (nunca esforço leve/favorável); não propor pace, volume ou longão
-  acima do demonstrado. As mesmas regras valem para os prompts de Insight, revisão do plano e
-  Balanço semanal (`§19.4`).
+  acima do demonstrado. O texto compartilhado vive em `src/ai/evidence-rules.ts`
+  (`CRITICAL_EVIDENCE_RULES`) e é incluído no prompt do chat e nos prompts de Insight, revisão do
+  plano e Balanço semanal (`§12`, `§19.4`).
 
 ### 11.5 Parsing de propostas
 
@@ -1512,10 +1515,13 @@ Métricas. Calculadas em toda leitura por construtor puro, a partir do banco, nu
 
 Contexto e prompt. `weekly-review-context.ts` é puro e monta, a partir de plano, sessões,
 atividades, meta, perfil (`AthleteProfileService`), política de idade, alertas de saúde
-(`HealthAlertsService`), conquistas da semana, métricas e, na F07 (planejado), o mesmo resumo rico
-das corridas recentes/Melhores tempos recentes dos demais contextos (`§11.3`), o JSON enviado ao
-modelo e o hash determinístico do insumo (mesma entrada em qualquer ordem → mesmo hash). O hash
-inclui o resumo rico. A tarefa `weekly_review`
+(`HealthAlertsService`), conquistas da semana, métricas e o mesmo resumo rico das corridas
+recentes/Melhores tempos recentes dos demais contextos (`§11.3`,
+`activities/recent-activity-summary.ts`, F07-T04), o JSON enviado ao modelo e o hash determinístico
+do insumo (mesma entrada em qualquer ordem → mesmo hash). `WeeklyReviewsService` busca as corridas
+recentes (`RUN_SPORTS`, 90 dias, até 10), monta o resumo com o perfil da Meta ativa e passa
+`recentActivitySummary` tanto ao contexto (`resumoRicoDeCorridasRecentes`) quanto ao hash; o hash
+muda quando o resumo muda, mas uma revisão `final` não é regerada (`§11.9`, F07-T04). A tarefa `weekly_review`
 (§12) usa tier premium (§12.1), temperatura 0.2, timeout 45 s e teto de 2.000 tokens. O parser exige
 `overview`, `wentWell[]`, `toImprove[]` e `goalLink`; saída inválida vira `failed`. O prompt proíbe
 diagnóstico, pede para reconhecer o que foi cumprido ou superado, citar a conquista quando o contexto
@@ -1715,7 +1721,10 @@ Arquivos: `src/ai/ai-provider.ts` (contrato da porta e erro tipado de indisponib
 Sem nenhum fornecedor configurado (`OPENAI_API_KEY` ou `DEEPSEEK_API_KEY`), as funções retornam
 `null` (e o fluxo segue sem IA). Cada texto da tabela pode ser atendido pelo fornecedor alternativo,
 com o mesmo prompt, temperatura, teto de tokens e timeout; o embedding é a exceção e continua só no
-principal.
+principal. Os prompts de `generateActivityInsight`, `generatePlanReview` e `generateWeeklyReview`
+incluem as regras críticas compartilhadas de `src/ai/evidence-rules.ts` (`CRITICAL_EVIDENCE_RULES`),
+as mesmas do prompt do chat em `CoachService` (`§11.4`, F07-T04); nenhuma tarefa, tier, timeout ou
+fornecedor novo é criado e todo texto continua passando pela porta `AiProvider`.
 
 **Porta (`AiProvider`).** Todo texto gerado por IA é pedido pela porta `src/ai/ai-provider.ts`; o
 `AiFailoverService` (`src/ai/ai-failover.service.ts`) é a implementação registrada na porta e
@@ -2283,7 +2292,7 @@ página nova (§19.3 para o molde de página, não aplicável aqui).
 - **Planos órfãos antigos**: planos e revisões deixados por exclusões de meta anteriores à exclusão transacional continuam no banco; ficam apenas ocultos pelo plano vigente (`F05-T07`) — fora de `GET /training-plans`, sem resolver balanço (`no_plan`/`NO_PLAN`), fora de `latest` e sem disparar IA —, sem limpeza única nesta entrega.
 - **Metodologia baseada em evidência só para planos novos (F07-T01, entregue)**: paces VDOT/fallback, teto efetivo, fases, deload, taper, 80/20 e guarda de salto valem para geração e regeneração explícita; planos existentes não são recalculados nem recebem benchmark retroativo, então planos antigos e novos podem conviver com regras diferentes até a próxima regeneração.
 - **Exclusão da meta apaga histórico**: por desenho do PRD, excluir a meta remove também as semanas passadas e o histórico de balanços, propostas e decisões daquele plano; não há arquivo nem retenção.
-- **Benchmark e extração (F07-T03, entregue)**: a extração do trecho de 3 km depende de voltas (`laps`) ou de atividade inteira com ~3 km; sem isso, o Benchmark anterior permanece e a pessoa recebe a orientação de repetir registrando a volta de 3 km. Abaixo de 12 anos a política de idade impede a Sessão de benchmark, e o plano fica conservador sem medição. `suffer_score` só existe quando o detalhe da atividade o traz (T04 planejada).
+- **Benchmark e extração (F07-T03, entregue)**: a extração do trecho de 3 km depende de voltas (`laps`) ou de atividade inteira com ~3 km; sem isso, o Benchmark anterior permanece e a pessoa recebe a orientação de repetir registrando a volta de 3 km. Abaixo de 12 anos a política de idade impede a Sessão de benchmark, e o plano fica conservador sem medição. `suffer_score` só existe quando o detalhe da atividade o traz (F07-T04).
 - **Calibração do plano (F07, planejado)**: o artefato nasce, atualiza e finaliza na leitura (sem cron), uma linha por plano da semana 1; a aplicação preserva semanas com `frozenAt` do F06 e só altera sessões futuras, então pode deixar uma semana congelada fora do novo volume até a janela de congelamento acabar. Sem migration versionada, novas colunas/entidade dependem de `synchronize`.
 - **Avaliação do coach (F07-T02, entregue)**: a prévia não é persistida e o resumo de IA é a única parte opcional; o timeout de 20 s pode adiar a resposta quando o fornecedor está lento, caindo no texto fixo e no plano conservador. Não há orçamento por atleta para essa chamada premium.
 
