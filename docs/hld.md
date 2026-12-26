@@ -1,6 +1,6 @@
 # HLD — Veltra (High-Level Design)
 
-> **Última atualização:** 22/12/2026
+> **Última atualização:** 26/12/2026
 > **Escopo:** frontend `veltra-frontend` + backend `veltra-backend`
 > **Documento detalhado:** [LLD](./lld.md)
 > **Fonte de verdade:** este documento descreve o estado **as-built** do projeto. Se o código divergir, a divergência deve ser corrigida no código ou registrada aqui e no LLD.
@@ -142,7 +142,7 @@ Componentes transversais:
 | `insights` | Insight por atividade, feed e aderência. | AI, Training Plans, Goals |
 | `coach` | Conversas, contexto do atleta, streaming e validação de propostas. | AI, Training Plans, Health |
 | `weekly-reviews` | Balanço semanal por semana do plano: estados, contexto, geração na leitura e métricas. | Training Plans, Activities, Goals, Achievements, Health, AI, Redis |
-| `coach-updates` (F09, planejado) | Novidade do coach: versões vistas de Balanço semanal e Insight, corte do primeiro acesso e rotas do indicador. | — (banco) |
+| `coach-updates` (F09) | Novidade do coach: versões vistas de Balanço semanal e Insight, corte do primeiro acesso e rotas do indicador. | — (banco) |
 | `analytics` | Estatísticas da semana atual. | Activities |
 | `achievements` | Troféus, melhores esforços e previsões. | Activities |
 | `health` | Alertas e políticas de segurança por idade. | Activities, Users |

@@ -94,7 +94,7 @@ Ordem de configuração:
 - `TypeOrmModule.forRootAsync` lendo `DB_*`:
   - `autoLoadEntities` quando `DB_AUTOLOADENTITIES === "1"`.
   - `synchronize` quando `DB_SYNCHRONIZE === "1"`.
-- Módulos importados: `Users`, `Redis`, `Auth`, `Strava`, `Activities`, `Insights`, `Ai`, `Goals`, `TrainingPlans`, `Coach`, `CoachUpdates` (F09, planejado), `Analytics`, `Achievements`, `StravaWebhook`, `Health`, `WeeklyReviews`, `HealthGuidance`.
+- Módulos importados: `Users`, `Redis`, `Auth`, `Strava`, `Activities`, `Insights`, `Ai`, `Goals`, `TrainingPlans`, `Coach`, `CoachUpdates`, `Analytics`, `Achievements`, `StravaWebhook`, `Health`, `WeeklyReviews`, `HealthGuidance`.
 
 ### 3.3 Variáveis de ambiente do backend
 
@@ -136,7 +136,7 @@ Ordem de configuração:
 | `expiresAt` | timestamptz | Expiração do access token. |
 | `birthDate` | date nullable | Usada nas políticas de idade. |
 | `healthConsentAt` | timestamptz nullable | Consentimento de saúde. |
-| `coachShortcutStartedAt` | timestamptz nullable | F09, planejado: instante do primeiro acesso bem-sucedido ao atalho do coach; nulo = ainda não inicializado. |
+| `coachShortcutStartedAt` | timestamptz nullable | F09: instante do primeiro acesso bem-sucedido ao atalho do coach; nulo = ainda não inicializado. |
 | `createdAt`, `updatedAt` | timestamptz | Auditoria. |
 
 Relação: `users 1:N activities`.
@@ -317,7 +317,7 @@ relatos ao longo do tempo. Sem `CHECK`: `status` e `risk` são `varchar` validad
 
 Índices: único em `planId`; composto em `(userId, weekStart)`.
 
-#### `coach_update_marks` (F09, planejado)
+#### `coach_update_marks` (F09)
 
 | Coluna | Tipo | Observação |
 | --- | --- | --- |
@@ -364,7 +364,7 @@ atleta já visto ou capturado no baseline do primeiro acesso; conteúdo ainda n�
 - `discomfort_reports` guarda só metadados do relato; o texto livre e a orientação continuam em `coach_messages`, escopados pela conversa. A FK em cascata da conversa apaga o relato junto com o histórico. A classificação de risco (T02), as decisões (T03), o vínculo `returnSessionId` com fechamento na leitura (T04) e o acompanhamento da sessão concluída com `followUpMessageId`, `followUpAskedAt` e `followUpAnsweredAt` (T05) usam essas colunas; a pergunta fixa é uma linha em `coach_messages`, sem coluna nova.
 - `training_plans.frozenAt`/`frozenReason` (F06, entregue na T06) só são gravados pelo congelamento; nenhuma outra operação os escreve. O congelamento não apaga sessões nem muda dia, tipo, pace ou conclusão.
 - `plan_calibrations` (F07, planejado) é 1:0..1 com o plano da semana 1 (`planId` único) e cascateia com ele; excluir a Meta remove o plano e a calibração sem limpeza manual. `content` é a proposta, não muda sessões; a aplicação recalcula sobre as sessões existentes na transação (`§8.16`). `weekStart` é copiado do plano.
-- `coach_update_marks` (F09, planejado) guarda a última versão vista ou o baseline de cada Balanço semanal/Insight do atleta; `users.coachShortcutStartedAt` marca o primeiro acesso ao atalho. A impressão digital não é coluna do conteúdo: é recalculada a partir do que está visível no momento da consulta (`§11.13`), então métrica ou nota derivada que muda reacende o indicador sem alterar a linha do balanço. Marks de conteúdo que deixou de ser visível (plano fora do vigente, meta excluída, insight apagado) são ignorados e não contam como novidade.
+- `coach_update_marks` (F09) guarda a última versão vista ou o baseline de cada Balanço semanal/Insight do atleta; `users.coachShortcutStartedAt` marca o primeiro acesso ao atalho. A impressão digital não é coluna do conteúdo: é recalculada a partir do que está visível no momento da consulta (`§11.13`), então métrica ou nota derivada que muda reacende o indicador sem alterar a linha do balanço. Marks de conteúdo que deixou de ser visível (plano fora do vigente, meta excluída, insight apagado) são ignorados e não contam como novidade.
 - `activities.suffer_score` (F07, planejado) existe só quando o detalhe da atividade o trouxe; upsert nunca apaga o valor com `null`/`undefined`, e a ausência é tratada como falta de evidência.
 - `goals.threeKmVerifiedAt` distingue Benchmark verificado pela Sessão de benchmark do declarado; `benchmarkRetryAt` registra a última tentativa concluída sem trecho de 3 km identificável e é limpo no sucesso (`§8.15`).
 
@@ -1624,11 +1624,11 @@ removido.
   melhora, pode propor uma `session_change`, e `return_session` não é aceita nessa resposta
   (`allowReturnSession` só vale para relato em `guidance`).
 
-### 11.13 Novidade do coach e atalho flutuante (F09, planejado)
+### 11.13 Novidade do coach e atalho flutuante (F09)
 
-Módulo `coach-updates` (`src/coach-updates`), novo e independente de IA, com controller, service,
-DTOs, helper puro de versão e a entidade `coach_update_marks` (§4.1). Não altera Balanço semanal,
-Insight, plano, propostas ou chat: só lê o que está visível e grava o que o atleta viu.
+Módulo `coach-updates` (`src/coach-updates`), independente de IA, com controller, service, DTOs,
+helper puro de versão e a entidade `coach_update_marks` (§4.1). Não altera Balanço semanal, Insight,
+plano, propostas ou chat: só lê o que está visível e grava o que o atleta viu.
 
 Rotas (autenticadas por `AuthSessionService.resolveUserId(req)`, escopadas por usuário, `§19.1`):
 
@@ -1658,6 +1658,19 @@ Conteúdo elegível e versão:
   acende o indicador único.
 - `GET` e `POST` não dependem de Redis nem de cron; erro de banco propaga e o frontend trata como
   indisponibilidade (indicador oculto, avatar navegável).
+
+**As-built.** `CoachUpdatesModule` importa `SessionModule` e registra os repositórios de
+`CoachUpdateMark`, `User`, `WeeklyReview`, `TrainingPlan`, `Activity`, `Goal` e `Insight`; não
+importa `AiModule`. `CoachUpdatesService.getUpdates(userId, now?)` e
+`markSeen(userId, items, now?)` coletam os snapshots elegíveis uma vez por chamada com o mesmo
+`now`, usando `findActiveGoal`/`planBelongsToActiveGoal`/`resolveWeeklyReviewWindow`, os
+construtores puros de `weekly-review-context` (com `canonicalize` exportada) em
+`coach-update-version.ts` e `parseActivityInsight` apenas para ler o conteúdo salvo do Insight. Os
+marks são gravados por `upsert` na chave `(userId, kind, contentId)`, e a coluna
+`users.coachShortcutStartedAt` é gravada depois do baseline do primeiro acesso. O
+`CoachUpdatesController` resolve o atleta por `AuthSessionService.resolveUserId(req)`, valida
+`MarkCoachUpdatesSeenDto` (`items` com pelo menos um elemento, `kind` no enum e `contentId` UUID)
+e responde `{ hasUnread }` nas duas rotas.
 
 ---
 
@@ -2221,9 +2234,9 @@ Sessão de benchmark estende o tipo de sessão e o pareamento sem entidade nova;
 segue o molde de componente reutilizável do design system sem página nova (§19.3 para o molde de
 página, não aplicável aqui).
 
-A F09 (planejado) segue §19.1 nas rotas `GET /coach/updates` e `POST /coach/updates/seen`, §19.2 na
-entidade `coach_update_marks` e o molde de componente reutilizável do design system no
-`coach-shortcut`, sem página, item de sidebar ou regra de IA nova.
+A F09 entregou no backend as rotas `GET /coach/updates` e `POST /coach/updates/seen` (§19.1) e a
+entidade `coach_update_marks` (§19.2); o `coach-shortcut` (frontend, planejado) segue o molde de
+componente reutilizável do design system, sem página, item de sidebar ou regra de IA nova.
 
 ---
 
@@ -2266,7 +2279,8 @@ entidade `coach_update_marks` e o molde de componente reutilizável do design sy
 - **Benchmark e extração (F07, planejado)**: a extração do trecho de 3 km depende de voltas (`laps`) ou de atividade inteira com ~3 km; sem isso, o Benchmark anterior permanece e a pessoa recebe a orientação de repetir registrando a volta de 3 km. Abaixo de 12 anos a política de idade impede a Sessão de benchmark, e o plano fica conservador sem medição. `suffer_score` só existe quando o detalhe da atividade o traz.
 - **Calibração do plano (F07, planejado)**: o artefato nasce, atualiza e finaliza na leitura (sem cron), uma linha por plano da semana 1; a aplicação preserva semanas com `frozenAt` do F06 e só altera sessões futuras, então pode deixar uma semana congelada fora do novo volume até a janela de congelamento acabar. Sem migration versionada, novas colunas/entidade dependem de `synchronize`.
 - **Avaliação do coach (F07, planejado)**: a prévia não é persistida e o resumo de IA é a única parte opcional; o timeout de 20 s pode adiar a resposta quando o fornecedor está lento, caindo no texto fixo e no plano conservador. Não há orçamento por atleta para essa chamada premium.
-- **Atalho e novidade do coach (F09, planejado)**: o indicador só atualiza na montagem/troca de rota/foco/visibilidade e após marcar visto, sem polling nem push; conteúdo gerado em background aparece na próxima atualização. O primeiro acesso bem-sucedido define o baseline, inclusive o que foi gerado enquanto a rota de novidade estava indisponível. `GET /coach/updates` recalcula métricas e versões dos balanços do plano vigente e dos insights concluídos a cada chamada, sem cache. `POST /seen` marca a versão vigente no servidor: uma geração concorrente entre a tela e a marcação pode marcar como visto um conteúdo que o atleta ainda não viu. A nova entidade/coluna segue sem migration versionada.
+- **Novidade do coach (F09, backend entregue)**: o primeiro acesso bem-sucedido define o baseline, inclusive o que foi gerado enquanto a rota de novidade estava indisponível. `GET /coach/updates` recalcula métricas e versões dos balanços do plano vigente e dos insights concluídos a cada chamada, sem cache, e consulta as atividades da semana por revisão. `POST /coach/updates/seen` marca a versão vigente no servidor: uma geração concorrente entre a tela e a marcação pode marcar como visto um conteúdo que o atleta ainda não viu. A nova entidade/coluna segue sem migration versionada.
+- **Atalho do coach (F09, planejado, frontend)**: o indicador só atualiza na montagem/troca de rota/foco/visibilidade e após marcar visto, sem polling nem push; conteúdo gerado em background aparece na próxima atualização.
 
 ---
 
