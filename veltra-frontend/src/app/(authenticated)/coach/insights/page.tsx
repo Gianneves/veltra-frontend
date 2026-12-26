@@ -9,6 +9,7 @@ import { InsightSections } from "@/components/ui/insight-sections";
 import { PerformanceCard } from "@/components/ui/performance-card";
 import { getInsightsFeed } from "@/lib/api/insights";
 import { formatNumber, formatPace } from "@/lib/format";
+import { useCoachUpdates } from "@/hooks/use-coach-updates";
 import type { AdherenceVerdict, InsightFeedItem } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
 
@@ -99,19 +100,29 @@ export default function CoachInsightsPage() {
   const [insights, setInsights] = useState<InsightFeedItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const { markSeen } = useCoachUpdates();
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(false);
 
     try {
-      setInsights(await getInsightsFeed());
+      const feed = await getInsightsFeed();
+      setInsights(feed);
+      const seenItems = feed.flatMap((insight) =>
+        insight.content
+          ? [{ kind: "insight" as const, contentId: insight.id }]
+          : [],
+      );
+      if (seenItems.length > 0) {
+        void markSeen(seenItems);
+      }
     } catch {
       setError(true);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [markSeen]);
 
   useEffect(() => {
     void load();

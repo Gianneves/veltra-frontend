@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { getWeeklyReview, generateWeeklyReview, decideWeeklyReviewProposal } from "@/lib/api/weekly-reviews";
 import { applySessionChange } from "@/lib/api/training";
+import { useCoachUpdates } from "@/hooks/use-coach-updates";
 import type {
   WeeklyReviewContent,
   WeeklyReviewDecision,
@@ -311,6 +312,23 @@ export function WeeklyReviewCard({ weekStart }: { weekStart: string }) {
   const [decisionErrors, setDecisionErrors] = useState<Record<string, string>>(
     {},
   );
+  const { markSeen } = useCoachUpdates();
+  const review = view?.review ?? null;
+  const reviewId = review?.id ?? null;
+  const reviewSignature = review?.content
+    ? JSON.stringify({
+        status: review.status,
+        content: review.content,
+        metrics: review.metrics,
+        proposals: review.proposals,
+        lateActivities: review.lateActivities,
+      })
+    : null;
+
+  useEffect(() => {
+    if (!reviewId || !reviewSignature) return;
+    void markSeen([{ kind: "weekly_review", contentId: reviewId }]);
+  }, [reviewId, reviewSignature, markSeen]);
 
   useEffect(() => {
     let active = true;

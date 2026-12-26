@@ -94,7 +94,7 @@ Ordem de configuração:
 - `TypeOrmModule.forRootAsync` lendo `DB_*`:
   - `autoLoadEntities` quando `DB_AUTOLOADENTITIES === "1"`.
   - `synchronize` quando `DB_SYNCHRONIZE === "1"`.
-- Módulos importados: `Users`, `Redis`, `Auth`, `Strava`, `Activities`, `Insights`, `Ai`, `Goals`, `TrainingPlans`, `Coach`, `Analytics`, `Achievements`, `StravaWebhook`, `Health`, `WeeklyReviews`, `HealthGuidance`.
+- Módulos importados: `Users`, `Redis`, `Auth`, `Strava`, `Activities`, `Insights`, `Ai`, `Goals`, `TrainingPlans`, `Coach`, `CoachUpdates`, `Analytics`, `Achievements`, `StravaWebhook`, `Health`, `WeeklyReviews`, `HealthGuidance`.
 
 ### 3.3 Variáveis de ambiente do backend
 
@@ -136,6 +136,7 @@ Ordem de configuração:
 | `expiresAt` | timestamptz | Expiração do access token. |
 | `birthDate` | date nullable | Usada nas políticas de idade. |
 | `healthConsentAt` | timestamptz nullable | Consentimento de saúde. |
+| `coachShortcutStartedAt` | timestamptz nullable | F09: instante do primeiro acesso bem-sucedido ao atalho do coach; nulo = ainda não inicializado. |
 | `createdAt`, `updatedAt` | timestamptz | Auditoria. |
 
 Relação: `users 1:N activities`.
@@ -316,6 +317,20 @@ relatos ao longo do tempo. Sem `CHECK`: `status` e `risk` são `varchar` validad
 
 Índices: único em `planId`; composto em `(userId, weekStart)`.
 
+#### `coach_update_marks` (F09)
+
+| Coluna | Tipo | Observação |
+| --- | --- | --- |
+| `id` | uuid PK | UUID v7. |
+| `userId` | uuid | Escopo do atleta (sem FK explícita). |
+| `kind` | varchar | `weekly_review` ou `insight`. |
+| `contentId` | uuid | ID do `weekly_reviews` ou `insights` marcado. |
+| `version` | varchar | Hash SHA-256 canônico da versão vista (ou do baseline do primeiro acesso). |
+| `createdAt`, `updatedAt` | timestamptz | Auditoria; `updatedAt` é o último instante em que a versão foi vista. |
+
+Índices: único em `(userId, kind, contentId)`; índice em `userId`. A linha existe para conteúdo do
+atleta já visto ou capturado no baseline do primeiro acesso; conteúdo ainda não visto não tem linha.
+
 #### `plan_calibrations` (F07, planejado)
 
 | Coluna | Tipo | Observação |
@@ -349,7 +364,8 @@ relatos ao longo do tempo. Sem `CHECK`: `status` e `risk` são `varchar` validad
 - `discomfort_reports` guarda só metadados do relato; o texto livre e a orientação continuam em `coach_messages`, escopados pela conversa. A FK em cascata da conversa apaga o relato junto com o histórico. A classificação de risco (T02), as decisões (T03), o vínculo `returnSessionId` com fechamento na leitura (T04) e o acompanhamento da sessão concluída com `followUpMessageId`, `followUpAskedAt` e `followUpAnsweredAt` (T05) usam essas colunas; a pergunta fixa é uma linha em `coach_messages`, sem coluna nova.
 - `training_plans.frozenAt`/`frozenReason` (F06, entregue na T06) só são gravados pelo congelamento; nenhuma outra operação os escreve. O congelamento não apaga sessões nem muda dia, tipo, pace ou conclusão.
 - `plan_calibrations` (F07, planejado) é 1:0..1 com o plano da semana 1 (`planId` único) e cascateia com ele; excluir a Meta remove o plano e a calibração sem limpeza manual. `content` é a proposta, não muda sessões; a aplicação recalcula sobre as sessões existentes na transação (`§8.16`). `weekStart` é copiado do plano.
-- `activities.suffer_score` (F07-T04) existe só quando o detalhe da atividade o trouxe; `create`/`upsert` gravam quando presente e o upsert nunca apaga o valor com `null`/`undefined`, e a ausência é tratada como falta de evidência.
+- `coach_update_marks` (F09) guarda a última versão vista ou o baseline de cada Balanço semanal/Insight do atleta; `users.coachShortcutStartedAt` marca o primeiro acesso ao atalho. A impressão digital não é coluna do conteúdo: é recalculada a partir do que está visível no momento da consulta (`§11.13`), então métrica ou nota derivada que muda reacende o indicador sem alterar a linha do balanço. Marks de conteúdo que deixou de ser visível (plano fora do vigente, meta excluída, insight apagado) são ignorados e não contam como novidade.
+- `activities.suffer_score` (F07, planejado) existe só quando o detalhe da atividade o trouxe; upsert nunca apaga o valor com `null`/`undefined`, e a ausência é tratada como falta de evidência.
 - `training_sessions.type` aceita `benchmark` sem coluna nova; ao vincular a atividade, a extração do trecho de 3 km atualiza `goals.threeKmTime`, `threeKmVerifiedAt` e limpa `benchmarkRetryAt`, ou grava `benchmarkRetryAt` e a nota fixa nas notas da sessão (`§8.15`).
 - `goals.threeKmVerifiedAt` distingue Benchmark verificado pela Sessão de benchmark do declarado; `benchmarkRetryAt` registra a última tentativa concluída sem trecho de 3 km identificável e é limpo no sucesso (`§8.15`). As colunas já existem na entidade `Goal` e são preenchidas/limpas pela extração da Sessão de benchmark no vínculo da atividade (`F07-T03`).
 
@@ -1694,6 +1710,54 @@ removido.
   melhora, pode propor uma `session_change`, e `return_session` não é aceita nessa resposta
   (`allowReturnSession` só vale para relato em `guidance`).
 
+### 11.13 Novidade do coach e atalho flutuante (F09)
+
+Módulo `coach-updates` (`src/coach-updates`), independente de IA, com controller, service, DTOs,
+helper puro de versão e a entidade `coach_update_marks` (§4.1). Não altera Balanço semanal, Insight,
+plano, propostas ou chat: só lê o que está visível e grava o que o atleta viu.
+
+Rotas (autenticadas por `AuthSessionService.resolveUserId(req)`, escopadas por usuário, `§19.1`):
+
+| Rota | Corpo/query | Resposta | Regras |
+| --- | --- | --- | --- |
+| `GET /coach/updates` | — | `{ hasUnread: boolean }` | No primeiro acesso bem-sucedido (`users.coachShortcutStartedAt` nulo), grava o instante, cria mark baseline para cada conteúdo elegível com a versão atual e responde `hasUnread: false`. Depois compara as versões atuais elegíveis com os marks do usuário: há novidade se algum conteúdo não tem mark ou tem versão diferente. |
+| `POST /coach/updates/seen` | `{ items: [{ kind: "weekly_review" \| "insight", contentId: uuid }] }` (`ArrayMinSize(1)`, itens validados por DTO) | `{ hasUnread: boolean }` | Inicializa o corte como no `GET` se necessário; para cada item que corresponde a conteúdo elegível do próprio usuário, faz upsert do mark `(userId, kind, contentId)` com a versão atual; item de outro atleta, inexistente, oculto ou não elegível é ignorado. Responde a novidade restante após as marcações. |
+
+Conteúdo elegível e versão:
+
+- **Balanço semanal**: revisão do usuário com `content` não nulo ligada a um plano do **plano
+  vigente** (meta `active` mais recente do usuário, pelo `goalId` do plano), mesmo em semana passada.
+  Revisões de plano órfão, de meta antiga/inativa ou de outro atleta não entram. A versão é o
+  SHA-256 canônico (mesma canonicalização de `weekly-review-context`) de `{ final, content, metrics,
+  proposals, lateActivities }`, onde `final = status === "final"` e `metrics`/`lateActivities` são
+  recalculados agora com os construtores puros de `weekly-review-context` (`§11.9`) e o relógio do
+  servidor. Decisões do atleta, `generatedAt`, `finalizedAt`, `id` e a diferença entre `pending`,
+  `partial` e `failed` com conteúdo anterior não entram na versão; `pending`/`failed` sem conteúdo
+  não são elegíveis.
+- **Insight**: insight com `status = "completed"` e conteúdo parseado não nulo, cuja atividade
+  pertence ao usuário (`activity.user.id = userId`). A versão é o SHA-256 canônico do conteúdo
+  parseado; `pending`, `failed`, conteúdo vazio/ inválido e insight de outro atleta não entram.
+  Regerar o mesmo conteúdo mantém a versão; conteúdo diferente cria versão nova.
+- O cálculo é somente leitura para o conteúdo e não chama IA nem dispara geração. O baseline do
+  primeiro acesso grava marks para todos os elegíveis existentes naquele instante; qualquer conteúdo
+  criado ou cuja versão mude depois do corte fica sem mark correspondente ou com versão diferente e
+  acende o indicador único.
+- `GET` e `POST` não dependem de Redis nem de cron; erro de banco propaga e o frontend trata como
+  indisponibilidade (indicador oculto, avatar navegável).
+
+**As-built.** `CoachUpdatesModule` importa `SessionModule` e registra os repositórios de
+`CoachUpdateMark`, `User`, `WeeklyReview`, `TrainingPlan`, `Activity`, `Goal` e `Insight`; não
+importa `AiModule`. `CoachUpdatesService.getUpdates(userId, now?)` e
+`markSeen(userId, items, now?)` coletam os snapshots elegíveis uma vez por chamada com o mesmo
+`now`, usando `findActiveGoal`/`planBelongsToActiveGoal`/`resolveWeeklyReviewWindow`, os
+construtores puros de `weekly-review-context` (com `canonicalize` exportada) em
+`coach-update-version.ts` e `parseActivityInsight` apenas para ler o conteúdo salvo do Insight. Os
+marks são gravados por `upsert` na chave `(userId, kind, contentId)`, e a coluna
+`users.coachShortcutStartedAt` é gravada depois do baseline do primeiro acesso. O
+`CoachUpdatesController` resolve o atleta por `AuthSessionService.resolveUserId(req)`, valida
+`MarkCoachUpdatesSeenDto` (`items` com pelo menos um elemento, `kind` no enum e `contentId` UUID)
+e responde `{ hasUnread }` nas duas rotas.
+
 ---
 
 ## 12. AI service
@@ -1973,7 +2037,8 @@ Arquivo: `src/achievements/achievement-rules.ts`.
 - `src/app/login/page.tsx`: botão de login com Strava.
 - `src/app/(authenticated)/layout.tsx`:
   - `AuthProvider` + `AuthGuard`.
-  - Sidebar fixa + `<main>` com scroll.
+  - Sidebar fixa + `<main>` com scroll e folga inferior (`pb-24`); o `CoachUpdatesProvider` fica
+    dentro do `AuthGuard` e monta o `CoachShortcut` (F09) após o `<main>`, fora de `/coach/chat`.
 - Todas as páginas autenticadas são client components com `useEffect`.
 
 ### 17.2 Autenticação no frontend
@@ -2002,13 +2067,14 @@ Arquivo: `src/achievements/achievement-rules.ts`.
 
 Módulos por domínio:
 
-- `activities.ts`, `training.ts`, `insights.ts`, `coach.ts`, `achievements.ts`, `analytics.ts`, `goals.ts`, `health.ts`, `health-guidance.ts`, `users.ts`, `auth.ts`, `weekly-reviews.ts`, `calibrations.ts` (F07, planejado — T05/T06).
+- `activities.ts`, `training.ts`, `insights.ts`, `coach.ts`, `achievements.ts`, `analytics.ts`, `goals.ts`, `health.ts`, `health-guidance.ts`, `users.ts`, `auth.ts`, `weekly-reviews.ts`, `calibrations.ts` (F07, planejado), `coach-updates.ts` (F09).
 - Muitos métodos capturam erro e retornam `null`/`[]` para simplificar estados de página.
 - `training.ts`: `updateSession`, `applySessionChange` e `applySessionsBatch` devolvem `{ ok, status?, code?, message? }`, com a mensagem do servidor quando o corpo do erro traz `code` (erro de regra); o fallback por status vale quando o corpo não é JSON ou não traz `code`. `getAllPlansResult` devolve `{ plans, error }` para a página do plano distinguir falha de lista vazia; `getAllPlans` continua devolvendo só a lista.
 - `weekly-reviews.ts`: `getWeeklyReview`, `getLatestWeeklyReview`, `generateWeeklyReview` e `decideWeeklyReviewProposal`; `getLatestWeeklyReview` devolve a revisão mais recente e o estado da semana atual para o dashboard, e a decisão devolve a visão atualizada ou `{ ok, status?, code?, message? }`, com a mensagem do servidor para `PROPOSAL_NOT_FOUND`, `PROPOSAL_DECIDED` e `404`.
 - `goals.ts` (F07-T02, entregue): `assessGoal` devolve `{ ok, assessment?, code?, message? }` com a prévia da Avaliação e a mensagem em pt-BR do servidor quando falha; `createGoal`/`updateGoal` aceitam o payload com `assessmentChoices`; `types.ts` tipa `GoalAssessment`, evidência, inconsistência, escolha e os campos de Benchmark do `Goal`.
 - `calibrations.ts` (F07, planejado): `getCurrentCalibration`, `retryCalibration` e `decideCalibration`; a decisão devolve a visão atualizada ou `{ ok, status?, code?, message? }` com a mensagem do servidor para `CALIBRATION_DECIDED`, `CALIBRATION_NOT_READY`, `CALIBRATION_NOT_APPLICABLE`, `AGE_POLICY` e `404`.
 - `health-guidance.ts` (F06): `getGuidanceReports(conversationId)` devolve os relatos da conversa e `decideGuidanceProposal(reportId, proposalKey, decision, reason?)` devolve o relato atualizado ou `{ ok, status?, code?, message? }`, com a mensagem do servidor para `PROPOSAL_NOT_FOUND`, `PROPOSAL_DECIDED` e `404`.
+- `coach-updates.ts` (F09): `getCoachUpdates()` lê `GET /coach/updates` e `markCoachUpdatesSeen(items)` envia `items: { kind, contentId }[]` a `POST /coach/updates/seen`, devolvendo os dois `{ hasUnread }` sem capturar erro; tipos em `types.ts` (`CoachUpdateKind`, `CoachUpdateItem`, `CoachUpdatesStatus`).
 
 ### 17.4 Chat do coach
 
@@ -2051,12 +2117,13 @@ card e o plano não muda.
 
 Componentes em `src/components/ui`:
 
-- `button`, `performance-card`, `data-display`, `stat-item`, `metric-chip`, `progress-bar`, `alert-dialog`, `insight-sections`, `health-alerts`, `orientation-alert`, `return-session-card`, `weekly-review-card`, `proposal-card`, `calibration-card` (F07, planejado).
+- `button`, `performance-card`, `data-display`, `stat-item`, `metric-chip`, `progress-bar`, `alert-dialog`, `insight-sections`, `health-alerts`, `orientation-alert`, `return-session-card`, `weekly-review-card`, `proposal-card`, `calibration-card` (F07, planejado), `coach-shortcut` (F09).
 - `calibration-card` (F07, planejado): cartão da Calibração do plano na semana 1 e no dashboard, com estados `not_enough_evidence`, `failed` (erro em pt-BR + tentar de novo), proposta (`summary`, diff de paces/semanas/sessões), ações aplicar (pacote inteiro) / rejeitar com motivo opcional e estados `applied`/`rejected`; não renderiza em `no_plan`/`not_started`.
 - `weekly-review-card`: cartão do balanço na semana expandida do plano, com métricas, leitura, conquista, a nota de atividade atrasada, as propostas das semanas seguintes com aplicar/rejeitar e o histórico de decisões, além dos estados de carregamento, `waiting_anchor`, `pending`, `partial`, `final` e `failed`, com as ações de pedir o balanço, atualizar e tentar de novo; consulta uma semana por vez e volta a consultar enquanto o estado for `pending`.
 - `proposal-card`: diff de uma proposta (`before` e `changes`), motivo, estados `applied`, `discarded`, `rejected` e `error`; recebe só os campos de exibição, `kind` e callbacks, e o motivo opcional de rejeição aparece quando a tela habilita. Na F06, o chat usa o card para as propostas do relato, com aplicar/rejeitar persistidos e a rejeição exibindo o motivo do atleta (ou o da proposta, quando ele não escreveu). Em `return_session` (T04), também mostra o dia do descanso, a cópia de que o descanso vira sessão de retorno, o diff de tipo/distância/pace e as notas; em `progression_freeze` (T06), mostra o título do congelamento, a cópia de que as duas semanas seguintes ficam limitadas ao volume da semana do relato sem apagar sessões, uma linha por semana com `weekStart` em pt-BR e o volume antes `→` depois já com os pisos, e o motivo, com os mesmos estados e ações.
 - `orientation-alert` (F06): cartão estático do alerta de orientação, com a ação para abrir o relato no coach; usado na sessão do plano e no detalhe da atividade.
 - `return-session-card` (F06): pergunta fixa no ponto da sessão de retorno concluída, com o texto recebido em `question` e o link para `/coach/chat?conversationId=<conversationId>`.
+- `coach-shortcut` (F09): avatar flutuante fixo no canto inferior direito das páginas autenticadas (exceto `/coach/chat`), com o avatar do coach, link para `/coach/chat`, rótulo "Falar com o coach" (`aria-label`/`title`) e indicador único de novidade sem contagem ("O coach tem uma novidade para você.") como ponto `primary` com texto acessível e `title`; usa tokens `surface*`/`primary*` e o `<main>` ganha folga inferior (`pb-24`) para o conteúdo poder rolar acima do avatar. Erro na verificação ou ausência de novidade mantém o avatar sem indicador e sem bloquear a página.
 
 Constantes visuais:
 
@@ -2115,6 +2182,18 @@ Plano renderiza `calibration-card` na semana 1 e o Dashboard renderiza o mesmo c
 Calibração for a mais recente do Plano vigente; ambos consultam `getCurrentCalibration`,
 `retryCalibration` e `decideCalibration`, e aplicar recarrega a lista de planos.
 
+Na F09, `CoachUpdatesProvider` consulta `GET /coach/updates` ao montar, ao trocar de rota e ao
+recuperar foco/visibilidade da janela (só com `document.visibilityState === "visible"`), sem polling;
+respostas antigas são ignoradas por uma flag `active` e pela sequência de requisições, e qualquer falha fixa `hasUnread` em falso. O
+`coach-shortcut` fica oculto em `/coach/chat` e o clique abre `/coach/chat` sem marcar nada. O
+`weekly-review-card` chama `markSeen` com `kind: "weekly_review"` quando `review.content` é exibido
+na semana expandida, com assinatura de `status`, `content`, `metrics`, `proposals` e `lateActivities`
+(o Dashboard e `/weekly-reviews/latest` não marcam); o detalhe da corrida marca `kind: "insight"`
+quando `insight.content` é renderizado, sem marcar `pending`/`failed` sem texto; o feed de insights
+marca em uma única chamada os itens retornados com `content` não nulo. O `markSeen` usa a resposta de
+`markCoachUpdatesSeen` sem novo `GET`, é estável (`useCallback`) e captura a falha sem bloquear a
+tela; falha ao consultar oculta o indicador e mantém o avatar navegável.
+
 ---
 
 ## 18. Verificação, scripts e testes
@@ -2157,7 +2236,8 @@ corrigir sem pedido explícito.
 ### 18.3 Testes existentes
 
 - Backend: specs unitários por módulo, com destaque para `training-plans`, `coach`, `activity-matcher`, `health`, `achievements`, `adherence`, `activity-features` e `health-guidance`.
-- Frontend: não há suíte de testes automatizados no repositório.
+- Frontend: não há suíte de testes automatizados no repositório; a F09-T02 mantém a prova de frontend
+  por `npx tsc --noEmit` e pelo roteiro manual da spec §8.3.
 
 ### 18.4 Pipelines GitHub Actions
 
@@ -2254,6 +2334,11 @@ cria a entidade `plan_calibrations` (§19.2) e rotas autenticadas sob `/training
 entidade nova; o `calibration-card` segue o molde de componente reutilizável do design system sem
 página nova (§19.3 para o molde de página, não aplicável aqui).
 
+A F09 entregou no backend as rotas `GET /coach/updates` e `POST /coach/updates/seen` (§19.1) e a
+entidade `coach_update_marks` (§19.2), e no frontend o `coach-shortcut` (§17.5), que segue o molde de
+componente reutilizável do design system, sem página, item de sidebar ou regra de IA nova; o consumo
+das rotas fica em `coach-updates.ts` (§17.3) e no `CoachUpdatesProvider` (§17.6).
+
 ---
 
 ## 20. Lacunas e cuidados conhecidos
@@ -2296,7 +2381,9 @@ página nova (§19.3 para o molde de página, não aplicável aqui).
 - **Exclusão da meta apaga histórico**: por desenho do PRD, excluir a meta remove também as semanas passadas e o histórico de balanços, propostas e decisões daquele plano; não há arquivo nem retenção.
 - **Benchmark e extração (F07-T03, entregue)**: a extração do trecho de 3 km depende de voltas (`laps`) ou de atividade inteira com ~3 km; sem isso, o Benchmark anterior permanece e a pessoa recebe a orientação de repetir registrando a volta de 3 km. Abaixo de 12 anos a política de idade impede a Sessão de benchmark, e o plano fica conservador sem medição. `suffer_score` só existe quando o detalhe da atividade o traz (F07-T04).
 - **Calibração do plano (F07, planejado)**: o artefato nasce, atualiza e finaliza na leitura (sem cron), uma linha por plano da semana 1; a aplicação preserva semanas com `frozenAt` do F06 e só altera sessões futuras, então pode deixar uma semana congelada fora do novo volume até a janela de congelamento acabar. Sem migration versionada, novas colunas/entidade dependem de `synchronize`.
-- **Avaliação do coach (F07-T02, entregue)**: a prévia não é persistida e o resumo de IA é a única parte opcional; o timeout de 20 s pode adiar a resposta quando o fornecedor está lento, caindo no texto fixo e no plano conservador. Não há orçamento por atleta para essa chamada premium.
+- **Avaliação do coach (F07, planejado)**: a prévia não é persistida e o resumo de IA é a única parte opcional; o timeout de 20 s pode adiar a resposta quando o fornecedor está lento, caindo no texto fixo e no plano conservador. Não há orçamento por atleta para essa chamada premium.
+- **Novidade do coach (F09, backend entregue)**: o primeiro acesso bem-sucedido define o baseline, inclusive o que foi gerado enquanto a rota de novidade estava indisponível. `GET /coach/updates` recalcula métricas e versões dos balanços do plano vigente e dos insights concluídos a cada chamada, sem cache, e consulta as atividades da semana por revisão. `POST /coach/updates/seen` marca a versão vigente no servidor: uma geração concorrente entre a tela e a marcação pode marcar como visto um conteúdo que o atleta ainda não viu. A nova entidade/coluna segue sem migration versionada.
+- **Atalho do coach (F09, entregue)**: o indicador só atualiza na montagem/troca de rota/foco/visibilidade e pela resposta de marcar visto, sem polling nem push; conteúdo gerado em background aparece na próxima atualização. Falha ao consultar mantém o indicador oculto e o avatar navegável; falha ao marcar não apaga o conteúdo exibido nem bloqueia a tela.
 
 ---
 
