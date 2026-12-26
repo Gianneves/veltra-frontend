@@ -28,6 +28,7 @@ import {
   type ReturnSessionFollowUp,
 } from "@/components/ui/return-session-card";
 import { WeeklyReviewCard } from "@/components/ui/weekly-review-card";
+import { CalibrationCard } from "@/components/ui/calibration-card";
 import { getActiveGuidanceReport } from "@/lib/api/health-guidance";
 import type { GuidanceReport, HealthPolicy } from "@/lib/api/types";
 import {
@@ -477,6 +478,12 @@ function TrainingPlanContent() {
   const pastPlans = plans.filter((p) => isPastWeek(p.weekStart));
   const hasFuturePlans = plans.some((p) => !isPastWeek(p.weekStart));
   const currentPlan = plans.find((p) => isCurrentWeek(p.weekStart));
+  const weekOnePlanId =
+    [...plans].sort(
+      (a, b) =>
+        dayTimestamp(parseWeekStart(a.weekStart)) -
+        dayTimestamp(parseWeekStart(b.weekStart)),
+    )[0]?.id ?? null;
   const visiblePlans =
     showHistory || !hasFuturePlans ? plans : plans.filter((p) => !isPastWeek(p.weekStart));
 
@@ -843,6 +850,7 @@ function TrainingPlanContent() {
 
               {isExpanded && (
                 <div className="px-5 pb-5">
+                  {plan.id === weekOnePlanId && <CalibrationCard />}
                   {!isFuture && <WeeklyReviewCard weekStart={plan.weekStart} />}
                   {plan.frozenAt && (
                     <div className="mb-4 rounded-xl border border-primary/20 bg-primary/5 p-4">

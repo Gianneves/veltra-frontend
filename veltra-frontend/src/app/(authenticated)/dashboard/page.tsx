@@ -25,6 +25,7 @@ import { getHealthOverview } from "@/lib/api/health";
 import { getPlanByWeek, getTrainingPlan } from "@/lib/api/training";
 import { getWeeklyStats } from "@/lib/api/analytics";
 import { getLatestWeeklyReview } from "@/lib/api/weekly-reviews";
+import { CalibrationCard } from "@/components/ui/calibration-card";
 import {
   STATE_LABELS,
   statusTone,
@@ -209,6 +210,8 @@ export default function DashboardPage() {
         title={`Olá, ${user?.name?.split(" ")[0] ?? "Corredor"}!`}
         subtitle="Resumo da sua semana de treinos"
       />
+
+      <CalibrationCard className="mb-6" />
 
       {health && health.age === null && (
         <Link
