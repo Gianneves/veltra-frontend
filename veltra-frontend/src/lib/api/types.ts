@@ -113,7 +113,8 @@ export type TrainingSessionType =
   | "long_run"
   | "rest"
   | "recovery"
-  | "race";
+  | "race"
+  | "benchmark";
 
 export interface TrainingSession {
   id: string;
@@ -195,10 +196,92 @@ export interface Goal {
   runDays?: string[];
   longRunDay?: string;
   threeKmTime: number;
+  threeKmVerifiedAt?: string | null;
+  benchmarkRetryAt?: string | null;
   targetTime?: number | null;
   longestRunDistance?: number;
   longestRunTime?: number;
   milestones: Milestone[];
+}
+
+export type AssessmentCode =
+  | "BENCHMARK_INCONSISTENT"
+  | "RACE_TARGET_AGGRESSIVE"
+  | "RACE_TARGET_IMPROBABLE"
+  | "LONGEST_RUN_DECLARED"
+  | "TRAINING_DAYS";
+
+export type AssessmentChoice = "conservative" | "keep";
+
+export interface AssessmentChoiceInput {
+  code: AssessmentCode | string;
+  choice: AssessmentChoice;
+}
+
+export interface RecentBestEffort {
+  distanceKm: number;
+  timeSeconds: number;
+  paceSecondsPerKm: number;
+  source: "laps" | "activity" | "benchmark";
+  achievedAt?: string | null;
+}
+
+export interface GoalAssessmentEvidence {
+  recentBestEfforts: RecentBestEffort[];
+  recentForm: {
+    windowStart: string;
+    windowEnd: string;
+    weeks: number;
+    hasData: boolean;
+    runs: number;
+    weeklyKm: number;
+    peakWeeklyKm: number;
+    runsPerWeek: number;
+    longestKm: number;
+  } | null;
+  declaredBenchmark: { timeSeconds: number } | null;
+  verifiedBenchmark: { timeSeconds: number; verifiedAt: string } | null;
+  declaredLongestRun: {
+    distanceKm: number;
+    timeSeconds: number | null;
+  } | null;
+  demonstratedLongestRun: {
+    distanceKm: number;
+    timeSeconds: number | null;
+    achievedAt: string | null;
+  } | null;
+  level: "beginner" | "novice" | "intermediate" | "advanced";
+  weeksToGoal: number | null;
+}
+
+export interface GoalInconsistency {
+  code: AssessmentCode | string;
+  message: string;
+  declared: Record<string, unknown>;
+  conservative: Record<string, unknown>;
+}
+
+export interface GoalAssessment {
+  coachAvailable: boolean;
+  summary: string;
+  evidence: GoalAssessmentEvidence;
+  inconsistencies: GoalInconsistency[];
+}
+
+export interface GoalSavePayload {
+  title: string;
+  targetDistance: number;
+  targetDate: string;
+  startDate?: string | null;
+  discipline: string;
+  threeKmTime: number;
+  targetTime?: number | null;
+  longestRunDistance?: number;
+  longestRunTime?: number;
+  runDays?: string[];
+  longRunDay?: string;
+  daysPerWeek?: number;
+  assessmentChoices?: AssessmentChoiceInput[];
 }
 
 export interface Milestone {

@@ -6,12 +6,25 @@ import { Header } from "@/components/header";
 import { PerformanceCard } from "@/components/ui/performance-card";
 import { DataDisplay } from "@/components/ui/data-display";
 import { Button } from "@/components/ui/button";
-import { getGoals, createGoal, updateGoal, deleteGoal } from "@/lib/api/goals";
+import {
+  assessGoal,
+  getGoals,
+  createGoal,
+  updateGoal,
+  deleteGoal,
+} from "@/lib/api/goals";
 import { getHealthPolicy } from "@/lib/api/health";
 import { getTrainingPattern } from "@/lib/api/training";
 import { AlertTriangle, CheckCircle2, Circle, ChevronRight, ChevronLeft, Pencil, Trash2, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type { Goal, HealthPolicy, TrainingPattern } from "@/lib/api/types";
+import type {
+  AssessmentChoice,
+  Goal,
+  GoalAssessment,
+  GoalSavePayload,
+  HealthPolicy,
+  TrainingPattern,
+} from "@/lib/api/types";
 import {
   AlertDialog,
   AlertDialogTrigger,
@@ -78,10 +91,28 @@ function normalizeClockField(value: string, max: number): string {
   return String(n);
 }
 
+const LEVEL_LABELS: Record<string, string> = {
+  beginner: "Iniciante",
+  novice: "Novice",
+  intermediate: "Intermediário",
+  advanced: "Avançado",
+};
+
+const EFFORT_SOURCE_LABELS: Record<string, string> = {
+  laps: "voltas",
+  activity: "corrida inteira",
+  benchmark: "Benchmark verificado",
+};
+
+function formatKm(km: number): string {
+  return km.toFixed(1).replace(".", ",");
+}
+
 function StepIndicator({ step }: { step: number }) {
+  const labels = ["Meta", "Preferências", "Perfil", "Avaliação"];
   return (
-    <div className="flex items-center gap-2 mb-6">
-      {[1, 2, 3].map((s) => (
+    <div className="flex items-center gap-2 mb-6 flex-wrap">
+      {[1, 2, 3, 4].map((s) => (
         <div key={s} className="flex items-center gap-2">
           <div
             className={cn(
@@ -94,9 +125,9 @@ function StepIndicator({ step }: { step: number }) {
             {s}
           </div>
           <span className={cn("text-sm", s <= step ? "text-on-surface font-medium" : "text-on-surface-variant")}>
-            {s === 1 ? "Meta" : s === 2 ? "Preferências" : "Perfil"}
+            {labels[s - 1]}
           </span>
-          {s < 3 && <ChevronRight size={16} className="text-on-surface-variant" />}
+          {s < 4 && <ChevronRight size={16} className="text-on-surface-variant" />}
         </div>
       ))}
     </div>
@@ -107,6 +138,10 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
   const router = useRouter();
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
+  const [assessing, setAssessing] = useState(false);
+  const [assessment, setAssessment] = useState<GoalAssessment | null>(null);
+  const [assessmentError, setAssessmentError] = useState("");
+  const [choices, setChoices] = useState<Record<string, AssessmentChoice>>({});
 
   const [title, setTitle] = useState(goal?.title ?? "");
   const [distanceOption, setDistanceOption] = useState<number | null>(() => {
@@ -224,25 +259,68 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
     );
   };
 
-  const handleSubmit = async () => {
+  const buildGoalData = (): GoalSavePayload => ({
+    title,
+    targetDistance,
+    targetDate: new Date(`${targetDate}T12:00:00`).toISOString(),
+    startDate: cycleStart
+      ? new Date(`${cycleStart}T12:00:00`).toISOString()
+      : null,
+    discipline: discipline || title,
+    threeKmTime,
+    targetTime: targetTime ?? null,
+    longestRunDistance,
+    longestRunTime,
+    runDays,
+    longRunDay,
+    daysPerWeek: runDays.length,
+  });
+
+  const handleRequestAssessment = async () => {
+    if (!title || !targetDistance || !targetDate || !threeKmMinValid) return;
+    setStep(4);
+    setAssessing(true);
+    setAssessmentError("");
+    setAssessment(null);
+    setChoices({});
+
+    const result = await assessGoal({
+      ...buildGoalData(),
+      ...(goal ? { goalId: goal.id } : {}),
+    });
+
+    if (result.ok && result.assessment) {
+      setAssessment(result.assessment);
+      setChoices(
+        Object.fromEntries(
+          result.assessment.inconsistencies.map((item) => [
+            item.code,
+            "conservative" as AssessmentChoice,
+          ]),
+        ),
+      );
+    } else {
+      setAssessmentError(
+        result.message ??
+          "Não foi possível gerar a Avaliação do coach agora. Tente novamente.",
+      );
+    }
+    setAssessing(false);
+  };
+
+  const handleSave = async () => {
     if (!title || !targetDistance || !targetDate || !threeKmMinValid) return;
     setLoading(true);
 
-    const data = {
-      title,
-      targetDistance,
-      targetDate: new Date(`${targetDate}T12:00:00`).toISOString(),
-      startDate: cycleStart
-        ? new Date(`${cycleStart}T12:00:00`).toISOString()
-        : null,
-      discipline: discipline || title,
-      threeKmTime,
-      targetTime: targetTime ?? null,
-      longestRunDistance,
-      longestRunTime,
-      runDays,
-      longRunDay,
-      daysPerWeek: runDays.length,
+    const assessmentChoices = assessment
+      ? assessment.inconsistencies.map((item) => ({
+          code: item.code,
+          choice: choices[item.code] ?? ("conservative" as AssessmentChoice),
+        }))
+      : [];
+    const data: GoalSavePayload = {
+      ...buildGoalData(),
+      assessmentChoices,
     };
 
     try {
@@ -705,11 +783,241 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
             </Button>
             <Button
               variant="primary"
-              onClick={handleSubmit}
-              loading={loading}
-              disabled={!threeKmMinValid || ageBlocked}
+              onClick={handleRequestAssessment}
+              loading={assessing}
+              disabled={!threeKmMinValid || ageBlocked || assessing}
             >
-              {loading ? "Salvando..." : goal ? "Salvar Alterações" : "Salvar Meta e Gerar Plano"}
+              {assessing ? "Avaliando..." : "Avaliar Meta"}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {step === 4 && (
+        <div className="space-y-5">
+          <div className="rounded-xl border border-primary/30 bg-primary/5 p-4">
+            <div className="flex items-center gap-2">
+              <Sparkles size={18} className="text-primary shrink-0" />
+              <p className="font-sora text-sm font-semibold text-on-surface">
+                Avaliação do coach
+              </p>
+            </div>
+            {assessing && (
+              <p className="mt-2 text-sm text-on-surface-variant">
+                Analisando sua Meta com seus dados recentes...
+              </p>
+            )}
+            {!assessing && assessmentError && (
+              <div className="mt-2 space-y-2">
+                <p className="text-sm text-red-700">{assessmentError}</p>
+                <Button variant="ghost" onClick={handleRequestAssessment}>
+                  Tentar novamente
+                </Button>
+              </div>
+            )}
+            {!assessing && assessment && (
+              <div className="mt-2 space-y-3">
+                <p className="text-sm text-on-surface whitespace-pre-line">
+                  {assessment.summary}
+                </p>
+                {!assessment.coachAvailable && (
+                  <div className="rounded-lg border border-amber-300 bg-amber-50 p-3">
+                    <p className="text-xs text-on-surface">
+                      O coach está indisponível agora. As verificações de
+                      segurança foram aplicadas e você pode salvar com uma base
+                      conservadora.
+                    </p>
+                    <div className="mt-2">
+                      <Button variant="ghost" onClick={handleRequestAssessment}>
+                        Tentar novamente
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {!assessing && assessment && (
+            <>
+              <div className="rounded-xl bg-surface-container-highest p-4 space-y-3">
+                <p className="text-sm font-medium text-on-surface">
+                  Evidências consideradas
+                </p>
+                <ul className="text-sm text-on-surface-variant space-y-1">
+                  <li>
+                    Nível:{" "}
+                    {LEVEL_LABELS[assessment.evidence.level] ??
+                      assessment.evidence.level}
+                  </li>
+                  {assessment.evidence.weeksToGoal !== null && (
+                    <li>
+                      Semanas até a meta: {assessment.evidence.weeksToGoal}
+                    </li>
+                  )}
+                  {assessment.evidence.recentForm && (
+                    <li>
+                      {assessment.evidence.recentForm.hasData
+                        ? `Últimas 3 semanas: ${formatKm(assessment.evidence.recentForm.weeklyKm)} km/semana, ${assessment.evidence.recentForm.runs} corridas, longão de ${formatKm(assessment.evidence.recentForm.longestKm)} km (${formatKm(assessment.evidence.recentForm.runsPerWeek)}x por semana).`
+                        : "Sem corridas suficientes nas últimas 3 semanas."}
+                    </li>
+                  )}
+                  {assessment.evidence.declaredBenchmark && (
+                    <li>
+                      Benchmark declarado:{" "}
+                      {formatRaceTime(
+                        assessment.evidence.declaredBenchmark.timeSeconds,
+                      )}
+                    </li>
+                  )}
+                  {assessment.evidence.verifiedBenchmark && (
+                    <li>
+                      Benchmark verificado:{" "}
+                      {formatRaceTime(
+                        assessment.evidence.verifiedBenchmark.timeSeconds,
+                      )}{" "}
+                      em{" "}
+                      {new Date(
+                        assessment.evidence.verifiedBenchmark.verifiedAt,
+                      ).toLocaleDateString("pt-BR")}
+                    </li>
+                  )}
+                  {assessment.evidence.declaredLongestRun && (
+                    <li>
+                      Maior corrida declarada:{" "}
+                      {formatKm(
+                        assessment.evidence.declaredLongestRun.distanceKm,
+                      )}{" "}
+                      km
+                      {assessment.evidence.declaredLongestRun.timeSeconds
+                        ? ` em ${formatRaceTime(assessment.evidence.declaredLongestRun.timeSeconds)}`
+                        : ""}
+                    </li>
+                  )}
+                  {assessment.evidence.demonstratedLongestRun && (
+                    <li>
+                      Maior corrida demonstrada (90 dias):{" "}
+                      {formatKm(
+                        assessment.evidence.demonstratedLongestRun.distanceKm,
+                      )}{" "}
+                      km
+                      {assessment.evidence.demonstratedLongestRun.timeSeconds
+                        ? ` em ${formatRaceTime(assessment.evidence.demonstratedLongestRun.timeSeconds)}`
+                        : ""}
+                    </li>
+                  )}
+                </ul>
+
+                {assessment.evidence.recentBestEfforts.length > 0 ? (
+                  <div className="space-y-1">
+                    <p className="text-xs font-medium text-on-surface-variant">
+                      Melhores tempos recentes
+                    </p>
+                    <ul className="text-sm text-on-surface-variant space-y-1">
+                      {assessment.evidence.recentBestEfforts.map(
+                        (effort, index) => (
+                          <li
+                            key={`${effort.distanceKm}-${effort.source}-${index}`}
+                          >
+                            {effort.distanceKm} km ·{" "}
+                            {formatRaceTime(effort.timeSeconds)} ·{" "}
+                            {formatPace(effort.paceSecondsPerKm)}/km ·{" "}
+                            {EFFORT_SOURCE_LABELS[effort.source] ??
+                              effort.source}
+                          </li>
+                        ),
+                      )}
+                    </ul>
+                  </div>
+                ) : (
+                  <p className="text-xs text-on-surface-variant">
+                    Sem Melhores tempos recentes nos últimos 90 dias.
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-3">
+                <p className="text-sm font-medium text-on-surface">
+                  Inconsistências
+                </p>
+                {assessment.inconsistencies.length === 0 ? (
+                  <p className="text-sm text-on-surface-variant">
+                    Nenhuma inconsistência encontrada.
+                  </p>
+                ) : (
+                  assessment.inconsistencies.map((item) => {
+                    const selected = choices[item.code] ?? "conservative";
+                    return (
+                      <div
+                        key={item.code}
+                        className="rounded-xl border border-surface-container-highest bg-surface-container-highest p-4"
+                      >
+                        <p className="text-sm text-on-surface">
+                          {item.message}
+                        </p>
+                        <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setChoices((prev) => ({
+                                ...prev,
+                                [item.code]: "conservative",
+                              }))
+                            }
+                            className={cn(
+                              "rounded-xl border-2 px-3 py-2 text-sm font-medium transition-colors",
+                              selected === "conservative"
+                                ? "border-primary bg-primary text-on-primary"
+                                : "border-surface-container-highest bg-surface-container-low text-on-surface hover:border-primary",
+                            )}
+                          >
+                            usar o valor conservador
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setChoices((prev) => ({
+                                ...prev,
+                                [item.code]: "keep",
+                              }))
+                            }
+                            className={cn(
+                              "rounded-xl border-2 px-3 py-2 text-sm font-medium transition-colors",
+                              selected === "keep"
+                                ? "border-primary bg-primary text-on-primary"
+                                : "border-surface-container-highest bg-surface-container-low text-on-surface hover:border-primary",
+                            )}
+                          >
+                            manter meu valor
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </>
+          )}
+
+          <div className="flex justify-between">
+            <Button
+              variant="ghost"
+              onClick={() => setStep(3)}
+              disabled={loading || assessing}
+            >
+              <ChevronLeft size={18} /> Voltar
+            </Button>
+            <Button
+              variant="primary"
+              onClick={handleSave}
+              loading={loading}
+              disabled={!threeKmMinValid || ageBlocked || assessing}
+            >
+              {loading
+                ? "Salvando..."
+                : goal
+                  ? "Salvar Alterações"
+                  : "Salvar Meta e Gerar Plano"}
             </Button>
           </div>
         </div>
@@ -871,7 +1179,26 @@ function GoalDisplay({
                 <span className="text-sm font-medium text-on-surface">{goal.longRunDay}</span>
               </div>
             )}
+            <div className="flex justify-between">
+              <span className="text-sm text-on-surface-variant">Benchmark de 3 km</span>
+              <span className="text-sm font-medium text-on-surface">
+                {formatRaceTime(goal.threeKmTime)}
+                {goal.threeKmVerifiedAt
+                  ? ` · verificado em ${new Date(goal.threeKmVerifiedAt).toLocaleDateString("pt-BR")}`
+                  : " · declarado"}
+              </span>
+            </div>
           </div>
+          {goal.benchmarkRetryAt && (
+            <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-3">
+              <p className="flex items-start gap-2 text-xs text-on-surface">
+                <AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-600" />
+                Não encontrei o trecho de 3 km forte na sua atividade. Registre a
+                volta de 3 km no relógio e repita a Sessão de benchmark para eu
+                atualizar seu Benchmark de 3 km.
+              </p>
+            </div>
+          )}
         </PerformanceCard>
       </div>
 

@@ -2,29 +2,73 @@
 
 import { api } from "./client";
 import { mockGoals } from "./mock";
-import type { Goal } from "./types";
+import type {
+  Goal,
+  GoalAssessment,
+  GoalSavePayload,
+} from "./types";
 
 const USE_MOCK = false;
+
+export interface GoalAssessmentResult {
+  ok: boolean;
+  assessment?: GoalAssessment;
+  code?: string;
+  message?: string;
+}
 
 export async function getGoals(): Promise<Goal[]> {
   if (USE_MOCK) return Promise.resolve(mockGoals);
   return api.get<Goal[]>("/goals");
 }
 
-export async function createGoal(data: {
-  title: string;
-  targetDistance: number;
-  targetDate: string;
-  startDate?: string | null;
-  discipline: string;
-  threeKmTime: number;
-  targetTime?: number | null;
-  longestRunDistance?: number;
-  longestRunTime?: number;
-  runDays?: string[];
-  longRunDay?: string;
-  daysPerWeek?: number;
-}): Promise<Goal | null> {
+export async function assessGoal(
+  data: GoalSavePayload & { goalId?: string },
+): Promise<GoalAssessmentResult> {
+  if (USE_MOCK) {
+    return {
+      ok: true,
+      assessment: {
+        coachAvailable: true,
+        summary:
+          "Revisei sua Meta com os seus dados recentes. Está tudo coerente com o seu histórico — confirme para gerar o plano.",
+        evidence: {
+          recentBestEfforts: [],
+          recentForm: null,
+          declaredBenchmark: null,
+          verifiedBenchmark: null,
+          declaredLongestRun: null,
+          demonstratedLongestRun: null,
+          level: "beginner",
+          weeksToGoal: null,
+        },
+        inconsistencies: [],
+      },
+    };
+  }
+  try {
+    const assessment = await api.post<GoalAssessment>(
+      "/goals/assessment",
+      data,
+    );
+    return { ok: true, assessment };
+  } catch (err) {
+    const error = (
+      typeof err === "object" && err !== null ? err : {}
+    ) as { code?: unknown; message?: unknown };
+    return {
+      ok: false,
+      code: typeof error.code === "string" ? error.code : undefined,
+      message:
+        typeof error.message === "string" && error.message.length > 0
+          ? error.message
+          : "Não foi possível gerar a Avaliação do coach agora. Tente novamente.",
+    };
+  }
+}
+
+export async function createGoal(data: GoalSavePayload): Promise<Goal | null> {
+  if (USE_MOCK) return Promise.resolve(mockGoals[0] ?? null);
   try {
     return await api.post<Goal>("/goals", data);
   } catch (err) {
@@ -33,7 +77,10 @@ export async function createGoal(data: {
   }
 }
 
-export async function updateGoal(id: string, data: Partial<Goal>): Promise<Goal | null> {
+export async function updateGoal(
+  id: string,
+  data: GoalSavePayload,
+): Promise<Goal | null> {
   try {
     return await api.put<Goal>(`/goals/${id}`, data);
   } catch {
