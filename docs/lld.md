@@ -241,7 +241,7 @@ do plano (`§9`).
 | `planId` | FK training_plans | `ON DELETE CASCADE`. |
 | `day` | varchar | `Dom`…`Sáb`. |
 | `dayOrder` | int default 0 | Seg=0 … Dom=6. |
-| `type` | varchar | `easy`, `interval`, `tempo`, `fartlek`, `long_run`, `rest`, `recovery`, `race`, `benchmark` (F07, planejado). |
+| `type` | varchar | `easy`, `interval`, `tempo`, `fartlek`, `long_run`, `rest`, `recovery`, `race`, `benchmark`. |
 | `plannedDistance` | double precision | Metros. |
 | `plannedPace` | double precision | Segundos/km. |
 | `notes` | varchar nullable | Descrição do treino. |
@@ -350,6 +350,7 @@ relatos ao longo do tempo. Sem `CHECK`: `status` e `risk` são `varchar` validad
 - `training_plans.frozenAt`/`frozenReason` (F06, entregue na T06) só são gravados pelo congelamento; nenhuma outra operação os escreve. O congelamento não apaga sessões nem muda dia, tipo, pace ou conclusão.
 - `plan_calibrations` (F07, planejado) é 1:0..1 com o plano da semana 1 (`planId` único) e cascateia com ele; excluir a Meta remove o plano e a calibração sem limpeza manual. `content` é a proposta, não muda sessões; a aplicação recalcula sobre as sessões existentes na transação (`§8.16`). `weekStart` é copiado do plano.
 - `activities.suffer_score` (F07, planejado) existe só quando o detalhe da atividade o trouxe; upsert nunca apaga o valor com `null`/`undefined`, e a ausência é tratada como falta de evidência.
+- `training_sessions.type` aceita `benchmark` sem coluna nova; ao vincular a atividade, a extração do trecho de 3 km atualiza `goals.threeKmTime`, `threeKmVerifiedAt` e limpa `benchmarkRetryAt`, ou grava `benchmarkRetryAt` e a nota fixa nas notas da sessão (`§8.15`).
 - `goals.threeKmVerifiedAt` distingue Benchmark verificado pela Sessão de benchmark do declarado; `benchmarkRetryAt` registra a última tentativa concluída sem trecho de 3 km identificável e é limpo no sucesso (`§8.15`). As colunas já existem na entidade `Goal`; o preenchimento pela Sessão de benchmark entra na T03.
 
 ---
@@ -845,9 +846,11 @@ teto semanal; `capSessionDistanceMeters` também usa o `maxLongRunKm` da idade c
 - Qualidade principal limitada a 20% do volume semanal (`qualityMainScale`).
 - Deload reduz qualidade para 60% quando o treino não vem do histórico.
 - Toda sessão de treino (exceto `race` e a Sessão de benchmark) respeita a guarda de salto de sessão
-  única de §8.4; a Sessão de benchmark (F07, planejado — T03) substitui a qualidade principal da
+  única de §8.4; a Sessão de benchmark (F07-T03, entregue) substitui a qualidade principal da
   semana 1, não cria sessão extra e seu volume total entra em `plannedWeeklyKm`; composição e
   política de idade em §8.15. O ajuste de volume (§8.10) não corta a Sessão de benchmark.
+  `zoneForSessionType('benchmark')` devolve `Z4`; as notas recebem os três blocos, pace e zona/FC
+  quando há FC máxima. `QUALITY_SESSION_TYPES` inclui `benchmark`.
 - Notas recebem zona de FC (`easy/recovery/long_run` → Z2; `tempo/fartlek` → Z3; `interval/race` → Z4) e faixa de bpm quando há FC máxima.
 - Notas finais são truncadas em 500 caracteres ao receber dicas da IA.
 
@@ -916,6 +919,7 @@ grava o vínculo — repete a guarda antes de qualquer escrita.
    - `matchMethod` (`auto`/`ai`/`manual`)
    - `matchedAt`
    - dispara `VolumeAdjustmentService.adjustForOvershoot`.
+   - se a sessão é `benchmark`, aplica a extração do trecho de 3 km e atualiza o `Goal` (§8.15).
 
 ### 8.10 Ajuste de volume por excesso
 
@@ -931,6 +935,7 @@ grava o vínculo — repete a guarda antes de qualquer escrita.
   - `recovery` / `easy` (prioridade 0)
   - `long_run` (1)
   - `interval` / `tempo` / `fartlek` (2)
+- `race` e `benchmark` ficam fora do corte e continuam no volume projetado (`§8.15`).
 - Pisos:
   - longão: 60% do planejado, mínimo 3 km;
   - qualidade: até 10% de corte;
@@ -1058,7 +1063,7 @@ Na validação de uma proposta `return_session`, resolvida por
    `kind = return_session`; recusa da edição mantém plano, status, vínculo e decisões. Se a sessão
    for removida ou convertida em `rest`, a leitura fecha o relato em `closed`.
 
-### 8.15 Sessão de benchmark (F07, planejado)
+### 8.15 Sessão de benchmark (F07-T03, entregue)
 
 - **Quando nasce:** na semana 1, no lugar da qualidade principal, quando `!profile.recentForm.hasData`
   ou quando o nível é `beginner`/`novice`, o Benchmark declarado está inconsistente com os Melhores
@@ -1082,6 +1087,14 @@ Na validação de uma proposta `return_session`, resolvida por
   3 km. O vínculo em si não muda.
 - **Efeito nos próximos cálculos:** Benchmark verificado entra como evidência de VDOT (`§8.3`) e a
   Calibração (`§8.16`) recalcula com ele; Benchmark declarado nunca acelera paces.
+- **Implementação (F07-T03):** `plan-methodology.ts` expõe `benchmarkCompositionForAge` (6,5 km
+  padrão; 4,5 km para 12–13 anos; `null` abaixo de 12 anos) e a geração substitui o papel
+  `quality1` da semana 1 mantendo a qualidade secundária. `recent-evidence.ts` expõe
+  `extractBenchmarkThreeKm` (voltas contíguas de 2,85–3,15 km com última volta proporcional ou
+  atividade inteira sem voltas, descarte de pace fora de 150–600 s/km, menor tempo normalizado para
+  3.000 m) e `BENCHMARK_RETRY_NOTE`. `ActivityMatcherService` resolve a Meta por `planId` + `userId`
+  no vínculo (auto, IA, manual, webhook, resync ou backfill) e grava o resultado no `Goal`;
+  `VolumeAdjustmentService` trata `benchmark` como `race` (fora do corte automático).
 
 ### 8.16 Calibração do plano (F07, planejado)
 
@@ -1466,7 +1479,7 @@ Métricas. Calculadas em toda leitura por construtor puro, a partir do banco, nu
 | --- | --- |
 | Planejado e realizado | Volume planejado da soma das sessões não-descanso (metros) e realizado das atividades de corrida (`RUN_SPORTS`) com `start_date` em `[weekStart, weekEnd)`; `rest` não entra. |
 | Sessões | `plannedSessions` e `completedSessions` contam sessões não-descanso. |
-| Longão e qualidade | Sessão `long_run` e sessões `interval`/`tempo`/`fartlek`, mais `benchmark` (F07, planejado) como qualidade: `done` quando `completed` e a aderência de `assessAdherence` é `no_plano`/`proximo`, `swapped` quando `diferente`, `missed` quando não concluída com a semana encerrada e `pending` enquanto a semana está aberta. Aderência ausente ou zero em sessão concluída conta como `done`. |
+| Longão e qualidade | Sessão `long_run` e sessões `interval`/`tempo`/`fartlek`, mais `benchmark` como qualidade: `done` quando `completed` e a aderência de `assessAdherence` é `no_plano`/`proximo`, `swapped` quando `diferente`, `missed` quando não concluída com a semana encerrada e `pending` enquanto a semana está aberta. Aderência ausente ou zero em sessão concluída conta como `done`. |
 | Pace | Razão entre tempo e distância das sessões pareadas, ponderada por km; `planned` usa a distância planejada e `actual` a realizada. `null` sem sessão pareada. |
 | Atividades extras | Corridas da semana sem vínculo com sessão; entram no volume realizado e são contadas à parte. |
 | Semana vazia / sem corrida | `noRuns` quando não há atividade de corrida na janela; `noRunSessions` quando o plano não tem sessão de corrida. |
@@ -2012,7 +2025,7 @@ Componentes em `src/components/ui`:
 
 Constantes visuais:
 
-- `training-display.ts`: `typeColors`, `typeLabels`, `typeIcons`, `DAY_ORDER`; inclui `benchmark` (F07, planejado) com rótulo "Sessão de benchmark".
+- `training-display.ts`: `typeColors`, `typeLabels`, `typeIcons`, `DAY_ORDER`; inclui `benchmark` com rótulo "Sessão de benchmark".
 - `achievement-display.ts`: categorias, badges, progresso.
 - `format.ts`: pace, tempo, distância, datas e números em pt-BR.
 
@@ -2060,11 +2073,12 @@ o estado de coach indisponível aparece com "Tentar novamente" e não bloqueia o
 confirmação envia `assessmentChoices` (padrão conservador) na criação/edição. Nenhuma página,
 componente, item de sidebar ou rascunho novo.
 
-Na F07 (planejado — T03/T05/T06), o Plano renderiza `calibration-card` na semana 1 e o Dashboard
-renderiza o mesmo cartão enquanto a Calibração for a mais recente do Plano vigente; ambos consultam
-`getCurrentCalibration`, `retryCalibration` e `decideCalibration`, e aplicar recarrega a lista de
-planos. A Sessão de benchmark usa o rótulo/cor/ícone de `training-display.ts` nas sessões
-existentes; o aviso de repetição aparece nas notas da sessão e no estado do Goal.
+Na F07, a Sessão de benchmark (T03, entregue) usa o rótulo/cor/ícone de `training-display.ts` nas
+sessões existentes; o aviso de repetição aparece nas notas da sessão e no estado do Goal, que exibe
+Benchmark declarado/verificado e a data de verificação/reenvio. Na F07 (planejado — T05/T06), o
+Plano renderiza `calibration-card` na semana 1 e o Dashboard renderiza o mesmo cartão enquanto a
+Calibração for a mais recente do Plano vigente; ambos consultam `getCurrentCalibration`,
+`retryCalibration` e `decideCalibration`, e aplicar recarrega a lista de planos.
 
 ---
 
@@ -2243,7 +2257,7 @@ página nova (§19.3 para o molde de página, não aplicável aqui).
 - **Sem migration (F06)**: `discomfort_reports` e as colunas `frozenAt`/`frozenReason` não têm migration versionada; desenvolvimento depende de `synchronize` e produção continua bloqueada pela lacuna de migrations.
 - **Planos órfãos antigos**: planos e revisões deixados por exclusões de meta anteriores à exclusão transacional continuam no banco; ficam apenas ocultos pelo plano vigente (`F05-T07`) — fora de `GET /training-plans`, sem resolver balanço (`no_plan`/`NO_PLAN`), fora de `latest` e sem disparar IA —, sem limpeza única nesta entrega.
 - **Exclusão da meta apaga histórico**: por desenho do PRD, excluir a meta remove também as semanas passadas e o histórico de balanços, propostas e decisões daquele plano; não há arquivo nem retenção.
-- **Benchmark e extração (F07, planejado)**: a extração do trecho de 3 km depende de voltas (`laps`) ou de atividade inteira com ~3 km; sem isso, o Benchmark anterior permanece e a pessoa recebe a orientação de repetir registrando a volta de 3 km. Abaixo de 12 anos a política de idade impede a Sessão de benchmark, e o plano fica conservador sem medição. `suffer_score` só existe quando o detalhe da atividade o traz.
+- **Benchmark e extração (F07-T03, entregue)**: a extração do trecho de 3 km depende de voltas (`laps`) ou de atividade inteira com ~3 km; sem isso, o Benchmark anterior permanece e a pessoa recebe a orientação de repetir registrando a volta de 3 km. Abaixo de 12 anos a política de idade impede a Sessão de benchmark, e o plano fica conservador sem medição. `suffer_score` só existe quando o detalhe da atividade o traz (T04 planejada).
 - **Calibração do plano (F07, planejado)**: o artefato nasce, atualiza e finaliza na leitura (sem cron), uma linha por plano da semana 1; a aplicação preserva semanas com `frozenAt` do F06 e só altera sessões futuras, então pode deixar uma semana congelada fora do novo volume até a janela de congelamento acabar. Sem migration versionada, novas colunas/entidade dependem de `synchronize`.
 - **Avaliação do coach (F07-T02, entregue)**: a prévia não é persistida e o resumo de IA é a única parte opcional; o timeout de 20 s pode adiar a resposta quando o fornecedor está lento, caindo no texto fixo e no plano conservador. Não há orçamento por atleta para essa chamada premium.
 
