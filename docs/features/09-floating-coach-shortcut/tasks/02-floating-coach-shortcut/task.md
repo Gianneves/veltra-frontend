@@ -1,6 +1,6 @@
 # 02: Atalho flutuante e indicador de novidade
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** exibir um avatar flutuante nas páginas autenticadas (exceto a tela do chat) que leva ao chat do coach e mostra um único indicador de novidade quando há Balanço semanal ou Insight novo/atualizado não visto, atualizando por navegação/foco/ações e marcando o conteúdo como visto apenas onde o texto aparece.
 
