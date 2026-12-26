@@ -17,6 +17,7 @@ import { getHealthPolicy } from "@/lib/api/health";
 import { getTrainingPattern } from "@/lib/api/training";
 import { AlertTriangle, CheckCircle2, Circle, ChevronRight, ChevronLeft, Pencil, Trash2, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { formatNumber } from "@/lib/format";
 import type {
   AssessmentChoice,
   Goal,
@@ -103,10 +104,6 @@ const EFFORT_SOURCE_LABELS: Record<string, string> = {
   activity: "corrida inteira",
   benchmark: "Benchmark verificado",
 };
-
-function formatKm(km: number): string {
-  return km.toFixed(1).replace(".", ",");
-}
 
 function StepIndicator({ step }: { step: number }) {
   const labels = ["Meta", "Preferências", "Perfil", "Avaliação"];
@@ -858,7 +855,7 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
                   {assessment.evidence.recentForm && (
                     <li>
                       {assessment.evidence.recentForm.hasData
-                        ? `Últimas 3 semanas: ${formatKm(assessment.evidence.recentForm.weeklyKm)} km/semana, ${assessment.evidence.recentForm.runs} corridas, longão de ${formatKm(assessment.evidence.recentForm.longestKm)} km (${formatKm(assessment.evidence.recentForm.runsPerWeek)}x por semana).`
+                        ? `Últimas 3 semanas: ${formatNumber(assessment.evidence.recentForm.weeklyKm, 1)} km/semana, ${assessment.evidence.recentForm.runs} corridas, longão de ${formatNumber(assessment.evidence.recentForm.longestKm, 1)} km (${formatNumber(assessment.evidence.recentForm.runsPerWeek, 1)}x por semana).`
                         : "Sem corridas suficientes nas últimas 3 semanas."}
                     </li>
                   )}
@@ -885,8 +882,9 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
                   {assessment.evidence.declaredLongestRun && (
                     <li>
                       Maior corrida declarada:{" "}
-                      {formatKm(
+                      {formatNumber(
                         assessment.evidence.declaredLongestRun.distanceKm,
+                        1,
                       )}{" "}
                       km
                       {assessment.evidence.declaredLongestRun.timeSeconds
@@ -897,8 +895,9 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
                   {assessment.evidence.demonstratedLongestRun && (
                     <li>
                       Maior corrida demonstrada (90 dias):{" "}
-                      {formatKm(
+                      {formatNumber(
                         assessment.evidence.demonstratedLongestRun.distanceKm,
+                        1,
                       )}{" "}
                       km
                       {assessment.evidence.demonstratedLongestRun.timeSeconds
@@ -1190,9 +1189,9 @@ function GoalDisplay({
             </div>
           </div>
           {goal.benchmarkRetryAt && (
-            <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-3">
+            <div className="mt-4 rounded-xl border border-outline-variant bg-surface-container-high p-3">
               <p className="flex items-start gap-2 text-xs text-on-surface">
-                <AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-600" />
+                <AlertTriangle size={14} className="mt-0.5 shrink-0 text-primary" />
                 Não encontrei o trecho de 3 km forte na sua atividade. Registre a
                 volta de 3 km no relógio e repita a Sessão de benchmark para eu
                 atualizar seu Benchmark de 3 km.

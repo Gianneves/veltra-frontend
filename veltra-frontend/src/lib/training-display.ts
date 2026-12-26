@@ -7,7 +7,8 @@ export const typeColors: Record<string, string> = {
   rest: "bg-surface-container-highest text-on-surface-variant border-surface-container-highest",
   recovery: "bg-purple-100 text-purple-700 border-purple-200",
   race: "bg-red-100 text-red-700 border-red-200",
-  benchmark: "bg-sky-100 text-sky-700 border-sky-200",
+  benchmark:
+    "bg-secondary-container text-on-secondary-container border-secondary-fixed-dim",
 };
 
 export const typeLabels: Record<string, string> = {

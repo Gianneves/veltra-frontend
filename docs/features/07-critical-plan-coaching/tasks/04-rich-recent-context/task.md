@@ -1,6 +1,6 @@
 # 04: Contexto rico de corridas recentes
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** fazer o chat, o Balanço semanal, a revisão do plano e o Insight por corrida usarem o mesmo resumo rico das corridas recentes — frequência cardíaca, elevação, cadência, voltas, esforço relativo e Melhores tempos recentes — com postura crítica e tratando ausência de dado como falta de evidência.
 
