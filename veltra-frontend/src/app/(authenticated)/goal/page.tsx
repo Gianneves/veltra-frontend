@@ -809,7 +809,7 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
             )}
             {!assessing && assessmentError && (
               <div className="mt-2 space-y-2">
-                <p className="text-sm text-red-700">{assessmentError}</p>
+                <p className="text-sm text-error">{assessmentError}</p>
                 <Button variant="ghost" onClick={handleRequestAssessment}>
                   Tentar novamente
                 </Button>
@@ -821,7 +821,7 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
                   {assessment.summary}
                 </p>
                 {!assessment.coachAvailable && (
-                  <div className="rounded-lg border border-amber-300 bg-amber-50 p-3">
+                  <div className="rounded-lg border border-outline-variant bg-surface-container-high p-3">
                     <p className="text-xs text-on-surface">
                       O coach está indisponível agora. As verificações de
                       segurança foram aplicadas e você pode salvar com uma base
