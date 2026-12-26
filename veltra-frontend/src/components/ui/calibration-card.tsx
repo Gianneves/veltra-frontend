@@ -265,51 +265,46 @@ export function CalibrationCard({
     }
   };
 
-  const handleApply = async () => {
-    if (!view?.calibration) return;
-    setSubmittingDecision(true);
-    setDecisionError("");
-
-    const result = await decideCalibration(view.calibration.id, "applied");
-
-    if ("ok" in result) {
-      setDecisionError(
-        result.message ??
-          "Não foi possível aplicar a Calibração do plano. Tente novamente.",
-      );
-    } else {
-      setView(result);
-      setApplying(false);
-      setRejecting(false);
-      setReason("");
-      onApplied?.();
-    }
-    setSubmittingDecision(false);
-  };
-
-  const handleReject = async () => {
+  const submitDecision = async (
+    decision: "applied" | "rejected",
+    reasonText: string | undefined,
+    fallbackMessage: string,
+  ) => {
     if (!view?.calibration) return;
     setSubmittingDecision(true);
     setDecisionError("");
 
     const result = await decideCalibration(
       view.calibration.id,
-      "rejected",
-      reason.trim() || undefined,
+      decision,
+      reasonText,
     );
 
     if ("ok" in result) {
-      setDecisionError(
-        result.message ??
-          "Não foi possível registrar a recusa da Calibração do plano. Tente novamente.",
-      );
+      setDecisionError(result.message ?? fallbackMessage);
     } else {
       setView(result);
       setRejecting(false);
+      setApplying(false);
       setReason("");
+      if (decision === "applied") onApplied?.();
     }
     setSubmittingDecision(false);
   };
+
+  const handleApply = () =>
+    submitDecision(
+      "applied",
+      undefined,
+      "Não foi possível aplicar a Calibração do plano. Tente novamente.",
+    );
+
+  const handleReject = () =>
+    submitDecision(
+      "rejected",
+      reason.trim() || undefined,
+      "Não foi possível registrar a recusa da Calibração do plano. Tente novamente.",
+    );
 
   if (loading && !view) {
     return (

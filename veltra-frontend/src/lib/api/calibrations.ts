@@ -42,14 +42,24 @@ export async function decideCalibration(
       { decision, reason },
     );
   } catch (err) {
-    const apiError = err as ApiError;
+    const apiError = err as Partial<ApiError>;
+    const code =
+      typeof apiError.code === "string" ? apiError.code : undefined;
+    // O client devolve `statusText` quando o corpo não é JSON; só a mensagem
+    // de erro de regra (com `code`) em pt-BR deve prevalecer sobre o fallback.
+    const serverMessage =
+      code !== undefined &&
+      typeof apiError.message === "string" &&
+      apiError.message.length > 0
+        ? apiError.message
+        : undefined;
     return {
       ok: false,
       status: apiError.status,
-      code: apiError.code,
+      code,
       message:
-        apiError.message ??
-        (apiError.code ? DECISION_ERROR_MESSAGES[apiError.code] : undefined) ??
+        serverMessage ??
+        (code ? DECISION_ERROR_MESSAGES[code] : undefined) ??
         "Não foi possível registrar a decisão da Calibração do plano. Tente novamente.",
     };
   }
