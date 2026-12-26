@@ -1198,20 +1198,23 @@ nem tocar no plano; a decisão `rejected` alimenta a rejeição da métrica "Ace
 removido.
 
 Aplicação (`F07-T06`): `decision: "applied"` roda na mesma rota, escopada por `id + userId`, em
-transação que trava a linha da Calibração (`pessimistic_write`), depois cada plano alvo em ordem
-crescente de `weekStart` (`pessimistic_write`, sem `relations`) e só então lê as sessões do plano
-(plano → sessões, `§8.8`). O pacote é recalculado no estado atual (Meta, perfil/evidência incluindo
-o Benchmark verificado, idade e guarda de salto); a aplicação atualiza somente sessões alvo,
-preservando `day`, `dayOrder`, `type`, `completed`, vínculos, campos realizados e notas fora do
-diff — sessões alvo ausentes do diff (como `race` e `benchmark`) ficam intactas — e aplica
-`plannedDistance`/`plannedPace`/`notes` do diff. Revalida a política de idade no estado final
-(`§13.2`) sem `acknowledgeAgePolicy` (recusa `400 AGE_POLICY`) e grava `plannedWeeklyKm` de cada
-semana tocada como a soma das distâncias planejadas não-descanso do estado final. Só então marca
-`status = "applied"` e `decidedAt`; erro de regra (`AGE_POLICY`, `CALIBRATION_NOT_APPLICABLE` —
-inclusive plano/sessão alvo concorrente ou inexistente —, `CALIBRATION_NOT_READY`) ou erro da
-transação aborta sem alterar sessão nem gravar decisão, mantendo a Calibração `partial`/`final`
-para nova tentativa. O `content` persistido permanece o da proposta (auditoria) e `decisionReason`
-fica nulo em `applied`; a decisão `applied` alimenta o aceite da métrica "Aceite de proposta".
+transação que trava a linha da Calibração (`pessimistic_write`), depois cada plano do Plano vigente
+(semana 1 e semanas seguintes, inclusive congelados) em ordem crescente de `weekStart`
+(`pessimistic_write`, sem `relations`) e só então lê as sessões do plano (plano → sessões, `§8.8`).
+O pacote é recalculado no estado atual (Meta, perfil/evidência incluindo o Benchmark verificado,
+idade e guarda de salto); plano/sessão alvo da proposta que sumiu ou mudou de dono vira
+`400 CALIBRATION_NOT_APPLICABLE`. A aplicação atualiza somente sessões alvo, preservando `day`,
+`dayOrder`, `type`, `completed`, vínculos, campos realizados e notas fora do diff — sessões alvo
+ausentes do diff (como `race` e `benchmark`) ficam intactas — e aplica
+`plannedDistance`/`plannedPace`/`notes` do diff. Revalida a política de idade no estado final das
+semanas com sessão alvo (`§13.2`) sem `acknowledgeAgePolicy` (recusa `400 AGE_POLICY`) e grava
+`plannedWeeklyKm` de cada semana tocada como a soma das distâncias planejadas não-descanso do
+estado final. Só então marca `status = "applied"` e `decidedAt`; erro de regra (`AGE_POLICY`,
+`CALIBRATION_NOT_APPLICABLE` — inclusive plano/sessão alvo concorrente ou inexistente —,
+`CALIBRATION_NOT_READY`) ou erro da transação aborta sem alterar sessão nem gravar decisão,
+mantendo a Calibração `partial`/`final` para nova tentativa. O `content` persistido permanece o da
+proposta (auditoria) e `decisionReason` fica nulo em `applied`; a decisão `applied` alimenta o
+aceite da métrica "Aceite de proposta".
 
 Geração, atualização e finalização sob a trava `plan-calibration:attempt:<planId>` (`SET NX`, 60 s,
 liberada ao fim, `§16`), tolerante a Redis fora. O hash evita regerar com o mesmo insumo; a primeira
