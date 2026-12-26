@@ -102,6 +102,7 @@ export interface Activity {
   startDateLocal?: string | null;
   averageCadence?: number | null;
   maxWatts?: number | null;
+  sufferScore?: number | null;
   laps?: ActivityLap[] | null;
 }
 
