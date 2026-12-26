@@ -1,6 +1,6 @@
 # 06: Aplicação da Calibração do plano
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** aplicar a Calibração do plano inteira de uma vez, recalculando apenas as sessões futuras do restante do plano (paces, volume, longão e qualidade), preservando semana 1, dias/semanas passados, sessões concluídas, semanas congeladas, a data da Meta e a política de idade, e registrar a decisão `applied` que conta como aceite.
 
@@ -16,7 +16,7 @@
 
 ## Critérios de aceite
 
-- [ ] **CA1** · `POST /training-plans/calibration/:calibrationId/decision` com `decision: "applied"` roda em transação com a mesma ordem de trava plano → sessões do LLD §8.8, escopa por `id + userId` e tipa o erro de regra; recalcula o pacote no estado atual da Meta/plano/evidência/idade, atualiza somente sessões alvo (semana > semana 1, não-`rest`, não concluídas, data local ≥ hoje, plano sem `frozenAt`), preserva dia, tipo, `completed`, vínculos, campos realizados e notas não aplicáveis, e altera distância/pace/notas (e tipo quando a proposta de qualidade mudar) conforme o diff.
+- [ ] **CA1** · `POST /training-plans/calibration/:calibrationId/decision` com `decision: "applied"` roda em transação com a mesma ordem de trava plano → sessões do LLD §8.8, escopa por `id + userId` e tipa o erro de regra; recalcula o pacote no estado atual da Meta/plano/evidência/idade, atualiza somente sessões alvo (semana > semana 1, não-`rest`, não concluídas, data local ≥ hoje, plano sem `frozenAt`), preserva dia, tipo, `completed`, vínculos, campos realizados e notas não aplicáveis, e altera distância/pace/notas conforme o diff.
 - [ ] **CA2** · A aplicação recalcula paces, volume, longão e qualidade nas semanas futuras com a metodologia atual, reaplica a política de idade e a guarda de salto de sessão única, preserva `goal.targetDate`, `goal.targetDistance`, `goal.targetTime` e semanas com `frozenAt` do F06, e nunca altera a semana 1 nem dias/semanas passados ou sessões concluídas.
 - [ ] **CA3** · Depois de aplicar, `plannedWeeklyKm` de cada semana tocada é recalculado como a soma das distâncias planejadas não-descanso do estado final; a Calibração fica `applied` com `decidedAt`, não pode ser aplicada/rejeitada de novo (`CALIBRATION_DECIDED`), não nasce outra para a mesma semana 1 e a decisão alimenta o aceite da métrica "Aceite de proposta" (a rejeição já registrada em 05 alimenta a rejeição).
 - [ ] **CA4** · Erro de regra (`AGE_POLICY`, `CALIBRATION_NOT_APPLICABLE`, `CALIBRATION_NOT_READY`, sessão/plano inexistente ou concorrente) aborta a transação sem alterar nenhuma sessão nem gravar decisão, propaga o erro em pt-BR e mantém a Calibração disponível para nova tentativa; plano de outro atleta responde `404`, e plano removido pela exclusão da Meta não é recriado.

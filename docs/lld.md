@@ -363,7 +363,7 @@ atleta já visto ou capturado no baseline do primeiro acesso; conteúdo ainda n�
 - `weekly_reviews.decisions` guarda o retrato da proposta no momento da decisão; atualizar as propostas vigentes não apaga o que o atleta já decidiu. A geração substitui `proposals` e nunca escreve `decisions`, e a `key` muda quando a proposta é regerada porque o `generatedAt` entra no hash. `includedActivityIds` é o retrato das atividades da finalização e o único sinal disponível para a nota de atividade atrasada, porque `activities` não registra a data de chegada.
 - `discomfort_reports` guarda só metadados do relato; o texto livre e a orientação continuam em `coach_messages`, escopados pela conversa. A FK em cascata da conversa apaga o relato junto com o histórico. A classificação de risco (T02), as decisões (T03), o vínculo `returnSessionId` com fechamento na leitura (T04) e o acompanhamento da sessão concluída com `followUpMessageId`, `followUpAskedAt` e `followUpAnsweredAt` (T05) usam essas colunas; a pergunta fixa é uma linha em `coach_messages`, sem coluna nova.
 - `training_plans.frozenAt`/`frozenReason` (F06, entregue na T06) só são gravados pelo congelamento; nenhuma outra operação os escreve. O congelamento não apaga sessões nem muda dia, tipo, pace ou conclusão.
-- `plan_calibrations` (F07-T05) é 1:0..1 com o plano da semana 1 (`planId` único) e cascateia com ele; excluir a Meta remove o plano e a calibração sem limpeza manual. `content` é a proposta, não muda sessões; a aplicação transacional sobre as sessões existentes fica para a T06 (`§8.16`). `weekStart` é copiado do plano; `status` é validado no serviço e não tem `CHECK`. Sem migration versionada (`§20`).
+- `plan_calibrations` (F07-T05) é 1:0..1 com o plano da semana 1 (`planId` único) e cascateia com ele; excluir a Meta remove o plano e a calibração sem limpeza manual. `content` é a proposta registrada e não muda sessões; a aplicação transacional (`F07-T06`) recalcula o pacote no estado atual e altera somente as sessões alvo, mantendo o `content` como auditoria (`§8.16`). `weekStart` é copiado do plano; `status` é validado no serviço e não tem `CHECK`. Sem migration versionada (`§20`).
 - `coach_update_marks` (F09) guarda a última versão vista ou o baseline de cada Balanço semanal/Insight do atleta; `users.coachShortcutStartedAt` marca o primeiro acesso ao atalho. A impressão digital não é coluna do conteúdo: é recalculada a partir do que está visível no momento da consulta (`§11.13`), então métrica ou nota derivada que muda reacende o indicador sem alterar a linha do balanço. Marks de conteúdo que deixou de ser visível (plano fora do vigente, meta excluída, insight apagado) são ignorados e não contam como novidade.
 - `activities.suffer_score` (F07, planejado) existe só quando o detalhe da atividade o trouxe; upsert nunca apaga o valor com `null`/`undefined`, e a ausência é tratada como falta de evidência.
 - `training_sessions.type` aceita `benchmark` sem coluna nova; ao vincular a atividade, a extração do trecho de 3 km atualiza `goals.threeKmTime`, `threeKmVerifiedAt` e limpa `benchmarkRetryAt`, ou grava `benchmarkRetryAt` e a nota fixa nas notas da sessão (`§8.15`).
@@ -576,7 +576,7 @@ Arquivo principal: `src/training-plans/training-plans.service.ts` (~2 mil linhas
 | `POST /training-plans/regenerate` | Regenera a partir da meta ativa. |
 | `GET /training-plans/calibration` | F07-T05: visão da Calibração do plano da semana 1 do plano vigente; gera/atualiza/finaliza na leitura (`§8.16`). |
 | `POST /training-plans/calibration/retry` | F07-T05: nova tentativa de geração quando a Calibração falhou (e recomputa em `partial`); respeita a trava de 60 s (`§8.16`). |
-| `POST /training-plans/calibration/:calibrationId/decision` | F07-T05: rejeita a Calibração com motivo opcional; a decisão `applied` e a aplicação transacional entram na F07-T06 (`§8.16`). |
+| `POST /training-plans/calibration/:calibrationId/decision` | F07-T05/T06: rejeita ou aplica a Calibração; `applied` roda em transação com trava plano → sessões e recalcula somente as sessões alvo (`§8.16`). |
 | `PUT /training-plans/:planId/sessions/batch` | Atualização em lote (1–7 sessões). |
 | `PUT /training-plans/:planId/sessions/:sessionId/activity` | Vínculo manual. |
 | `PUT /training-plans/:planId/sessions/:sessionId` | Edição de uma sessão. |
@@ -933,6 +933,9 @@ ao lado anulável de um `LEFT JOIN`; as sessões são lidas em seguida, dentro d
    limpeza do individual.
 6. Grava `plannedWeeklyKm` do estado final.
 
+A aplicação da Calibração do plano (`§8.16`, F07-T06) reusa a mesma ordem de trava plano → sessões
+para cada plano alvo, depois de travar a linha da Calibração.
+
 ### 8.9 Pareamento de atividades
 
 `ActivityMatcherService`:
@@ -1136,7 +1139,7 @@ Na validação de uma proposta `return_session`, resolvida por
   `VolumeAdjustmentService` trata `benchmark` como `race` (fora do corte automático); no sucesso,
   a nota fixa de repetição é removida das sessões `benchmark` do mesmo plano.
 
-### 8.16 Calibração do plano (F07-T05; aplicação F07-T06)
+### 8.16 Calibração do plano (F07-T05 e F07-T06)
 
 Artefato: `plan_calibrations` (`§4.1`), uma linha por plano da semana 1 (`planId` único). O plano
 não muda antes de decisão do atleta (ADR-0002; HLD §9, item 7).
@@ -1162,8 +1165,8 @@ Estados derivados da visão (`GET /training-plans/calibration`):
 - `final`: primeira leitura após o domingo da semana 1 gerou o retrato final; `finalizedAt` e
   `content` não mudam mais. `partial`/`final` são aplicáveis enquanto o plano for o vigente e houver
   sessão futura alvo; `applicable` reflete isso.
-- `applied`/`rejected`: decisão registrada; não nasce outra Calibração para a semana 1. Na T05 só
-  `rejected` é gravado; `applied` entra na T06.
+- `applied`/`rejected`: decisão registrada; não nasce outra Calibração para a semana 1. `applied`
+  aplica o pacote e `rejected` só registra a decisão.
 - `failed`: erro na geração; grava `failed` com `content` e `inputHash` nulos, mensagem fixa em
   pt-BR no cartão e `POST .../retry` tenta de novo; a leitura não regenera automaticamente.
 
@@ -1182,10 +1185,11 @@ concluídas e semanas congeladas nunca entram no diff. Idade (`§13.2`) e guarda
 ordenadas) cobre Meta, perfil/evidência, semana 1 (sessões/atividades vinculadas), plano futuro alvo
 e política.
 
-Decisão (`POST /training-plans/calibration/:calibrationId/decision`, F07-T05): escopo `id + userId`
-(`404 CALIBRATION_NOT_FOUND`); aceita `rejected` com `reason` opcional de até 500 caracteres após
-`trim` (vazio vira `null`); valor/tipo inválido → `400 INVALID_CALIBRATION_DECISION`. Chave já
-decidida → `400 CALIBRATION_DECIDED`; estado sem proposta (`failed`/sem visão) →
+Decisão (`POST /training-plans/calibration/:calibrationId/decision`, F07-T05/T06): escopo
+`id + userId` (`404 CALIBRATION_NOT_FOUND`); aceita `applied` ou `rejected` com `reason` opcional
+de até 500 caracteres após `trim` (vazio vira `null`; em `applied` o motivo não é persistido);
+valor/tipo inválido → `400 INVALID_CALIBRATION_DECISION`. Chave já decidida →
+`400 CALIBRATION_DECIDED`; estado sem proposta (`failed`/sem visão) →
 `400 CALIBRATION_NOT_READY`; sem sessão futura ou plano não vigente →
 `400 CALIBRATION_NOT_APPLICABLE`. A rejeição roda em transação com trava `pessimistic_write` da
 linha da Calibração e grava `rejected`, `decisionReason` e `decidedAt` sem abrir transação de sessão
@@ -1193,12 +1197,21 @@ nem tocar no plano; a decisão `rejected` alimenta a rejeição da métrica "Ace
 `DELETE /goals/:id` remove plano e calibração em cascata; nenhum job em background recria para plano
 removido.
 
-Aplicação (`F07-T06, planejado`): a rota de decisão passa a aceitar `applied` e aplicar roda em
-transação com trava plano → sessões (`§8.8`), recalcula o pacote no estado atual, atualiza somente
-sessões alvo preservando dia/tipo/`completed`/vínculos/campos realizados, aplica idade (`§13.2`) e
-guarda de salto (`§8.4`), grava `plannedWeeklyKm` das semanas tocadas e só então marca `applied`;
-falha de regra aborta sem gravar decisão nem alterar o plano e a decisão `applied` alimenta o aceite
-da métrica "Aceite de proposta".
+Aplicação (`F07-T06`): `decision: "applied"` roda na mesma rota, escopada por `id + userId`, em
+transação que trava a linha da Calibração (`pessimistic_write`), depois cada plano alvo em ordem
+crescente de `weekStart` (`pessimistic_write`, sem `relations`) e só então lê as sessões do plano
+(plano → sessões, `§8.8`). O pacote é recalculado no estado atual (Meta, perfil/evidência incluindo
+o Benchmark verificado, idade e guarda de salto); a aplicação atualiza somente sessões alvo,
+preservando `day`, `dayOrder`, `type`, `completed`, vínculos, campos realizados e notas fora do
+diff — sessões alvo ausentes do diff (como `race` e `benchmark`) ficam intactas — e aplica
+`plannedDistance`/`plannedPace`/`notes` do diff. Revalida a política de idade no estado final
+(`§13.2`) sem `acknowledgeAgePolicy` (recusa `400 AGE_POLICY`) e grava `plannedWeeklyKm` de cada
+semana tocada como a soma das distâncias planejadas não-descanso do estado final. Só então marca
+`status = "applied"` e `decidedAt`; erro de regra (`AGE_POLICY`, `CALIBRATION_NOT_APPLICABLE` —
+inclusive plano/sessão alvo concorrente ou inexistente —, `CALIBRATION_NOT_READY`) ou erro da
+transação aborta sem alterar sessão nem gravar decisão, mantendo a Calibração `partial`/`final`
+para nova tentativa. O `content` persistido permanece o da proposta (auditoria) e `decisionReason`
+fica nulo em `applied`; a decisão `applied` alimenta o aceite da métrica "Aceite de proposta".
 
 Geração, atualização e finalização sob a trava `plan-calibration:attempt:<planId>` (`SET NX`, 60 s,
 liberada ao fim, `§16`), tolerante a Redis fora. O hash evita regerar com o mesmo insumo; a primeira
@@ -1947,7 +1960,8 @@ não-descanso; a qualidade conta as sessões `interval`, `tempo`, `fartlek` e `b
 teto relativo. `acknowledgeAgePolicy` cobre apenas a distância por sessão; volume e qualidade são
 recusados mesmo com a ciência. Sem `birthDate`, nenhum limite de idade é aplicado. A Sessão de
 benchmark reduz sua composição para caber na política e é omitida abaixo de 12 anos (`§8.15`). A
-aplicação da Calibração do plano (F07-T06, planejado) revalida a política no estado final (`§8.16`).
+aplicação da Calibração do plano (F07-T06) revalida a política no estado final sem
+`acknowledgeAgePolicy` (`§8.16`).
 
 Na F06, a sessão de retorno (T04) valida a distância de 3 km com a mesma `assessDistanceForAge` e
 recusa com `AGE_CAP` antes de virar proposta; o congelamento (T06, entregue) só reduz volume e não
@@ -2096,7 +2110,7 @@ Módulos por domínio:
 - `training.ts`: `updateSession`, `applySessionChange` e `applySessionsBatch` devolvem `{ ok, status?, code?, message? }`, com a mensagem do servidor quando o corpo do erro traz `code` (erro de regra); o fallback por status vale quando o corpo não é JSON ou não traz `code`. `getAllPlansResult` devolve `{ plans, error }` para a página do plano distinguir falha de lista vazia; `getAllPlans` continua devolvendo só a lista.
 - `weekly-reviews.ts`: `getWeeklyReview`, `getLatestWeeklyReview`, `generateWeeklyReview` e `decideWeeklyReviewProposal`; `getLatestWeeklyReview` devolve a revisão mais recente e o estado da semana atual para o dashboard, e a decisão devolve a visão atualizada ou `{ ok, status?, code?, message? }`, com a mensagem do servidor para `PROPOSAL_NOT_FOUND`, `PROPOSAL_DECIDED` e `404`.
 - `goals.ts` (F07-T02, entregue): `assessGoal` devolve `{ ok, assessment?, code?, message? }` com a prévia da Avaliação e a mensagem em pt-BR do servidor quando falha; `createGoal`/`updateGoal` aceitam o payload com `assessmentChoices`; `types.ts` tipa `GoalAssessment`, evidência, inconsistência, escolha e os campos de Benchmark do `Goal`.
-- `calibrations.ts` (F07-T05): `getCurrentCalibration` e `retryCalibration` devolvem a visão e propagam `ApiError` para o cartão tratar carregamento/erro; `decideCalibration(calibrationId, "rejected", reason?)` devolve a visão atualizada ou `{ ok, status?, code?, message? }` com a mensagem do servidor para `CALIBRATION_DECIDED`, `CALIBRATION_NOT_READY`, `CALIBRATION_NOT_APPLICABLE`, `INVALID_CALIBRATION_DECISION` e `404`. A decisão `applied` e o tratamento de `AGE_POLICY` entram na T06 (`F07-T06, planejado`).
+- `calibrations.ts` (F07-T05/T06): `getCurrentCalibration` e `retryCalibration` devolvem a visão e propagam `ApiError` para o cartão tratar carregamento/erro; `decideCalibration(calibrationId, "applied" | "rejected", reason?)` devolve a visão atualizada ou `{ ok, status?, code?, message? }` com a mensagem do servidor para `CALIBRATION_DECIDED`, `CALIBRATION_NOT_READY`, `CALIBRATION_NOT_APPLICABLE`, `INVALID_CALIBRATION_DECISION`, `AGE_POLICY` e `404`.
 - `health-guidance.ts` (F06): `getGuidanceReports(conversationId)` devolve os relatos da conversa e `decideGuidanceProposal(reportId, proposalKey, decision, reason?)` devolve o relato atualizado ou `{ ok, status?, code?, message? }`, com a mensagem do servidor para `PROPOSAL_NOT_FOUND`, `PROPOSAL_DECIDED` e `404`.
 - `coach-updates.ts` (F09): `getCoachUpdates()` lê `GET /coach/updates` e `markCoachUpdatesSeen(items)` envia `items: { kind, contentId }[]` a `POST /coach/updates/seen`, devolvendo os dois `{ hasUnread }` sem capturar erro; tipos em `types.ts` (`CoachUpdateKind`, `CoachUpdateItem`, `CoachUpdatesStatus`).
 
@@ -2142,7 +2156,7 @@ card e o plano não muda.
 Componentes em `src/components/ui`:
 
 - `button`, `performance-card`, `data-display`, `stat-item`, `metric-chip`, `progress-bar`, `alert-dialog`, `insight-sections`, `health-alerts`, `orientation-alert`, `return-session-card`, `weekly-review-card`, `proposal-card`, `calibration-card` (F07-T05), `coach-shortcut` (F09).
-- `calibration-card` (F07-T05): cartão da Calibração do plano na semana 1 e no dashboard, que busca a visão e trata carregamento/erro em pt-BR; estados `not_enough_evidence` (texto fixo do PRD e o que falta de `missingEvidence`), `failed` (erro em pt-BR + "Tentar novamente"), proposta (`summary`, diff de paces/semanas/sessões), ação "Rejeitar" com campo de motivo opcional e estado `rejected` com a decisão registrada; não renderiza em `no_plan`/`not_started`. A ação "Calibrar plano" (aplicar o pacote inteiro) e o estado `applied` entram na T06 (`F07-T06, planejado`).
+- `calibration-card` (F07-T05/T06): cartão da Calibração do plano na semana 1 e no dashboard, que busca a visão e trata carregamento/erro em pt-BR; estados `not_enough_evidence` (texto fixo do PRD e o que falta de `missingEvidence`), `failed` (erro em pt-BR + "Tentar novamente"), proposta (`summary`, diff de paces/semanas/sessões), ações "Calibrar plano" (com confirmação no cartão; envia `applied`, desabilita durante o envio, exibe o erro do servidor em pt-BR e chama `onApplied` no sucesso) e "Rejeitar" com campo de motivo opcional, e estados `applied`/`rejected` com a decisão registrada; não renderiza em `no_plan`/`not_started`.
 - `weekly-review-card`: cartão do balanço na semana expandida do plano, com métricas, leitura, conquista, a nota de atividade atrasada, as propostas das semanas seguintes com aplicar/rejeitar e o histórico de decisões, além dos estados de carregamento, `waiting_anchor`, `pending`, `partial`, `final` e `failed`, com as ações de pedir o balanço, atualizar e tentar de novo; consulta uma semana por vez e volta a consultar enquanto o estado for `pending`.
 - `proposal-card`: diff de uma proposta (`before` e `changes`), motivo, estados `applied`, `discarded`, `rejected` e `error`; recebe só os campos de exibição, `kind` e callbacks, e o motivo opcional de rejeição aparece quando a tela habilita. Na F06, o chat usa o card para as propostas do relato, com aplicar/rejeitar persistidos e a rejeição exibindo o motivo do atleta (ou o da proposta, quando ele não escreveu). Em `return_session` (T04), também mostra o dia do descanso, a cópia de que o descanso vira sessão de retorno, o diff de tipo/distância/pace e as notas; em `progression_freeze` (T06), mostra o título do congelamento, a cópia de que as duas semanas seguintes ficam limitadas ao volume da semana do relato sem apagar sessões, uma linha por semana com `weekStart` em pt-BR e o volume antes `→` depois já com os pisos, e o motivo, com os mesmos estados e ações.
 - `orientation-alert` (F06): cartão estático do alerta de orientação, com a ação para abrir o relato no coach; usado na sessão do plano e no detalhe da atividade.
@@ -2205,8 +2219,9 @@ Benchmark declarado/verificado e a data de verificação/reenvio. Na F07-T05, o 
 `calibration-card` na semana 1 expandida e o Dashboard renderiza o mesmo cartão enquanto a
 Calibração for a mais recente do Plano vigente; o cartão consulta `getCurrentCalibration`,
 `retryCalibration` e `decideCalibration`, oculta `no_plan`/`not_started` e, ao rejeitar, atualiza a
-visão local sem recarregar o plano. Na T06 (`F07-T06, planejado`), o cartão ganha a ação "Calibrar
-plano" e aplicar recarrega a lista de planos.
+visão local sem recarregar o plano. Na F07-T06, o cartão ganha a ação "Calibrar plano" e, no
+sucesso, atualiza a visão para `applied` e recarrega os planos da página (lista do Plano e planos da
+semana atual/seguinte no Dashboard).
 
 Na F09, `CoachUpdatesProvider` consulta `GET /coach/updates` ao montar, ao trocar de rota e ao
 recuperar foco/visibilidade da janela (só com `document.visibilityState === "visible"`), sem polling;
@@ -2358,7 +2373,7 @@ A F07 segue as quatro receitas: a Avaliação (T02, entregue) cria `POST /goals/
 (§19.1) e usa a tarefa `goal_assessment` (§19.4) só para o resumo; a Calibração (F07-T05) cria a
 entidade `plan_calibrations` (§19.2) e as rotas autenticadas `GET /training-plans/calibration`,
 `POST .../retry` e `POST .../:calibrationId/decision` (§19.1), com a decisão `applied` e a
-aplicação transacional na T06 (`F07-T06, planejado`); a Sessão de benchmark (F07-T03, entregue)
+aplicação transacional (`F07-T06`); a Sessão de benchmark (F07-T03, entregue)
 estende o tipo de sessão e o pareamento sem entidade nova; o `calibration-card` segue o molde de
 componente reutilizável do design system sem página nova (§19.3 para o molde de página, não
 aplicável aqui).
@@ -2409,7 +2424,7 @@ das rotas fica em `coach-updates.ts` (§17.3) e no `CoachUpdatesProvider` (§17.
 - **Metodologia baseada em evidência só para planos novos (F07-T01, entregue)**: paces VDOT/fallback, teto efetivo, fases, deload, taper, 80/20 e guarda de salto valem para geração e regeneração explícita; planos existentes não são recalculados nem recebem benchmark retroativo, então planos antigos e novos podem conviver com regras diferentes até a próxima regeneração.
 - **Exclusão da meta apaga histórico**: por desenho do PRD, excluir a meta remove também as semanas passadas e o histórico de balanços, propostas e decisões daquele plano; não há arquivo nem retenção.
 - **Benchmark e extração (F07-T03, entregue)**: a extração do trecho de 3 km depende de voltas (`laps`) ou de atividade inteira com ~3 km; sem isso, o Benchmark anterior permanece e a pessoa recebe a orientação de repetir registrando a volta de 3 km. Abaixo de 12 anos a política de idade impede a Sessão de benchmark, e o plano fica conservador sem medição. `suffer_score` só existe quando o detalhe da atividade o traz (F07-T04).
-- **Calibração do plano (F07-T05)**: o artefato nasce, atualiza e finaliza na leitura (sem cron), uma linha por plano da semana 1; uma semana 1 nunca aberta não produz calibração nem cobra geração. O hash do insumo evita regerar com a mesma entrada e a trava de 60 s limita tentativas; `failed` grava conteúdo nulo e só o `retry` gera de novo; a primeira leitura após o domingo gera o retrato `final` uma vez. Sem migration versionada, a entidade `plan_calibrations` depende de `synchronize` em desenvolvimento. A aplicação transacional, a preservação de semanas com `frozenAt` do F06 e a decisão `applied` ficam na T06 (`F07-T06, planejado`).
+- **Calibração do plano (F07-T05/T06)**: o artefato nasce, atualiza e finaliza na leitura (sem cron), uma linha por plano da semana 1; uma semana 1 nunca aberta não produz calibração nem cobra geração. O hash do insumo evita regerar com a mesma entrada e a trava de 60 s limita tentativas; `failed` grava conteúdo nulo e só o `retry` gera de novo; a primeira leitura após o domingo gera o retrato `final` uma vez. A aplicação transacional (`F07-T06`) recalcula o pacote no estado atual, só altera sessões futuras alvo, preserva `frozenAt` do F06, `race`, Semana 1, passado e concluídas, grava `plannedWeeklyKm` das semanas tocadas e só marca `applied` depois; erro de regra aborta sem decisão e a Calibração continua disponível. Sem migration versionada, a entidade `plan_calibrations` depende de `synchronize` em desenvolvimento.
 - **Avaliação do coach (F07, planejado)**: a prévia não é persistida e o resumo de IA é a única parte opcional; o timeout de 20 s pode adiar a resposta quando o fornecedor está lento, caindo no texto fixo e no plano conservador. Não há orçamento por atleta para essa chamada premium.
 - **Novidade do coach (F09, backend entregue)**: o primeiro acesso bem-sucedido define o baseline, inclusive o que foi gerado enquanto a rota de novidade estava indisponível. `GET /coach/updates` recalcula métricas e versões dos balanços do plano vigente e dos insights concluídos a cada chamada, sem cache, e consulta as atividades da semana por revisão. `POST /coach/updates/seen` marca a versão vigente no servidor: uma geração concorrente entre a tela e a marcação pode marcar como visto um conteúdo que o atleta ainda não viu. A nova entidade/coluna segue sem migration versionada.
 - **Atalho do coach (F09, entregue)**: o indicador só atualiza na montagem/troca de rota/foco/visibilidade e pela resposta de marcar visto, sem polling nem push; conteúdo gerado em background aparece na próxima atualização. Falha ao consultar mantém o indicador oculto e o avatar navegável; falha ao marcar não apaga o conteúdo exibido nem bloqueia a tela.
