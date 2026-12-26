@@ -17,8 +17,9 @@ depende de intuição — o que leva a excesso de treino, semanas perdidas e met
 
 ## Público
 
-**Atleta** — corredor amador que já registra corridas no Strava e prepara uma prova. Quer saber se
-está no caminho certo e o que fazer no próximo treino, sem contratar um treinador.
+**Atleta** — corredor amador que já registra ou pretende registrar corridas no Strava e prepara uma
+prova. Quer saber se está no caminho certo e o que fazer no próximo treino, sem contratar um
+treinador.
 
 Não é público do produto, no estado atual: times, treinadores humanos com painel, atletas de
 modalidades diferentes de corrida.
@@ -31,6 +32,8 @@ modalidades diferentes de corrida.
 2. Cada corrida recebe uma leitura em linguagem de treino, não só números.
 3. O coach conversa sobre o treino e **propõe** mudanças; quem decide é o atleta.
 4. Os limites de segurança por idade são aplicados mesmo quando o atleta pede mais.
+5. O coach questiona dados que não batem com o histórico antes de prescrever; quem confirma ou
+   ajusta é o atleta.
 
 ---
 
@@ -67,7 +70,7 @@ As metas numéricas ainda não foram definidas; esta seção é a dona delas.
 | Aderência semanal | Sessões cumpridas sobre sessões planejadas, por semana | a definir |
 | Semanas ativas | Semanas com pelo menos uma atividade pareada | a definir |
 | Continuidade da meta | Atletas que mantêm a mesma meta por mais de quatro semanas | a definir |
-| Aceite de proposta | Propostas do coach aplicadas sobre propostas apresentadas | a definir |
+| Aceite de proposta | Propostas do coach aplicadas sobre propostas apresentadas, incluindo a Calibração do plano | a definir |
 | Segurança | Semanas que passam do limite da política de idade | a definir |
 
 ---

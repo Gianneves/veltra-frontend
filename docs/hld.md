@@ -106,14 +106,14 @@ flowchart LR
 | Área | Rota | Responsabilidade |
 |---|---|---|
 | Login | `/login` | Entrada com Strava. |
-| Dashboard | `/dashboard` | Resumo semanal, progresso, próximo treino, alertas de saúde, últimas corridas e atalho para o balanço semanal mais recente. |
+| Dashboard | `/dashboard` | Resumo semanal, progresso, próximo treino, alertas de saúde, últimas corridas, atalho para o balanço semanal mais recente e Calibração do plano enquanto for a mais recente. |
 | Perfil | `/profile` | Data de nascimento, consentimento de saúde e política de idade. |
-| Plano de treino | `/training-plan` | Semanas, sessões, edição, vínculo manual, regeneração, avisos de idade, balanço semanal da semana expandida e alerta de orientação com relato ao coach. |
+| Plano de treino | `/training-plan` | Semanas, sessões, edição, vínculo manual, regeneração, avisos de idade, balanço semanal da semana expandida, alerta de orientação com relato ao coach e Calibração do plano na semana 1. |
 | Atividades | `/activities` | Lista paginada, filtros por período/ano e agrupamento por mês. |
 | Detalhe da atividade | `/activities/[id]` | Métricas, voltas, insight do coach, alertas de saúde e alerta de orientação. |
 | Análises | `/analytics` | Cards de distância, ritmo, zonas de FC e elevação. |
 | Comparação | `/comparison` | Comparação lado a lado de duas corridas. |
-| Meta | `/goal` | Criação/edição de meta, benchmark de 3 km, dias de treino e milestones. |
+| Meta | `/goal` | Criação/edição de meta, Avaliação do coach antes de gerar o plano, benchmark de 3 km, dias de treino e milestones. |
 | Conquistas | `/achievements` | Troféus, melhores tempos e previsões. |
 | Coach — insights | `/coach/insights` | Feed de insights com filtro de aderência. |
 | Coach — chat | `/coach/chat` | Conversa com streaming, histórico e aplicação de propostas. |
@@ -135,8 +135,8 @@ Componentes transversais:
 | `activities` | Persistência, listagem, filtros, detalhe e upsert de corridas. | Insights, AI |
 | `strava` | Cliente da API do Strava e subscriptions de webhook. | Strava |
 | `strava-webhook` | Fila Redis, processamento de eventos, resync manual e rotação de token. | Redis, Strava, Activities, Training Plans, Insights |
-| `training-plans` | Geração e edição de planos, pareamento de atividades, ajuste de volume. | Activities, Goals, AI |
-| `goals` | CRUD de metas, milestones e regeneração do plano. | Training Plans |
+| `training-plans` | Geração e edição de planos, pareamento de atividades, ajuste de volume, Sessão de benchmark e Calibração do plano (F07). | Activities, Goals, AI |
+| `goals` | CRUD de metas, milestones, regeneração do plano e Avaliação do coach (F07). | Training Plans, AI |
 | `insights` | Insight por atividade, feed e aderência. | AI, Training Plans, Goals |
 | `coach` | Conversas, contexto do atleta, streaming e validação de propostas. | AI, Training Plans, Health |
 | `weekly-reviews` | Balanço semanal por semana do plano: estados, contexto, geração na leitura e métricas. | Training Plans, Activities, Goals, Achievements, Health, AI, Redis |
@@ -182,14 +182,14 @@ Componentes transversais:
 
 1. A meta ativa dispara `regenerateFromGoal` (criação/edição de meta ou `POST /training-plans/regenerate`).
 2. O backend remove planos futuros a partir da semana de início.
-3. Monta o **perfil do atleta** (histórico, volume recente, paces, nível, idade, padrão de treino).
-4. Calcula **paces** (intervalo, limiar, leve, recuperação, meta) e avalia a meta de tempo.
-5. Calcula **volume semanal e longão** por fase (`base`, `build`, `peak`, `taper`), com deload e teto por idade.
-6. Seleciona **treinos de qualidade** da biblioteca, ajustados ao histórico.
+3. Monta o **perfil do atleta** (histórico, volume recente, Melhores tempos recentes, nível, idade, padrão de treino).
+4. Calcula o **desempenho de referência** a partir dos Melhores tempos recentes (90 dias, distâncias de 3 a 42,2 km; melhor esforço do trecho no Strava ou média da corrida inteira como fallback) no modelo equivalente de VDOT/Daniels e deriva **paces** (E, M, T, I, R); o Benchmark de 3 km verificado pela Sessão de benchmark entra como evidência, e as tabelas por nível/distância/idade são fallback e teto de segurança (ADR-0005, LLD §8.3). Avalia a meta de tempo. A geração só usa evidência demonstrada: Benchmark e maior corrida declarados não aceleram paces nem elevam nível; sem evidência recente, usa fallback conservador e a Sessão de benchmark substitui a qualidade principal da semana 1 quando falta evidência ou o Benchmark inconsistente foi mantido (iniciante/novice).
+5. Calcula **volume semanal e longão** por fase (`base`, `build`, `peak`, `taper`), com o histórico recente como ponto de partida, teto efetivo `menor(tabela do nível/distância/idade, pico demonstrado + 10%)`, crescimento de no máximo 10% por semana, guarda de salto de sessão única (10% acima da maior corrida dos últimos 30 dias, exceto prova e Sessão de benchmark), deload a cada 4 semanas e taper de 2 semanas cortando 41–60% do volume sem retirar intensidade nem frequência (ADR-0005, LLD §8.4–§8.5).
+6. Seleciona **treinos de qualidade** da biblioteca, ajustados ao histórico, respeitando a distribuição 80/20 com volume principal de qualidade limitado a 20% da semana.
 7. Distribui as sessões na semana respeitando dias de corrida, longão, qualidade e recuperação.
 8. Persiste plano + sessões e, em background, enriquece com notas da IA.
 9. Faz backfill de atividades recentes para vincular ao novo plano.
-10. Excluir a meta remove, em uma única transação, a meta e todas as semanas do plano dela (passadas e futuras); sessões e balanços, com propostas e decisões, saem em cascata do plano. Falha em qualquer passo aborta a exclusão e propaga o erro. Não há FK nova nem limpeza de planos órfãos antigos, que ficam apenas ocultos pelo plano vigente.
+10. Excluir a meta remove, em uma única transação, a meta e todas as semanas do plano dela (passadas e futuras); sessões, balanços (com propostas e decisões) e calibrações saem em cascata do plano. Falha em qualquer passo aborta a exclusão e propaga o erro. Não há FK nova nem limpeza de planos órfãos antigos, que ficam apenas ocultos pelo plano vigente.
 
 Na leitura, `GET /training-plans/current` e `GET /training-plans` podem disparar em background a
 revisão da semana atual quando ela ficou sem foco e notas e pertence ao plano vigente; a resposta não
@@ -323,6 +323,35 @@ na T05.
 7. O relato é visível só para o atleta, não duplica o texto de saúde fora da conversa e é apagado em
    cascata com ela. A IA continua sem gravar plano (ADR-0002; HLD §9, item 7).
 
+### 6.11 Avaliação do coach, Sessão de benchmark e Calibração do plano (F07)
+
+1. Ao criar ou editar a Meta, o frontend pede a **Avaliação do coach** (prévia sem persistência) com
+   as evidências recentes e as inconsistências determinísticas: Benchmark declarado >5% mais rápido
+   que o equivalente de 3 km dos Melhores tempos recentes, tempo-alvo agressivo/improvável, maior
+   corrida declarada >25% acima da demonstrada nos últimos 90 dias e dias de treino acima do padrão.
+   O resumo em pt-BR usa a IA (`goal_assessment`) e cai no texto fixo com `coachAvailable=false` sem
+   bloquear; a pessoa escolhe por inconsistência entre o valor conservador e manter o seu, e só
+   então a Meta é salva/regenerada.
+2. A geração usa Melhores tempos recentes extraídos das voltas (ou da corrida inteira sem voltas) nos
+   últimos 90 dias no modelo VDOT/Daniels; Benchmark declarado não alimenta paces nem nível. Sem
+   evidência recente, ou iniciante/novice com Benchmark inconsistente mantido, a semana 1 substitui
+   a qualidade principal por uma **Sessão de benchmark** (`benchmark`: 2 km + 3 km fortes + 1,5 km,
+   ajustada à idade), cujo volume total entra na semana.
+3. Ao vincular a atividade da Sessão de benchmark, o backend extrai o trecho de 3 km (2,85–3,15 km em
+   voltas contíguas ou atividade inteira) e atualiza o Benchmark verificado da Meta; sem trecho
+   identificável, preserva o Benchmark anterior e orienta repetir registrando a volta de 3 km.
+4. Chat, Balanço semanal, revisão do plano e Insight por corrida compartilham o mesmo resumo rico
+   das corridas recentes (FC, elevação, cadência, voltas, esforço relativo e Melhores tempos
+   recentes). Ausência de dado é falta de evidência, e o coach questiona pedidos incompatíveis antes
+   de propor mudança.
+5. Após a semana 1 do Plano vigente (ou o Benchmark concluído) e com evidência suficiente — Benchmark
+   concluído ou duas sessões concluídas —, a **Calibração do plano** nasce na leitura como proposta
+   determinística (uma por plano da semana 1), atualiza enquanto a semana 1 está aberta com base no
+   hash do insumo e fica `final` no domingo. Ela mostra paces, volume, longão e qualidade que mudam
+   nas semanas seguintes; aplicar recalcula todo o restante futuro em transação (sem tocar semana 1,
+   dias/semanas passados, sessões concluídas ou semanas congeladas do F06), preservando a data da
+   Meta e a política de idade; rejeitar só registra o motivo. Nada muda sem a decisão do atleta.
+
 ---
 
 ## 7. Modelo de dados (visão lógica)
@@ -337,6 +366,7 @@ erDiagram
   goals ||--o{ training_plans : orienta
   training_plans ||--o{ training_sessions : contem
   training_plans ||--o| weekly_reviews : avalia
+  training_plans ||--o| plan_calibrations : calibra
   activities ||--o| training_sessions : vincula
   users ||--o{ coach_conversations : conversa
   coach_conversations ||--o{ coach_messages : contem
@@ -355,6 +385,7 @@ erDiagram
 | `training_plans` | Plano de uma semana. | `id` UUID v7; `userId`, `goalId` |
 | `training_sessions` | Sessão de um dia do plano. | `id` UUID v7; `planId`, `activityId` |
 | `weekly_reviews` | Balanço semanal do coach para uma semana do plano. | `id` UUID v7; `planId` único; `userId`, `weekStart` |
+| `plan_calibrations` | Calibração do plano proposta após a semana 1 (F07). | `id` UUID v7; `planId` único; `userId`, `weekStart` |
 | `coach_conversations` | Conversa do coach. | `id` UUID v7 |
 | `coach_messages` | Mensagens e propostas/rejeições da conversa. | `id` UUID v7 |
 | `discomfort_reports` | Relato de desconforto, risco, sessão de retorno e decisões; o texto fica nas mensagens. | `id` UUID v7; `userId`, `conversationId` |
@@ -373,13 +404,14 @@ Prefixo global: `/api/v1`. Swagger em `/api-doc` fora de produção. Rate limit 
 | Users | `GET /users/me`, `PATCH /users/me` |
 | Activities | `POST /activities`, `GET /activities`, `GET /activities/years`, `GET /activities/:id`, `GET /activities/:id/insight`, `POST /activities/:id/insight` |
 | Training plans | `GET /training-plans/current`, `GET /training-plans`, `GET /training-plans/pattern`, `GET /training-plans/by-week`, `POST /training-plans/regenerate`, `PUT /training-plans/:planId/sessions/batch`, `PUT /training-plans/:planId/sessions/:sessionId/activity`, `PUT /training-plans/:planId/sessions/:sessionId` |
-| Goals | `GET /goals`, `GET /goals/:id`, `POST /goals`, `PUT /goals/:id`, `DELETE /goals/:id` |
+| Goals | `GET /goals`, `GET /goals/:id`, `POST /goals`, `PUT /goals/:id`, `DELETE /goals/:id`, `POST /goals/assessment` |
 | Insights | `GET /insights?limit=` |
 | Analytics | `GET /analytics/weekly` |
 | Achievements | `GET /achievements` |
 | Health | `GET /health/alerts`, `GET /health/policy?distanceKm=` |
 | Health guidance (F06) | `GET /health-guidance/reports?conversationId=`, `POST /health-guidance/reports/:reportId/proposals/:proposalKey/decision` (entregues na T03); `GET /health-guidance/reports/active` (entregue na T05) |
 | Weekly reviews | `GET /weekly-reviews?weekStart=`, `GET /weekly-reviews/latest`, `POST /weekly-reviews/generate`, `POST /weekly-reviews/:reviewId/proposals/:proposalKey/decision` |
+| Plan calibration (F07) | `GET /training-plans/calibration`, `POST /training-plans/calibration/retry`, `POST /training-plans/calibration/:calibrationId/decision` |
 | Coach | `GET /coach/chat`, `POST /coach/chat`, `DELETE /coach/chat`, `POST /coach/chat/stream` |
 | Strava | `POST /strava/resync`, `GET /strava/webhook`, `POST /strava/webhook`, `GET /strava/subscription`, `POST /strava/subscription`, `DELETE /strava/subscription` |
 
@@ -397,7 +429,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 4. **Descanso**: sessões `rest` nunca são marcadas como concluídas e têm distância/pace zerados.
 5. **Próximo treino**: ignora `rest`, usa `dayOrder` (Seg=0 … Dom=6) e busca a semana seguinte se necessário.
 6. **Semana atual**: `analytics/weekly` considera segunda a domingo no horário local.
-7. **IA não aplica mudanças**: propostas só viram alteração após validação e ação do atleta. "Mudança de plano" é alterar distância, pace, dia, tipo ou conclusão de uma sessão; anotação gerada por IA (foco do plano, notas e dicas do coach) é conteúdo derivado e não conta como mudança — ver [ADR-0002](./adr/0002-ai-annotations-are-not-plan-changes.md).
+7. **IA não aplica mudanças**: propostas só viram alteração após validação e ação do atleta. "Mudança de plano" é alterar distância, pace, dia, tipo ou conclusão de uma sessão; anotação gerada por IA (foco do plano, notas e dicas do coach) é conteúdo derivado e não conta como mudança — ver [ADR-0002](./adr/0002-ai-annotations-are-not-plan-changes.md). A Calibração do plano também só altera sessões depois de aplicada pelo atleta (F07).
 8. **Segurança por idade**: limites de distância, volume e qualidade são aplicados no servidor.
 9. **Contrato de API**: banco/API em `snake_case`; frontend tipado em `camelCase`.
 10. **IDs**: novas entidades usam UUID v7 gerado no `@BeforeInsert`.
@@ -419,9 +451,9 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 
 - Paginação de atividades.
 - Limites de contexto: 20 mensagens de histórico, 10 atividades recentes, 3 planos futuros, 5 propostas.
-- Timeouts de IA: 45 s (plano e balanço semanal), 30 s (insight), 60 s (coach), 20 s (pareamento) e 20 s (classificação do relato de desconforto, F06).
+- Timeouts de IA: 45 s (plano e balanço semanal), 30 s (insight), 60 s (coach), 20 s (pareamento), 20 s (classificação do relato de desconforto, F06) e 20 s (resumo da Avaliação do coach, F07).
 - A primeira chamada com o fornecedor principal fora paga o timeout antes da troca; dentro do cooldown, as chamadas vão direto ao alternativo.
-- Teto de tokens de saída por tarefa: 300 (pareamento e classificação do relato de desconforto, F06), 700 (genérico), 900 (insight), 1.400 (coach), 2.000 (análise de plano e balanço semanal).
+- Teto de tokens de saída por tarefa: 300 (pareamento e classificação do relato de desconforto, F06), 500 (resumo da Avaliação do coach, F07), 700 (genérico), 900 (insight), 1.400 (coach), 2.000 (análise de plano e balanço semanal).
 - O relato de desconforto (F06) faz duas chamadas por mensagem de saúde: a classificação de risco (`premium`, 300 tokens) e a resposta do coach; não há orçamento por atleta.
 - Índices únicos em `activities.activityStravaId`, `users.stravaId` e `insights.activityId`.
 
@@ -472,6 +504,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 | Consentimento de saúde | É armazenado e exibido, mas as políticas de idade são aplicadas independentemente do consentimento. |
 | Balanço semanal | Nasce, atualiza e finaliza na leitura ou no pedido explícito, sem cron; abrir várias semanas elegíveis paga uma chamada premium por semana, limitada pelo hash de insumo e pela trava de 60 s. A finalização depende da primeira leitura depois do domingo, e a atividade que chega antes dela entra no retrato final sem a nota de atraso. |
 | Relato de desconforto (F06) | A classificação de risco (T02) é feita por IA, sem revisão humana; a lista clínica dos sinais ainda será validada por profissional de saúde e a dúvida cai em `professional`. O congelamento (T06) preserva `race` e os pisos podem deixar o volume acima da base. O histórico do relato é apagado junto com a conversa, e não há notificação fora do produto. |
+| Avaliação, benchmark e Calibração (F07) | A Avaliação do coach é uma prévia sem persistência; o resumo usa IA com timeout de 20 s e cai no texto fixo sem bloquear. O resultado do benchmark depende de voltas (`laps`) ou de atividade inteira com ~3 km; abaixo de 12 anos a política de idade impede a Sessão de benchmark. A Calibração nasce/atualiza/finaliza na leitura (sem cron), preserva semanas congeladas do F06 e só altera sessões futuras; planos antigos não mudam e não recebem benchmark retroativo. Novas colunas/entidade seguem sem migration versionada. |
 
 ---
 

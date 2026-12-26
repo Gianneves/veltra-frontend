@@ -15,6 +15,7 @@
 | `F04` | AI provider resilience | `concluída` | — | [PRD](./features/04-ai-provider-resilience/prd.md) | [Spec](./features/04-ai-provider-resilience/spec.md) |
 | `F05` | Weekly coach review | `concluída` | `F01` | [PRD](./features/05-weekly-coach-review/prd.md) | [Spec](./features/05-weekly-coach-review/spec.md) |
 | `F06` | Health guidance alerts | `concluída` | `F01` | [PRD](./features/06-health-guidance-alerts/prd.md) | [Spec](./features/06-health-guidance-alerts/spec.md) |
+| `F07` | Critical plan coaching | `spec pronta` | `F01`, `F05`, `F06` | [PRD](./features/07-critical-plan-coaching/prd.md) | [Spec](./features/07-critical-plan-coaching/spec.md) |
 
 ---
 
