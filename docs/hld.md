@@ -120,8 +120,10 @@ flowchart LR
 
 Componentes transversais:
 
-- `(authenticated)/layout.tsx` protege rotas com `AuthProvider` + `AuthGuard`.
+- `(authenticated)/layout.tsx` protege rotas com `AuthProvider` + `AuthGuard` e monta o provedor de novidade e o atalho do coach (F09).
 - `components/sidebar.tsx` e `components/header.tsx` compõem a navegação.
+- `components/ui/coach-shortcut.tsx` (F09) é o avatar flutuante nas páginas autenticadas, exceto a tela do chat, com indicador único de novidade.
+- `hooks/use-coach-updates.tsx` (F09) consulta a novidade do atleta, reage a navegação/foco/visibilidade e registra conteúdo visto.
 - `components/ui/*` concentra o design system.
 - `lib/api/*` concentra o client HTTP e os módulos por domínio.
 - `lib/format.ts`, `lib/training-display.ts` e `lib/achievement-display.ts` concentram formatação e constantes visuais.
@@ -140,6 +142,7 @@ Componentes transversais:
 | `insights` | Insight por atividade, feed e aderência. | AI, Training Plans, Goals |
 | `coach` | Conversas, contexto do atleta, streaming e validação de propostas. | AI, Training Plans, Health |
 | `weekly-reviews` | Balanço semanal por semana do plano: estados, contexto, geração na leitura e métricas. | Training Plans, Activities, Goals, Achievements, Health, AI, Redis |
+| `coach-updates` (F09) | Novidade do coach: versões vistas de Balanço semanal e Insight, corte do primeiro acesso e rotas do indicador. | — (banco) |
 | `analytics` | Estatísticas da semana atual. | Activities |
 | `achievements` | Troféus, melhores esforços e previsões. | Activities |
 | `health` | Alertas e políticas de segurança por idade. | Activities, Users |
@@ -352,6 +355,29 @@ na T05.
    dias/semanas passados, sessões concluídas ou semanas congeladas do F06), preservando a data da
    Meta e a política de idade; rejeitar só registra o motivo. Nada muda sem a decisão do atleta.
 
+### 6.12 Atalho flutuante e novidade do coach (F09)
+
+1. O layout autenticado monta `CoachUpdatesProvider` e um avatar flutuante na parte baixa das
+   páginas, exceto na tela do chat; o clique abre o chat existente. Em erro ao verificar novidade,
+   o indicador não é exibido e o avatar continua navegando ao chat.
+2. `GET /coach/updates` resolve o atleta pela sessão e responde `{ hasUnread }`. No primeiro acesso
+   bem-sucedido (primeiro `GET` ou `POST`), o backend grava o corte em `users.coachShortcutStartedAt`
+   e marca cada conteúdo visível daquele momento com a versão atual, para conteúdo anterior não
+   nascer como novidade.
+3. É candidato o **Balanço semanal** de plano do plano vigente com conteúdo gerado, e o **Insight**
+   concluído com conteúdo. A versão do Balanço é a impressão digital do que está visível: marca de
+   final, leitura, métricas recalculadas, propostas e nota de atividade atrasada — decisões do
+   atleta, timestamps e estados intermediários não mudam a versão. A do Insight é a impressão
+   digital do conteúdo concluído. Mudar a versão ou aparecer conteúdo novo acende o indicador único.
+4. O indicador some quando o atleta vê o conteúdo: `POST /coach/updates/seen` registra a versão dos
+   itens renderizados na semana expandida do Plano, no detalhe da corrida ou no feed de insights.
+   Abrir o chat pelo avatar, o cartão-resumo do Dashboard ou outro conteúdo não marca nada como
+   visto.
+5. O frontend reconsulta a novidade ao montar o layout, ao trocar de rota e ao recuperar foco ou
+   visibilidade da janela; ao marcar conteúdo como visto, atualiza o indicador pela resposta do
+   `POST` sem nova consulta. Não há cron, push nem notificação fora do produto, e o atalho não
+   altera plano, propostas, Balanço ou Insight.
+
 ---
 
 ## 7. Modelo de dados (visão lógica)
@@ -373,11 +399,12 @@ erDiagram
   users ||--o{ discomfort_reports : registra
   coach_conversations ||--o{ discomfort_reports : contem
   training_sessions ||--o| discomfort_reports : retorno
+  users ||--o{ coach_update_marks : marca
 ```
 
 | Entidade | Papel | Chave |
 |---|---|---|
-| `users` | Atleta, tokens Strava, nascimento e consentimento. | `id` UUID v7; `stravaId` único |
+| `users` | Atleta, tokens Strava, nascimento, consentimento e corte do primeiro acesso ao atalho do coach (F09). | `id` UUID v7; `stravaId` único |
 | `activities` | Corrida importada do Strava, incluindo voltas e embedding. | `id` UUID v7; `activityStravaId` único |
 | `insights` | Insight da IA por atividade (1:1). | `activityId` único |
 | `goals` | Meta ativa com distância, data, benchmark e preferências. | `id` UUID v7 |
@@ -389,6 +416,7 @@ erDiagram
 | `coach_conversations` | Conversa do coach. | `id` UUID v7 |
 | `coach_messages` | Mensagens e propostas/rejeições da conversa. | `id` UUID v7 |
 | `discomfort_reports` | Relato de desconforto, risco, sessão de retorno e decisões; o texto fica nas mensagens. | `id` UUID v7; `userId`, `conversationId` |
+| `coach_update_marks` (F09) | Última versão vista/baseline de cada Balanço semanal ou Insight do atleta. | `id` UUID v7; único `(userId, kind, contentId)` |
 
 Detalhes de colunas, índices e relações físicas estão no [LLD](./lld.md#4-modelo-de-dados).
 
@@ -413,6 +441,7 @@ Prefixo global: `/api/v1`. Swagger em `/api-doc` fora de produção. Rate limit 
 | Weekly reviews | `GET /weekly-reviews?weekStart=`, `GET /weekly-reviews/latest`, `POST /weekly-reviews/generate`, `POST /weekly-reviews/:reviewId/proposals/:proposalKey/decision` |
 | Plan calibration (F07) | `GET /training-plans/calibration`, `POST /training-plans/calibration/retry`, `POST /training-plans/calibration/:calibrationId/decision` |
 | Coach | `GET /coach/chat`, `POST /coach/chat`, `DELETE /coach/chat`, `POST /coach/chat/stream` |
+| Coach updates (F09) | `GET /coach/updates`, `POST /coach/updates/seen` |
 | Strava | `POST /strava/resync`, `GET /strava/webhook`, `POST /strava/webhook`, `GET /strava/subscription`, `POST /strava/subscription`, `DELETE /strava/subscription` |
 
 > Rotas de webhook são públicas por natureza, mas validadas por token. As demais rotas autenticadas usam a sessão e escopam por usuário.
@@ -505,6 +534,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 | Balanço semanal | Nasce, atualiza e finaliza na leitura ou no pedido explícito, sem cron; abrir várias semanas elegíveis paga uma chamada premium por semana, limitada pelo hash de insumo e pela trava de 60 s. A finalização depende da primeira leitura depois do domingo, e a atividade que chega antes dela entra no retrato final sem a nota de atraso. |
 | Relato de desconforto (F06) | A classificação de risco (T02) é feita por IA, sem revisão humana; a lista clínica dos sinais ainda será validada por profissional de saúde e a dúvida cai em `professional`. O congelamento (T06) preserva `race` e os pisos podem deixar o volume acima da base. O histórico do relato é apagado junto com a conversa, e não há notificação fora do produto. |
 | Avaliação, benchmark e Calibração (F07) | A Avaliação do coach é uma prévia sem persistência; o resumo usa IA com timeout de 20 s e cai no texto fixo sem bloquear. O resultado do benchmark depende de voltas (`laps`) ou de atividade inteira com ~3 km; abaixo de 12 anos a política de idade impede a Sessão de benchmark. A Calibração nasce/atualiza/finaliza na leitura (sem cron), preserva semanas congeladas do F06 e só altera sessões futuras; planos antigos não mudam e não recebem benchmark retroativo. Novas colunas/entidade seguem sem migration versionada. |
+| Atalho do coach (F09) | O indicador é atualizado na navegação, no foco/visibilidade da janela e pela resposta de marcar visto; não há polling nem push, então conteúdo gerado em background aparece na próxima atualização. A primeira leitura bem-sucedida define o corte do que já existia; recalcular versões dos balanços do plano vigente e insights concluídos custa consultas proporcionais ao histórico do plano a cada verificação. Marcar visto usa a versão vigente no servidor, sem token de versão vindo da tela. A nova entidade/coluna segue sem migration versionada. |
 
 ---
 

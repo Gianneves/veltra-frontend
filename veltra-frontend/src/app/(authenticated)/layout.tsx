@@ -1,7 +1,9 @@
 "use client";
 
 import { useAuth, AuthProvider } from "@/hooks/use-auth";
+import { CoachUpdatesProvider } from "@/hooks/use-coach-updates";
 import { Sidebar } from "@/components/sidebar";
+import { CoachShortcut } from "@/components/ui/coach-shortcut";
 import { useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 
@@ -33,12 +35,15 @@ export default function AuthenticatedLayout({ children }: { children: ReactNode 
   return (
     <AuthProvider>
       <AuthGuard>
-        <div className="flex h-screen overflow-hidden bg-surface">
-          <Sidebar />
-          <main className="flex-1 overflow-y-auto p-8">
-            {children}
-          </main>
-        </div>
+        <CoachUpdatesProvider>
+          <div className="flex h-screen overflow-hidden bg-surface">
+            <Sidebar />
+            <main className="flex-1 overflow-y-auto p-8 pb-24">
+              {children}
+            </main>
+            <CoachShortcut />
+          </div>
+        </CoachUpdatesProvider>
       </AuthGuard>
     </AuthProvider>
   );
