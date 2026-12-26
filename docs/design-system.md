@@ -75,6 +75,7 @@ Em `veltra-frontend/src/components/ui`:
 | `orientation-alert` (F06) | Cartão estático do alerta de orientação, com a ação de abrir o relato no coach. |
 | `return-session-card` (F06) | Pergunta fixa no ponto da sessão de retorno concluída, com link para a conversa (`/coach/chat?conversationId=`). |
 | `calibration-card` (F07) | Cartão da Calibração do plano na semana 1 e no dashboard, com estados de evidência insuficiente, erro com tentar de novo, proposta (resumo e diff de paces/semanas/sessões), aplicar o pacote inteiro/rejeitar com motivo opcional e decisão registrada. |
+| `coach-shortcut` (F09, planejado) | Avatar flutuante no canto inferior direito das páginas autenticadas, exceto `/coach/chat`, com rótulo "Falar com o coach" e indicador único de novidade ("O coach tem uma novidade para você.") sem contagem; erro ou ausência de novidade mantém o avatar sem indicador. |
 
 Componentes de estrutura ficam fora de `ui`: `sidebar`, `header` e o layout autenticado.
 
