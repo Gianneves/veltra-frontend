@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import {
   AlertTriangle,
-  CheckCircle2,
   Loader2,
   RefreshCw,
   Sparkles,
@@ -22,6 +21,7 @@ import type {
 } from "@/lib/api/types";
 import {
   formatDistanceKm,
+  formatLongDate,
   formatNumber,
   formatPace,
   formatWeekRange,
@@ -52,7 +52,6 @@ const STATE_LABELS: Partial<Record<CalibrationView["state"], string>> = {
   not_enough_evidence: "sem evidência",
   partial: "parcial",
   final: "final",
-  applied: "aplicada",
   rejected: "recusada",
   failed: "falhou",
 };
@@ -342,9 +341,26 @@ export function CalibrationCard({ className }: { className?: string }) {
       </div>
 
       {view.state === "not_enough_evidence" && (
-        <p className="font-geist text-xs text-on-surface-variant">
-          {NOT_ENOUGH_EVIDENCE_MESSAGE}
-        </p>
+        <div className="space-y-2">
+          <p className="font-geist text-xs text-on-surface-variant">
+            {NOT_ENOUGH_EVIDENCE_MESSAGE}
+          </p>
+          {view.missingEvidence && (
+            <ul className="list-disc space-y-1 pl-4 font-geist text-xs text-on-surface-variant">
+              {!view.missingEvidence.benchmarkCompleted && (
+                <li>Sessão de benchmark não concluída.</li>
+              )}
+              {view.missingEvidence.completedSessions <
+                view.missingEvidence.requiredSessions && (
+                <li>
+                  {view.missingEvidence.completedSessions} de{" "}
+                  {view.missingEvidence.requiredSessions} sessões do plano
+                  concluídas.
+                </li>
+              )}
+            </ul>
+          )}
+        </div>
       )}
 
       {view.state === "failed" && (
@@ -373,37 +389,17 @@ export function CalibrationCard({ className }: { className?: string }) {
 
       {content && <ProposalDetails content={content} />}
 
-      {calibration?.decision && (
-        <div
-          className={cn(
-            "mt-3 rounded-lg px-3 py-2 font-geist text-xs",
-            calibration.decision.decision === "rejected"
-              ? "bg-surface-container-high text-on-surface-variant"
-              : "bg-primary/5 text-primary",
-          )}
-        >
+      {calibration?.decision?.decision === "rejected" && (
+        <div className="mt-3 rounded-lg bg-surface-container-high px-3 py-2 font-geist text-xs text-on-surface-variant">
           <p className="flex items-center gap-2 font-semibold">
-            {calibration.decision.decision === "rejected" ? (
-              <X size={14} />
-            ) : (
-              <CheckCircle2 size={14} />
-            )}
-            {calibration.decision.decision === "rejected"
-              ? REJECTED_MESSAGE
-              : "Calibração do plano aplicada ao seu plano."}
+            <X size={14} />
+            {REJECTED_MESSAGE}
           </p>
           {calibration.decision.reason && (
             <p className="mt-1">Motivo: {calibration.decision.reason}</p>
           )}
           <p className="mt-1 text-[11px]">
-            Decidida em{" "}
-            {new Date(calibration.decision.decidedAt).toLocaleString("pt-BR", {
-              day: "2-digit",
-              month: "2-digit",
-              year: "numeric",
-              hour: "2-digit",
-              minute: "2-digit",
-            })}
+            Decidida em {formatLongDate(calibration.decision.decidedAt)}
           </p>
         </div>
       )}
