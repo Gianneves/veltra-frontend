@@ -49,7 +49,7 @@ _Avoid_: cronograma, programação, planilha
 
 **Plano vigente**:
 O Plano associado à Meta ativa mais recente do atleta; semanas fora dele não aparecem no plano nem
-têm balanço.
+têm balanço. Enquanto um novo Plano aguarda a Sessão de benchmark, o atleta não tem Plano vigente.
 _Avoid_: plano atual, plano ativo, plano principal
 
 **Semana do plano**:
@@ -70,8 +70,9 @@ antes de retomar o plano.
 _Avoid_: treino de teste, volta de teste, treino de retorno
 
 **Sessão de benchmark**:
-A sessão da primeira semana do plano que mede o Benchmark de 3 km quando o atleta não tem evidência
-recente ou o valor declarado é inconsistente.
+A sessão que mede o Benchmark de 3 km antes da geração do Plano, no dia escolhido pelo atleta ao
+informar a Meta, obrigatória para todo atleta que inicia um novo Plano, mesmo com histórico recente;
+abaixo de 12 anos o atleta recebe o Plano conservador sem a sessão.
 _Avoid_: teste de 3 km, time trial, treino de teste
 
 **Longão**:
@@ -96,9 +97,9 @@ já planejadas.
 _Avoid_: pausa, freeze, bloqueio
 
 **Calibração do plano**:
-A proposta de revisão das semanas seguintes do plano depois da primeira semana do plano, com base no
-que foi realizado, no resultado da Sessão de benchmark e nos dados recentes do Strava. Só vale
-depois de aplicada pelo atleta.
+A proposta de revisão das semanas seguintes do Plano depois da primeira Semana do plano, com base no
+que foi realizado na primeira semana e nos dados recentes do Strava, exigindo pelo menos duas
+sessões concluídas. Só vale depois de aplicada pelo atleta.
 _Avoid_: recalibração automática, ajuste automático, correção do plano
 
 **Pareamento**:
