@@ -12,9 +12,18 @@ specs, tarefas e código. Não descreve implementação: estrutura, tabelas e al
 A pessoa que usa o Veltra para organizar o treino de corrida.
 _Avoid_: usuário, corredor, cliente, conta
 
+**Atleta sem evidência recente**:
+O atleta que não tem pelo menos três corridas registradas nas três semanas anteriores à semana atual.
+_Avoid_: novato, usuário sem dados, atleta sem histórico
+
 **Coach**:
 O agente conversacional de IA que analisa o treino do atleta e sugere mudanças.
 _Avoid_: treinador, assistente, bot, IA do plano
+
+**Nível do atleta**:
+A classificação do atleta em iniciante, novice, intermediário ou avançado, derivada do volume
+recente e do Benchmark de 3 km.
+_Avoid_: categoria, ranking, perfil de nível
 
 **Proposta**:
 Uma mudança concreta no plano sugerida pelo coach, que só existe depois de validada no servidor.
@@ -40,7 +49,7 @@ _Avoid_: cronograma, programação, planilha
 
 **Plano vigente**:
 O Plano associado à Meta ativa mais recente do atleta; semanas fora dele não aparecem no plano nem
-têm balanço.
+têm balanço. Enquanto um novo Plano aguarda a Sessão de benchmark, o atleta não tem Plano vigente.
 _Avoid_: plano atual, plano ativo, plano principal
 
 **Semana do plano**:
@@ -59,6 +68,12 @@ _Avoid_: folga, off, rest day
 A sessão proposta depois de um relato de desconforto para o atleta sentir como o corpo responde
 antes de retomar o plano.
 _Avoid_: treino de teste, volta de teste, treino de retorno
+
+**Sessão de benchmark**:
+A sessão que mede o Benchmark de 3 km antes da geração do Plano, no dia escolhido pelo atleta ao
+informar a Meta, obrigatória para todo atleta que inicia um novo Plano, mesmo com histórico recente;
+abaixo de 12 anos o atleta recebe o Plano conservador sem a sessão.
+_Avoid_: teste de 3 km, time trial, treino de teste
 
 **Longão**:
 A sessão mais longa da semana, que sustenta a resistência para a meta.
@@ -80,6 +95,12 @@ _Avoid_: corte, diminuição, correção de carga
 A suspensão da progressão das semanas seguintes do plano até o atleta retomar, sem apagar sessões
 já planejadas.
 _Avoid_: pausa, freeze, bloqueio
+
+**Calibração do plano**:
+A proposta de revisão das semanas seguintes do Plano depois da primeira Semana do plano, com base no
+que foi realizado na primeira semana e nos dados recentes do Strava, exigindo pelo menos duas
+sessões concluídas. Só vale depois de aplicada pelo atleta.
+_Avoid_: recalibração automática, ajuste automático, correção do plano
 
 **Pareamento**:
 O vínculo entre uma atividade realizada e a sessão que ela cumpriu.
@@ -108,6 +129,11 @@ _Avoid_: análise, comentário, feedback
 A prova que o atleta quer correr, com distância e data alvo.
 _Avoid_: objetivo, target, prova
 
+**Avaliação do coach**:
+A leitura crítica que o coach faz dos dados da Meta e do atleta antes de gerar o plano, apontando
+inconsistências e oferecendo um valor conservador.
+_Avoid_: validação, checagem, diagnóstico
+
 **Marco**:
 Um ponto de progresso da meta, em 25%, 50% e 75% da distância alvo.
 _Avoid_: milestone, etapa, checkpoint
@@ -115,6 +141,12 @@ _Avoid_: milestone, etapa, checkpoint
 **Benchmark de 3 km**:
 O tempo de referência do atleta em 3 km, usado para calcular os paces do plano.
 _Avoid_: teste de 3 km, time trial, referência de pace
+
+**Melhor tempo recente**:
+O melhor desempenho do atleta em uma distância de referência dentro dos últimos 90 dias, usado como
+evidência para os paces, o volume e a meta do plano. Não confundir com **Melhor tempo**, que é uma
+Conquista.
+_Avoid_: PR, RP, recorde pessoal, best effort
 
 **Conquista**:
 Um resultado notável do histórico do atleta — troféu, melhor tempo ou previsão.

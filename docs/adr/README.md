@@ -14,6 +14,7 @@
 | [`ADR-0002`](./0002-ai-annotations-are-not-plan-changes.md) | Anotação de IA não é mudança de plano | `accepted` |
 | [`ADR-0003`](./0003-ai-provider-behind-a-port.md) | Fornecedor de IA atrás de uma porta, com alternativa e fallback automático | `accepted` |
 | [`ADR-0004`](./0004-weekly-balance-based-on-long-run.md) | Balanço semanal nasce no longão e finaliza no domingo | `accepted` |
+| [`ADR-0005`](./0005-evidence-based-plan-methodology.md) | Plano baseado em evidência recente e progressão conservadora | `accepted` |
 
 ---
 
