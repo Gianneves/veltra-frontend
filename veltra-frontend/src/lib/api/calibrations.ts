@@ -18,9 +18,22 @@ export type CalibrationDecisionError = {
   message?: string;
 };
 
+const DECISION_ERROR_MESSAGES: Record<string, string> = {
+  AGE_POLICY:
+    "A Calibração não pôde ser aplicada porque o plano ultrapassaria os limites de treino para a sua idade. Nada foi alterado.",
+  CALIBRATION_NOT_APPLICABLE:
+    "Esta Calibração do plano não está mais disponível para decisão. Nada foi alterado.",
+  CALIBRATION_NOT_READY:
+    "Esta Calibração do plano ainda não tem uma proposta para decidir.",
+  CALIBRATION_DECIDED: "Esta Calibração do plano já foi decidida.",
+  INVALID_CALIBRATION_DECISION:
+    "Escolha uma decisão válida para a Calibração do plano.",
+  CALIBRATION_NOT_FOUND: "Calibração do plano não encontrada.",
+};
+
 export async function decideCalibration(
   calibrationId: string,
-  decision: "rejected",
+  decision: "applied" | "rejected",
   reason?: string,
 ): Promise<CalibrationView | CalibrationDecisionError> {
   try {
@@ -36,6 +49,7 @@ export async function decideCalibration(
       code: apiError.code,
       message:
         apiError.message ??
+        (apiError.code ? DECISION_ERROR_MESSAGES[apiError.code] : undefined) ??
         "Não foi possível registrar a decisão da Calibração do plano. Tente novamente.",
     };
   }

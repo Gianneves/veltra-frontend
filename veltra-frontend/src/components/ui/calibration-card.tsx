@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import {
   AlertTriangle,
+  CheckCircle2,
   Loader2,
   RefreshCw,
   Sparkles,
@@ -36,6 +37,9 @@ const NOT_ENOUGH_EVIDENCE_MESSAGE =
 const REJECTED_MESSAGE =
   "Calibração do plano recusada. Seu plano continua como estava.";
 
+const APPLIED_MESSAGE =
+  "Calibração do plano aplicada. As semanas futuras do plano foram atualizadas.";
+
 const FAILED_MESSAGE =
   "Não foi possível gerar a Calibração do plano agora. Tente novamente em instantes.";
 
@@ -52,6 +56,7 @@ const STATE_LABELS: Partial<Record<CalibrationView["state"], string>> = {
   not_enough_evidence: "sem evidência",
   partial: "parcial",
   final: "final",
+  applied: "aplicada",
   rejected: "recusada",
   failed: "falhou",
 };
@@ -201,13 +206,20 @@ function ProposalDetails({ content }: { content: CalibrationContent }) {
   );
 }
 
-export function CalibrationCard({ className }: { className?: string }) {
+export function CalibrationCard({
+  className,
+  onApplied,
+}: {
+  className?: string;
+  onApplied?: () => void;
+}) {
   const [view, setView] = useState<CalibrationView | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState("");
+  const [applying, setApplying] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
   const [submittingDecision, setSubmittingDecision] = useState(false);
@@ -251,6 +263,28 @@ export function CalibrationCard({ className }: { className?: string }) {
     } finally {
       setRetrying(false);
     }
+  };
+
+  const handleApply = async () => {
+    if (!view?.calibration) return;
+    setSubmittingDecision(true);
+    setDecisionError("");
+
+    const result = await decideCalibration(view.calibration.id, "applied");
+
+    if ("ok" in result) {
+      setDecisionError(
+        result.message ??
+          "Não foi possível aplicar a Calibração do plano. Tente novamente.",
+      );
+    } else {
+      setView(result);
+      setApplying(false);
+      setRejecting(false);
+      setReason("");
+      onApplied?.();
+    }
+    setSubmittingDecision(false);
   };
 
   const handleReject = async () => {
@@ -389,6 +423,18 @@ export function CalibrationCard({ className }: { className?: string }) {
 
       {content && <ProposalDetails content={content} />}
 
+      {calibration?.decision?.decision === "applied" && (
+        <div className="mt-3 rounded-lg bg-surface-container-high px-3 py-2 font-geist text-xs text-on-surface-variant">
+          <p className="flex items-center gap-2 font-semibold">
+            <CheckCircle2 size={14} />
+            {APPLIED_MESSAGE}
+          </p>
+          <p className="mt-1 text-[11px]">
+            Decidida em {formatLongDate(calibration.decision.decidedAt)}
+          </p>
+        </div>
+      )}
+
       {calibration?.decision?.decision === "rejected" && (
         <div className="mt-3 rounded-lg bg-surface-container-high px-3 py-2 font-geist text-xs text-on-surface-variant">
           <p className="flex items-center gap-2 font-semibold">
@@ -406,18 +452,62 @@ export function CalibrationCard({ className }: { className?: string }) {
 
       {canDecide && calibration && (
         <div className="mt-4 space-y-2">
-          {!rejecting ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setRejecting(true);
-                setDecisionError("");
-              }}
-            >
-              <X size={14} /> Rejeitar
-            </Button>
-          ) : (
+          {!applying && !rejecting && (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                disabled={submittingDecision}
+                onClick={() => {
+                  setApplying(true);
+                  setDecisionError("");
+                }}
+              >
+                <CheckCircle2 size={14} /> Calibrar plano
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={submittingDecision}
+                onClick={() => {
+                  setRejecting(true);
+                  setDecisionError("");
+                }}
+              >
+                <X size={14} /> Rejeitar
+              </Button>
+            </div>
+          )}
+          {applying && (
+            <div className="space-y-2 rounded-lg border border-surface-container-highest bg-surface-container-low px-3 py-2">
+              <p className="font-geist text-xs text-on-surface">
+                Aplicar a Calibração recalcula as sessões futuras do plano. A
+                semana 1, dias passados e sessões concluídas ficam como estão.
+                Confirmar?
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  loading={submittingDecision}
+                  disabled={submittingDecision}
+                  onClick={() => void handleApply()}
+                >
+                  Confirmar aplicação
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={submittingDecision}
+                  onClick={() => {
+                    setApplying(false);
+                    setDecisionError("");
+                  }}
+                >
+                  Cancelar
+                </Button>
+              </div>
+            </div>
+          )}
+          {rejecting && (
             <div className="space-y-2">
               <label
                 htmlFor={`calibration-reason-${calibration.id}`}
@@ -439,6 +529,7 @@ export function CalibrationCard({ className }: { className?: string }) {
                   size="sm"
                   variant="outline"
                   loading={submittingDecision}
+                  disabled={submittingDecision}
                   onClick={() => void handleReject()}
                 >
                   Confirmar rejeição

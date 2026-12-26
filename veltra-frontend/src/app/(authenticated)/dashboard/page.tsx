@@ -140,6 +140,22 @@ export default function DashboardPage() {
     };
   }, []);
 
+  const reloadPlanData = () => {
+    getTrainingPlan().then((current) => {
+      setPlan(current);
+
+      if (!current?.weekStart) {
+        setNextWeekPlan(null);
+        return;
+      }
+      const nextWeekStart = new Date(
+        new Date(current.weekStart).getTime() + WEEK_MS,
+      ).toISOString();
+
+      getPlanByWeek(nextWeekStart).then(setNextWeekPlan);
+    });
+  };
+
   const retryLatestReview = () => {
     setLatestReviewLoading(true);
     setLatestReviewError("");
@@ -211,7 +227,7 @@ export default function DashboardPage() {
         subtitle="Resumo da sua semana de treinos"
       />
 
-      <CalibrationCard className="mb-6" />
+      <CalibrationCard className="mb-6" onApplied={reloadPlanData} />
 
       {health && health.age === null && (
         <Link
