@@ -1,6 +1,6 @@
 # 03: Sessão de benchmark e resultado
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** incluir a Sessão de benchmark na primeira Semana do plano quando o atleta não tem evidência recente ou quando iniciante/novice mantém um Benchmark inconsistente, apresentá-la no plano e, ao concluir e parear a atividade, extrair o trecho de 3 km para atualizar o Benchmark verificado da Meta ou orientar a repetir registrando a volta.
 
