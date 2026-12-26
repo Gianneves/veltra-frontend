@@ -1,6 +1,6 @@
 # 05: Proposta da Calibração do plano
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** criar a Calibração do plano como artefato por semana 1 do Plano vigente, mostrar na semana 1 e no dashboard a proposta determinística do que muda nas semanas seguintes assim que houver evidência suficiente, atualizá-la enquanto a semana 1 está aberta, finalizá-la no domingo e permitir rejeitar com motivo, sem alterar nenhuma sessão do plano.
 
