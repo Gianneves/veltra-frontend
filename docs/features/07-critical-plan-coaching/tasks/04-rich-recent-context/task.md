@@ -1,6 +1,6 @@
 # 04: Contexto rico de corridas recentes
 
-**Status:** em andamento
+**Status:** concluída
 
 **Objetivo:** fazer o chat, o Balanço semanal, a revisão do plano e o Insight por corrida usarem o mesmo resumo rico das corridas recentes — frequência cardíaca, elevação, cadência, voltas, esforço relativo e Melhores tempos recentes — com postura crítica e tratando ausência de dado como falta de evidência.
 
@@ -16,9 +16,9 @@
 
 ## Critérios de aceite
 
-- [ ] **CA1** · `activities.suffer_score` (esforço relativo do Strava) é capturado do detalhe da atividade no create/upsert e nos fluxos de webhook/resync/login quando presente, nunca é sobrescrito por `null`/`undefined` e aparece no tipo de atividade do frontend como `sufferScore`.
-- [ ] **CA2** · O construtor puro do resumo rico produz, para até 10 corridas de 90 dias, data local, nome, distância, tempo, pace, FC média/máxima, elevação, cadência, esforço relativo, resumo das voltas (quantidade/distância/tempo/pace) e a lista de Melhores tempos recentes com origem (`laps`, corrida inteira ou Benchmark verificado), tempo, pace e data; cada campo ausente aparece explicitamente como ausência, nunca como zero/leve/favorável.
-- [ ] **CA3** · O mesmo bloco entra no contexto do chat (`CoachService`), no Balanço semanal (`weekly-review-context` e hash), na revisão do plano (`plan-review-context`, geração e backfill) e no Insight por corrida (`activity-insight-context`).
-- [ ] **CA4** · Os quatro prompts recebem as mesmas regras críticas: usar só os dados fornecidos, questionar pedido/dado incompatível com o resumo antes de propor mudança, tratar ausência de FC/esforço relativo/voltas como falta de evidência e não propor pace/volume/longão acima do demonstrado. Chat e Balanço continuam sem aplicar mudança, passando pela validação existente.
-- [ ] **CA5** · O hash de insumo do Balanço semanal inclui o resumo rico (mudança em corrida recente que altere o resumo pode atualizar uma revisão `partial`, mas não uma `final`); nenhum contexto novo depende de fornecedor de IA fora da porta existente.
-- [ ] **CA6** · Os specs de `recent-activity-summary`, `CoachService`, `WeeklyReviewsService`/`weekly-review-context`, `InsightsService`/`activity-insight-context`, `AiService`, `ActivitiesService` e `strava-webhook` cobrem campos presentes/ausentes, hash e prompts; `npx jest <paths>`, `npx eslint <paths>`, `npm run build` e `npx tsc --noEmit` passam.
+- [x] **CA1** · `activities.suffer_score` (esforço relativo do Strava) é capturado do detalhe da atividade no create/upsert e nos fluxos de webhook/resync/login quando presente, nunca é sobrescrito por `null`/`undefined` e aparece no tipo de atividade do frontend como `sufferScore`.
+- [x] **CA2** · O construtor puro do resumo rico produz, para até 10 corridas de 90 dias, data local, nome, distância, tempo, pace, FC média/máxima, elevação, cadência, esforço relativo, resumo das voltas (quantidade/distância/tempo/pace) e a lista de Melhores tempos recentes com origem (`laps`, corrida inteira ou Benchmark verificado), tempo, pace e data; cada campo ausente aparece explicitamente como ausência, nunca como zero/leve/favorável.
+- [x] **CA3** · O mesmo bloco entra no contexto do chat (`CoachService`), no Balanço semanal (`weekly-review-context` e hash), na revisão do plano (`plan-review-context`, geração e backfill) e no Insight por corrida (`activity-insight-context`).
+- [x] **CA4** · Os quatro prompts recebem as mesmas regras críticas: usar só os dados fornecidos, questionar pedido/dado incompatível com o resumo antes de propor mudança, tratar ausência de FC/esforço relativo/voltas como falta de evidência e não propor pace/volume/longão acima do demonstrado. Chat e Balanço continuam sem aplicar mudança, passando pela validação existente.
+- [x] **CA5** · O hash de insumo do Balanço semanal inclui o resumo rico (mudança em corrida recente que altere o resumo pode atualizar uma revisão `partial`, mas não uma `final`); nenhum contexto novo depende de fornecedor de IA fora da porta existente.
+- [x] **CA6** · Os specs de `recent-activity-summary`, `CoachService`, `WeeklyReviewsService`/`weekly-review-context`, `InsightsService`/`activity-insight-context`, `AiService`, `ActivitiesService` e `strava-webhook` cobrem campos presentes/ausentes, hash e prompts; `npx jest <paths>`, `npx eslint <paths>`, `npm run build` e `npx tsc --noEmit` passam.
