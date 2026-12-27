@@ -1194,7 +1194,8 @@ Na validação de uma proposta `return_session`, resolvida por
   `goals.threeKmTime` e `threeKmVerifiedAt = agora`, limpa `benchmarkRetryAt` e remove a nota fixa
   das sessões `benchmark` do mesmo plano; falha mantém o Benchmark, grava `benchmarkRetryAt = agora`
   e anexa a nota fixa de repetir registrando a volta de 3 km (`BENCHMARK_RETRY_NOTE`; F16-T02,
-  planejado: texto em linguagem de teste de 3 km). O vínculo em si não muda.
+  entregue: "Não encontrei o trecho de 3 km na sua corrida. Registre a volta de 3 km e repita o
+  teste de 3 km para eu gerar seu Plano."). O vínculo em si não muda.
 - **Efeito nos próximos cálculos:** Benchmark verificado entra como evidência de VDOT (`§8.3`) e a
   Calibração (`§8.16`) recalcula com ele; Benchmark declarado nunca acelera paces.
 - **F08-T01/T02 (entregue) — antes do Plano:** para planos novos, a Sessão de benchmark deixa de
@@ -2499,7 +2500,7 @@ Componentes em `src/components/ui`:
 
 Constantes visuais:
 
-- `training-display.ts`: `typeColors`, `typeLabels`, `typeIcons`, `DAY_ORDER`; inclui `benchmark` com rótulo "Sessão de benchmark" (F16-T02, planejado: rótulo exibido "Teste de 3 km").
+- `training-display.ts`: `typeColors`, `typeLabels`, `typeIcons`, `DAY_ORDER`; inclui `benchmark` com rótulo exibido "Teste de 3 km" (F16-T02, entregue), propagado a Plano, Dashboard, Balanço e demais telas que o reutilizam.
 - `achievement-display.ts`: categorias, badges, progresso.
 - `format.ts`: pace, tempo, distância, datas e números em pt-BR.
 
@@ -2634,12 +2635,27 @@ verdadeiro e `status = active`, o aviso de base conservadora no cartão "Detalhe
 em Meta legada ou em `plan_failed`, sem erro novo). Nenhuma rota, contrato, regra de negócio, estado
 ou componente novo.
 
-**F16-T02 (planejado) — Linguagem de teste de 3 km em `/training-plan` e textos compartilhados:** a
-nota de repetição (`BENCHMARK_RETRY_NOTE`) usa a mesma linguagem. Em `/training-plan`: aviso de
-espera, banners de erro e retry do teste e do Plano, diálogo de "Regerar plano", texto de candidatos
-vazio e cartão de Calibração legado também usam "teste de 3 km". O rótulo do tipo `benchmark` em
-`training-display.ts` passa a ser "Teste de 3 km" e propaga para Plano, Dashboard, Balanço e demais
-telas que o reutilizam. Nenhuma rota, contrato, regra de negócio, estado ou componente novo.
+**F16-T02 (entregue) — Linguagem de teste de 3 km em `/training-plan` e textos compartilhados:** a
+nota de repetição (`BENCHMARK_RETRY_NOTE`) usa a redação de referência do PRD §5 ("Não encontrei o
+trecho de 3 km na sua corrida. Registre a volta de 3 km e repita o teste de 3 km para eu gerar seu
+Plano.") e o pareamento só grava/remove a constante, sem regra nova. Em `/training-plan`: a espera
+mostra "Plano aguardando o teste de 3 km" e "Seu Plano será gerado depois que você concluir o teste
+de 3 km e enviar essa corrida."; `benchmark_failed` mostra "Erro ao gerar seu teste de 3 km" e "Não
+consegui gerar seu teste de 3 km agora. Sua Meta está salva; tente novamente."; `plan_failed` mantém
+título e mensagem; o fallback do retry no cliente segue a mesma linguagem e "Tentar novamente"
+continua chamando `retryGoal`. O diálogo "Regerar plano" usa o label "Dia do teste de 3 km", a
+descrição do novo ciclo aguardando o teste de 3 km no dia escolhido e a mesma explicação do campo de
+`/goal`; abaixo de 12 anos o dia segue opcional/ignorado, o texto fala do Plano conservador direto
+e a ajuda usa a exceção de idade; a validação local reutiliza `validateBenchmarkDateInput` de
+`lib/format.ts`. O texto de candidatos vazio diz "Nenhuma corrida feita depois do teste de 3 km para
+vincular." e a elegibilidade de `activityCandidates` não muda. O cartão de Calibração legado mostra
+"Falta concluir o teste de 3 km ou pelo menos duas sessões do plano..." e "Teste de 3 km não
+concluído."; o texto do plano novo (`benchmarkCompleted` verdadeiro) permanece pedindo só as duas
+sessões do plano. O rótulo do tipo `benchmark` em `training-display.ts` é "Teste de 3 km" e propaga
+para Plano, Dashboard, Balanço e demais telas que o reutilizam; na sessão pendente, composição por
+idade, "Sem pace prescrito" e orientação por esforço não mudam. `recent-evidence.spec.ts` e
+`activity-matcher.service.spec.ts` cobrem a redação da nota, sua gravação no vínculo sem trecho e
+sua remoção após o sucesso. Nenhuma rota, contrato, regra de negócio, estado ou componente novo.
 
 ---
 
