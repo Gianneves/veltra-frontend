@@ -8,7 +8,7 @@ import { DataDisplay } from "@/components/ui/data-display";
 import { Button } from "@/components/ui/button";
 import { getActivities } from "@/lib/api/activities";
 import { getHealthPolicy } from "@/lib/api/health";
-import { getGoals } from "@/lib/api/goals";
+import { findCurrentGoal, getGoals } from "@/lib/api/goals";
 import {
   getAllPlans,
   getAllPlansResult,
@@ -515,16 +515,20 @@ function TrainingPlanContent() {
     setExpandedWeeks(new Set([index >= 0 ? index : 0]));
   };
 
+  const loadCurrentGoal = async () => {
+    const goals = await getGoals().catch(() => [] as Goal[]);
+    setCurrentGoal(findCurrentGoal(goals));
+  };
+
   const loadPlansData = async () => {
     setLoading(true);
     setLoadError(false);
-    const [result, acts, goals] = await Promise.all([
+    const [result, acts] = await Promise.all([
       getAllPlansResult(),
       getActivities(),
-      getGoals().catch(() => [] as Goal[]),
+      loadCurrentGoal(),
     ]);
     setActivities(acts);
-    setCurrentGoal(goals.find((item) => item.status !== "superseded") ?? null);
     setLoading(false);
 
     if (result.error) {
@@ -588,14 +592,13 @@ function TrainingPlanContent() {
   };
 
   const refresh = async () => {
-    const [data, acts, goals] = await Promise.all([
+    const [data, acts] = await Promise.all([
       getAllPlans(),
       getActivities(),
-      getGoals().catch(() => [] as Goal[]),
+      loadCurrentGoal(),
     ]);
     setPlans(data);
     setActivities(acts);
-    setCurrentGoal(goals.find((item) => item.status !== "superseded") ?? null);
   };
 
   const handleLinkActivity = async (

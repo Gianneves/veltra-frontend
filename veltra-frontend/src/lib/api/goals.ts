@@ -24,18 +24,28 @@ export interface GoalSaveResult {
   message?: string;
 }
 
-function goalRequestError(err: unknown, fallback: string): GoalSaveResult {
+function extractRequestError(
+  err: unknown,
+  fallback: string,
+): { code?: string; message: string } {
   const error = (
     typeof err === "object" && err !== null ? err : {}
   ) as { code?: unknown; message?: unknown };
   return {
-    ok: false,
     code: typeof error.code === "string" ? error.code : undefined,
     message:
       typeof error.message === "string" && error.message.length > 0
         ? error.message
         : fallback,
   };
+}
+
+function goalRequestError(err: unknown, fallback: string): GoalSaveResult {
+  return { ok: false, ...extractRequestError(err, fallback) };
+}
+
+export function findCurrentGoal(goals: Goal[]): Goal | null {
+  return goals.find((item) => item.status !== "superseded") ?? null;
 }
 
 export async function getGoals(): Promise<Goal[]> {
@@ -74,16 +84,12 @@ export async function assessGoal(
     );
     return { ok: true, assessment };
   } catch (err) {
-    const error = (
-      typeof err === "object" && err !== null ? err : {}
-    ) as { code?: unknown; message?: unknown };
     return {
       ok: false,
-      code: typeof error.code === "string" ? error.code : undefined,
-      message:
-        typeof error.message === "string" && error.message.length > 0
-          ? error.message
-          : "Não foi possível gerar a Avaliação do coach agora. Tente novamente.",
+      ...extractRequestError(
+        err,
+        "Não foi possível gerar a Avaliação do coach agora. Tente novamente.",
+      ),
     };
   }
 }

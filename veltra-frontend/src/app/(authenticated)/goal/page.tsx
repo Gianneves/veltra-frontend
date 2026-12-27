@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import {
   assessGoal,
   getGoals,
+  findCurrentGoal,
   createGoal,
   updateGoal,
   deleteGoal,
@@ -318,14 +319,23 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
     daysPerWeek: runDays.length,
   });
 
-  const handleRequestAssessment = async () => {
-    if (!title || !targetDistance || !targetDate) return;
-    const today = formatDateInput(new Date());
-    const validationError = validateBenchmarkDate(
+  const benchmarkDateOptional =
+    agePolicy?.age !== null &&
+    agePolicy?.age !== undefined &&
+    agePolicy.age < 12;
+
+  const validateBenchmarkForm = () => {
+    if (benchmarkDateOptional && !benchmarkDate) return "";
+    return validateBenchmarkDate(
       benchmarkDate,
       targetDate,
-      today,
+      formatDateInput(new Date()),
     );
+  };
+
+  const handleRequestAssessment = async () => {
+    if (!title || !targetDistance || !targetDate) return;
+    const validationError = validateBenchmarkForm();
     if (validationError) {
       setFormError(validationError);
       return;
@@ -364,12 +374,7 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
 
   const handleSave = async () => {
     if (!title || !targetDistance || !targetDate) return;
-    const today = formatDateInput(new Date());
-    const validationError = validateBenchmarkDate(
-      benchmarkDate,
-      targetDate,
-      today,
-    );
+    const validationError = validateBenchmarkForm();
     if (validationError) {
       setFormError(validationError);
       setSaveError(validationError);
@@ -685,7 +690,10 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
         <div className="space-y-5">
           <div>
             <label className="block text-sm font-medium text-on-surface mb-1.5">
-              Dia da Sessão de benchmark <span className="text-primary">*</span>
+              Dia da Sessão de benchmark
+              {!benchmarkDateOptional && (
+                <span className="text-primary"> *</span>
+              )}
             </label>
             <p className="text-xs text-on-surface-variant mb-3">
               Escolha o dia em que você vai fazer a Sessão de benchmark. O Plano
@@ -1318,8 +1326,7 @@ export default function GoalPage() {
 
   const fetchGoal = async () => {
     const goals = await getGoals();
-    const current = goals.find((item) => item.status !== "superseded");
-    setGoal(current ?? null);
+    setGoal(findCurrentGoal(goals));
   };
 
   useEffect(() => {
