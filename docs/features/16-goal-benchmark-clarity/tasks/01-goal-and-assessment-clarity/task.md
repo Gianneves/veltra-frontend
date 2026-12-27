@@ -1,6 +1,6 @@
 # 01: Meta e Avaliação com linguagem de teste de 3 km
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** fazer a criação, a edição e a exibição da Meta no `/goal` e a Avaliação do coach falarem em teste de 3 km, deixando claro que o Plano só será gerado depois de concluir e enviar a corrida, que o botão apenas salva a Meta e que, com o coach indisponível, as verificações de segurança foram aplicadas sem prometer Plano conservador agora (e sem prometer teste abaixo de 12 anos).
 
@@ -21,3 +21,4 @@
 - [ ] **CA5** · Abaixo de 12 anos, o resumo de fallback e o aviso de coach indisponível não prometem o teste de 3 km: avisam que a idade não permite o teste e que o Plano conservador será gerado direto; `GoalsService.assess` escolhe a variante pela idade do atleta.
 - [ ] **CA6** · A Meta salva exibe "Teste de 3 km" na data, no aviso de espera (texto de referência "Seu Plano será gerado depois que você concluir o teste de 3 km e enviar essa corrida."), no resultado ("verificado em" / "declarado") e na orientação de repetição ("Não encontrei o trecho de 3 km na sua corrida. Registre a volta de 3 km e repita o teste de 3 km para eu gerar seu Plano.").
 - [ ] **CA7** · Os specs existentes `goal-assessment.spec.ts` e `goals.service.spec.ts` cobrem os textos de fallback por idade e a mensagem de `INVALID_BENCHMARK_DATE` sem alterar regras; `npx jest <specs tocados>`, `npx eslint <arquivos alterados>`, `npm run build` no backend e `npx tsc --noEmit` no frontend passam.
+- [ ] **CA8** · Abaixo de 12 anos, a Meta salva em `/goal` com `benchmarkBeforePlan = true` e `status = active` exibe "Como sua idade não permite o teste de 3 km, seu Plano foi gerado com a base conservadora da sua faixa de idade." no cartão "Detalhes da Meta", usando a idade da `getHealthPolicy`; enquanto carrega, se a consulta falhar/`age` for nula, ou em `plan_failed`, a mensagem não aparece.

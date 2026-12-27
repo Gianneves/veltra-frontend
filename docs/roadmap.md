@@ -24,7 +24,7 @@
 | `F12` | Hybrid coach volume | `planejada` | `F05`, `F10` | — | — |
 | `F14` | Weight and health in plan | `planejada` | `F07`, `F08`, `F13` | — | — |
 | `F15` | Walk-run progression | `planejada` | `F07`, `F08` | — | — |
-| `F16` | Goal benchmark clarity | `spec pronta` | `F08` | [PRD](./features/16-goal-benchmark-clarity/prd.md) | [Spec](./features/16-goal-benchmark-clarity/spec.md) |
+| `F16` | Goal benchmark clarity | `em andamento` | `F08` | [PRD](./features/16-goal-benchmark-clarity/prd.md) | [Spec](./features/16-goal-benchmark-clarity/spec.md) |
 
 ---
 
