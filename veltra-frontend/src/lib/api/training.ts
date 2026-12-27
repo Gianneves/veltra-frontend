@@ -55,7 +55,7 @@ export interface RegeneratePlanResult extends ApplySessionResult {
 }
 
 export async function regeneratePlan(
-  benchmarkDate: string,
+  benchmarkDate?: string,
 ): Promise<RegeneratePlanResult> {
   try {
     const result = await api.post<{
