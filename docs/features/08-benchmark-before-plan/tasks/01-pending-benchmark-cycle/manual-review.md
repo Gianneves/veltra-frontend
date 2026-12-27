@@ -75,8 +75,13 @@ Status: roteiro registrado; execução manual fica para o ambiente com os servid
   src/weekly-reviews/weekly-reviews.service.spec.ts src/coach-updates/coach-updates.service.spec.ts`
   — 6 suítes/192 testes verdes; `npx eslint` nos arquivos TS alterados sem erros (avisos de dublês de
   spec); `npm run build` verde.
-- Frontend: `npx tsc --noEmit` verde.
-- Verificação completa: registrada abaixo após a execução final.
+- Frontend: `npx tsc --noEmit` verde; `npm run build` verde em cópia em
+  `/tmp/opencode/veltra-frontend-build` com `node_modules` simbólico, sem rodar `next build` no
+  diretório real.
+- Verificação completa: passa — backend com 40 suítes/492 testes verdes ignorando as 3 suítes de DI
+  conhecidas (`auth.service.spec`, `auth.controller.spec`, `users.service.spec`), `npx eslint` nos
+  arquivos TS alterados com 0 erros (78 avisos `no-unsafe-argument` dos dublês de spec) e
+  `npm run build`; frontend com `npx tsc --noEmit` e `npm run build` em cópia.
 
 ## Resultado
 
@@ -87,5 +92,7 @@ Status: roteiro registrado; execução manual fica para o ambiente com os servid
   `PUT /goals/:id`, o retorno `{ ok, goal?, code?, message? }` e o helper de erro em `goals.ts`, o
   campo de dia opcional abaixo de 12 anos no formulário, a centralização de `parseLocalDate` e das
   travas Redis, a leitura filtrada com helper comum e a documentação HLD/LLD com o as-built da T01.
-- Verificação completa: pendente de execução final em segundo plano.
+- Verificação completa: passa — backend com 40 suítes/492 testes verdes ignorando as 3 suítes de DI
+  conhecidas, `npx eslint` com 0 erros nos arquivos alterados e `npm run build`; frontend com
+  `npx tsc --noEmit` e `npm run build` em cópia em `/tmp/opencode/veltra-frontend-build`.
 - Roteiro manual: registrado; execução fica para o ambiente com os servidores do usuário.
