@@ -279,20 +279,9 @@ function SessionCard({
     await saveEdit({ plannedPace: seconds });
   };
 
-  const handleLink = async (activityId: string) => {
+  const applyLinkAction = async (action: () => Promise<SessionLinkResult>) => {
     setLinkError("");
-    const result = await onLink(activityId);
-    if (!result.ok) {
-      setLinkError(
-        result.message ??
-          "Não foi possível atualizar o vínculo. Tente novamente.",
-      );
-    }
-  };
-
-  const handleUnlink = async () => {
-    setLinkError("");
-    const result = await onUnlink();
+    const result = await action();
     if (!result.ok) {
       setLinkError(
         result.message ??
@@ -388,7 +377,7 @@ function SessionCard({
               </span>
             </div>
             <button
-              onClick={() => void handleUnlink()}
+              onClick={() => void applyLinkAction(onUnlink)}
               className="inline-flex items-center gap-1 text-[11px] text-on-surface-variant hover:text-primary transition-colors"
             >
               <Unlink size={12} /> Desvincular atividade
@@ -416,7 +405,9 @@ function SessionCard({
                 {candidates.map((activity) => (
                   <button
                     key={activity.id}
-                    onClick={() => void handleLink(activity.id)}
+                    onClick={() =>
+                      void applyLinkAction(() => onLink(activity.id))
+                    }
                     className="w-full rounded-lg bg-surface-container-highest px-2.5 py-1.5 text-left text-[11px] text-on-surface hover:bg-surface-container transition-colors"
                   >
                     {activity.name} · {(activity.distance / 1000).toFixed(1)}km
