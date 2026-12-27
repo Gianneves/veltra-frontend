@@ -150,7 +150,7 @@ Componentes transversais:
 | `strava` | Cliente da API do Strava e subscriptions de webhook. | Strava |
 | `strava-webhook` | Fila Redis, processamento de eventos, resync manual e rotação de token. | Redis, Strava, Activities, Training Plans, Insights |
 | `training-plans` | Geração e edição de planos, pareamento de atividades, ajuste de volume, Sessão de benchmark e Calibração do plano (F07); plano pendente de benchmark, leitura filtrada da espera e trava de início do ciclo (F08-T01, entregue); pareamento por `plan.createdAt`, geração pós-benchmark sem benchmark na semana 1, histórico `superseded`, remoção do pendente, `plan_failed`/retry de `plan_failed` e trava na geração/retry (F08-T02, entregue); remarcação do pendente, edição/regeneração com novo ciclo e histórico, exclusão com restauração, retry de `benchmark_failed` e trava do ciclo (F08-T03, entregue); exceção abaixo de 12 anos com Plano conservador direto, composição por idade (4,5 km para 12–13) e evidência da Calibração de plano novo exigindo duas sessões do plano (F08-T04, entregue). | Activities, Goals, AI |
-| `strength-workouts` (F10, planejado) | CRUD do Treino de força por data, exercícios, conclusão manual, cópia, exclusão, histórico dos três últimos registros por exercício e leitura para Plano, Balanço semanal e chat. | — (banco) |
+| `strength-workouts` (F10-T01, backend entregue) | CRUD do Treino de força por data, validação de data/nomes/limites, um treino por data com colisão devolvendo `workoutId`, conclusão manual idempotente, cópia independente, exclusão em cascata, histórico derivado dos três últimos registros concluídos por exercício e leituras `findInDateRange`/`findForCoach` para Balanço e chat; o consumo pelo Balanço/chat e as telas seguem nas tarefas 02–04. | — (banco) |
 | `goals` | CRUD de metas, milestones, regeneração do plano, Avaliação do coach (F07); dia da Sessão de benchmark, estados do ciclo, criação em `pending_benchmark`/`benchmark_failed` e validação do dia (F08-T01, entregue); `POST /goals/:id/retry` de `plan_failed` (F08-T02, entregue); retry de `benchmark_failed`, remarcação/novo ciclo na edição e restauração da Meta anterior ao excluir a Meta nova em espera (F08-T03, entregue); exceção abaixo de 12 anos com `benchmarkDate` opcional/ignorado e Plano conservador direto (F08-T04, entregue). | Training Plans, AI |
 | `insights` | Insight por atividade, feed e aderência. | AI, Training Plans, Goals |
 | `coach` | Conversas, contexto do atleta, streaming e validação de propostas; o contexto inclui Treinos de força da janela recente (F10, planejado), sem proposta de treino de força. | AI, Training Plans, Strength Workouts, Health |
@@ -453,7 +453,15 @@ na T05.
    na primeira semana; o teste feito antes do Plano não conta (F08-T04, entregue). Planos já
    existentes não mudam e não recebem benchmark retroativo.
 
-### 6.14 Treino de força (F10, planejado)
+### 6.14 Treino de força (F10 — backend entregue na T01; telas, Plano e contexto nas T02–T04)
+
+A F10-T01 entregou o backend do Treino de força: as tabelas `strength_workouts` e
+`strength_workout_exercises`, o módulo `strength-workouts` e as nove rotas autenticadas de
+`/strength-workouts` com validação, unique `(userId, date)`, colisão com `workoutId`, conclusão
+manual, cópia independente, exclusão em cascata, histórico derivado e leituras
+`findInDateRange`/`findForCoach`. As telas, o bloco do dia do Plano, a Aderência semanal e o
+contexto do coach/Balanço continuam planejados nas tarefas 02–04 da F10; os itens abaixo descrevem
+o comportamento completo da funcionalidade.
 
 1. O **Treino de força** é uma entidade própria ligada a uma data do atleta (`YYYY-MM-DD` local),
    não à Sessão nem ao Plano (ADR-0007); existe sem Meta ou Plano vigente e cada data tem no máximo
@@ -529,8 +537,8 @@ erDiagram
 | `coach_messages` | Mensagens e propostas/rejeições da conversa. | `id` UUID v7 |
 | `discomfort_reports` | Relato de desconforto, risco, sessão de retorno e decisões; o texto fica nas mensagens. | `id` UUID v7; `userId`, `conversationId` |
 | `coach_update_marks` (F09) | Última versão vista/baseline de cada Balanço semanal ou Insight do atleta. | `id` UUID v7; único `(userId, kind, contentId)` |
-| `strength_workouts` (F10, planejado) | Treino de força do atleta em uma data local, com nome e conclusão manual; não é Sessão nem Atividade e existe sem Plano vigente. | `id` UUID v7; único `(userId, date)` |
-| `strength_workout_exercises` (F10, planejado) | Exercícios de um Treino de força, ordenados, com nome livre, séries, repetições e carga em kg. | `id` UUID v7; `workoutId` |
+| `strength_workouts` (F10-T01, entregue) | Treino de força do atleta em uma data local, com nome e conclusão manual; não é Sessão nem Atividade e existe sem Plano vigente. | `id` UUID v7; único `(userId, date)` |
+| `strength_workout_exercises` (F10-T01, entregue) | Exercícios de um Treino de força, ordenados, com nome livre, séries, repetições e carga em kg. | `id` UUID v7; `workoutId` |
 
 Detalhes de colunas, índices e relações físicas estão no [LLD](./lld.md#4-modelo-de-dados).
 
@@ -551,7 +559,7 @@ Prefixo global: `/api/v1`. Swagger em `/api-doc` fora de produção. Rate limit 
 | Analytics | `GET /analytics/weekly` |
 | Achievements | `GET /achievements` |
 | Health | `GET /health/alerts`, `GET /health/policy?distanceKm=` |
-| Strength workouts (F10, planejado) | `GET /strength-workouts`, `GET /strength-workouts/by-date?date=`, `GET /strength-workouts/:id`, `POST /strength-workouts`, `PUT /strength-workouts/:id`, `POST /strength-workouts/:id/complete`, `POST /strength-workouts/:id/uncomplete`, `POST /strength-workouts/:id/copy`, `DELETE /strength-workouts/:id` |
+| Strength workouts (F10-T01, entregue) | `GET /strength-workouts`, `GET /strength-workouts/by-date?date=`, `GET /strength-workouts/:id`, `POST /strength-workouts`, `PUT /strength-workouts/:id`, `POST /strength-workouts/:id/complete`, `POST /strength-workouts/:id/uncomplete`, `POST /strength-workouts/:id/copy`, `DELETE /strength-workouts/:id` |
 | Health guidance (F06) | `GET /health-guidance/reports?conversationId=`, `POST /health-guidance/reports/:reportId/proposals/:proposalKey/decision` (entregues na T03); `GET /health-guidance/reports/active` (entregue na T05) |
 | Weekly reviews | `GET /weekly-reviews?weekStart=`, `GET /weekly-reviews/latest`, `POST /weekly-reviews/generate`, `POST /weekly-reviews/:reviewId/proposals/:proposalKey/decision` |
 | Plan calibration (F07) | `GET /training-plans/calibration`, `POST /training-plans/calibration/retry`, `POST /training-plans/calibration/:calibrationId/decision` |
@@ -577,7 +585,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 8. **Segurança por idade**: limites de distância, volume e qualidade são aplicados no servidor.
 9. **Contrato de API**: banco/API em `snake_case`; frontend tipado em `camelCase`.
 10. **IDs**: novas entidades usam UUID v7 gerado no `@BeforeInsert`.
-11. **Treino de força separado da Sessão** (F10, planejado): cada data tem no máximo um Treino de
+11. **Treino de força separado da Sessão** (F10-T01, backend entregue): cada data tem no máximo um Treino de
     força por atleta; ele não é Sessão nem Atividade, pode dividir o dia com qualquer Sessão
     inclusive `rest`, é concluído manualmente e não altera Analytics semanal, Próximo treino,
     Dashboard, Volume planejado, alertas de saúde/orientação nem Política de idade; a IA não cria,
@@ -599,13 +607,13 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 ### Desempenho
 
 - Paginação de atividades.
-- Limites de contexto: 20 mensagens de histórico, 10 atividades recentes, 3 planos futuros, 5 propostas e, no chat, Treinos de força de 14 dias atrás a 14 dias à frente da data atual (F10, planejado; no máximo 29 pela unicidade por data). O Balanço semanal usa só os Treinos de força da semana avaliada (no máximo 7).
+- Limites de contexto: 20 mensagens de histórico, 10 atividades recentes, 3 planos futuros, 5 propostas e, no chat, Treinos de força de 14 dias atrás a 14 dias à frente da data atual (F10-T02, planejado; no máximo 29 pela unicidade por data). O Balanço semanal usa só os Treinos de força da semana avaliada (no máximo 7).
 - Timeouts de IA: 45 s (plano e balanço semanal), 30 s (insight), 60 s (coach), 20 s (pareamento), 20 s (classificação do relato de desconforto, F06) e 20 s (resumo da Avaliação do coach, F07).
 - A primeira chamada com o fornecedor principal fora paga o timeout antes da troca; dentro do cooldown, as chamadas começam no segundo fornecedor (DeepSeek) e seguem para o OpenAI se ele falhar.
 - Teto de tokens de saída por tarefa: 300 (pareamento e classificação do relato de desconforto, F06), 500 (resumo da Avaliação do coach, F07), 700 (genérico), 900 (insight), 1.400 (coach), 2.000 (análise de plano e balanço semanal).
 - O relato de desconforto (F06) faz duas chamadas por mensagem de saúde: a classificação de risco (`premium`, 300 tokens) e a resposta do coach; não há orçamento por atleta.
-- Índices únicos em `activities.activityStravaId`, `users.stravaId`, `insights.activityId` e, na
-  F10 (planejado), `(userId, date)` em `strength_workouts`.
+- Índices únicos em `activities.activityStravaId`, `users.stravaId`, `insights.activityId` e
+  `(userId, date)` em `strength_workouts` (F10-T01, entregue).
 
 ### Confiabilidade
 
@@ -656,7 +664,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 | Relato de desconforto (F06) | A classificação de risco (T02) é feita por IA, sem revisão humana; a lista clínica dos sinais ainda será validada por profissional de saúde e a dúvida cai em `professional`. O congelamento (T06) preserva `race` e os pisos podem deixar o volume acima da base. O histórico do relato é apagado junto com a conversa, e não há notificação fora do produto. |
 | Avaliação, benchmark e Calibração (F07) | A Avaliação do coach é uma prévia sem persistência; o resumo usa IA com timeout de 20 s e cai no texto fixo sem bloquear. O resultado do benchmark depende de voltas (`laps`) ou de atividade inteira com ~3 km; abaixo de 12 anos a política de idade impede a Sessão de benchmark. A Calibração nasce/atualiza/finaliza na leitura (sem cron), preserva semanas congeladas do F06 e só altera sessões futuras; planos antigos não mudam e não recebem benchmark retroativo. Novas colunas/entidade seguem sem migration versionada. |
 | Atalho do coach (F09) | O indicador é atualizado na navegação, no foco/visibilidade da janela e pela resposta de marcar visto; não há polling nem push, então conteúdo gerado em background aparece na próxima atualização. A primeira leitura bem-sucedida define o corte do que já existia; recalcular versões dos balanços do plano vigente e insights concluídos custa consultas proporcionais ao histórico do plano a cada verificação. Marcar visto usa a versão vigente no servidor, sem token de versão vindo da tela. A nova entidade/coluna segue sem migration versionada. |
-| Treino de força (F10, planejado) | O Treino de força tem data local em `YYYY-MM-DD`, um por data/atleta e existe sem Plano vigente; nome do exercício é livre (o catálogo fica na F11) e a Carga é uniforme por exercício (sem séries distintas, RPE/RIR, 1RM ou gráfico). O histórico mostra até três registros concluídos de mesmo nome exato, excluindo o treino aberto, e usa os valores atuais; a Aderência semanal do Balanço só conta semanas do Plano vigente e o texto `final` não é regerado (métricas recalculadas na leitura). O coach recebe os treinos no chat (janela de 14 dias atrás a 14 dias à frente) e no Balanço semanal e só comenta em texto, sem criar, alterar ou propor Treino de força; volume cruzado e alerta de excesso ficam na F12. Entidade e tabelas novas seguem sem migration versionada. |
+| Treino de força (F10-T01, backend entregue) | O Treino de força tem data local em `YYYY-MM-DD`, um por data/atleta e existe sem Plano vigente; nome do exercício é livre (o catálogo fica na F11) e a Carga é uniforme por exercício (sem séries distintas, RPE/RIR, 1RM ou gráfico). O histórico mostra até três registros concluídos de mesmo nome exato, excluindo o treino aberto, e usa os valores atuais. A F10-T01 entregou as tabelas `strength_workouts`/`strength_workout_exercises`, o módulo `strength-workouts` e as nove rotas autenticadas com validação, colisão com `workoutId`, conclusão manual, cópia independente, exclusão em cascata, histórico derivado e leituras para Balanço/chat; as telas, o bloco no Plano, a Aderência semanal (só semanas do Plano vigente, `final` sem regerar texto) e o contexto do coach (janela de 14 dias atrás/depois, só comentário em texto) seguem planejados nas tarefas 02–04. Volume cruzado e alerta de excesso ficam na F12. Entidade e tabelas novas seguem sem migration versionada. |
 | Benchmark antes do Plano (F08 — T01/T02/T03/T04 entregues) | Na F08-T01/T02/T03, a Meta criada em `pending_benchmark` não tem Plano vigente; a sessão vive num plano pendente de uma única sessão e a criação valida o dia, persiste `benchmark_failed` na falha do plano pendente e lê só o pendente sob a trava `plan-cycle:attempt:<goalId>`. O pareamento aceita corrida a partir da criação do plano pendente (recusa anterior com `ACTIVITY_BEFORE_BENCHMARK`), a verificação do trecho de 3 km dispara a geração automática do Plano completo sem benchmark na semana 1, o sucesso remove o pendente e marca planos/Metas anteriores como `superseded`, a falha remove parciais e deixa `plan_failed` para `POST /goals/:id/retry`; a edição/remarcação mantém a mesma sessão sem duplicar, o novo ciclo por edição/regeneração preserva o Plano anterior como histórico e o retry de `benchmark_failed` recria o pendente; excluir a Meta nova em espera restaura a anterior. A F08-T04 entregou a exceção abaixo de 12 anos (`benchmarkDate` opcional/ignorado, Plano conservador direto via fallback do nível e política de idade, sem Melhores tempos recentes nem Benchmark verificado, com `plan_failed`/retry), a composição de 4,5 km entre 12 e 13 anos no plano pendente e a Calibração de plano novo exigindo duas sessões não-descanso concluídas na semana 1, sem contar o teste pré-Plano e com texto ajustado; planos antigos e Metas legadas não mudam e não recebem benchmark retroativo. As colunas novas seguem sem migration versionada. |
 
 ---
