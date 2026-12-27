@@ -1911,6 +1911,7 @@ Arquivo: `src/coach/coach.service.ts`.
 - Notas por mudança: 300 caracteres.
 - Distância: ±25% (quando já há treino).
 - Pace: ±10%.
+- Medidas corporais no contexto: último valor por campo + até 20 registros mais recentes (F13-T02, entregue).
 - Treinos de força no chat (F10, planejado): janela de 14 dias atrás a 14 dias à frente da data atual, ordenados por data ASC; no máximo 29 pela unicidade por data.
 
 ### 11.2 Endpoints
@@ -1935,6 +1936,7 @@ Arquivo: `src/coach/coach.service.ts`.
 6. Próximo longão.
 7. Alertas de saúde.
 8. **Resumo rico das corridas recentes e Melhores tempos recentes** (`activities/recent-activity-summary.ts`, F07-T04): até 10 corridas (`RUN_SPORTS`) dos últimos 90 dias, da mais recente para a mais antiga, com data local, nome, distância, tempo, pace médio, FC média/máxima, elevação, cadência, esforço relativo (`suffer_score`), resumo das voltas (quantidade e distância/tempo/pace por volta) e a lista de Melhores tempos recentes com origem (`laps`, `corrida_inteira` ou `benchmark`), tempo, pace e data; campos ausentes saem com o marcador `ausente`, nunca zero/leve/favorável. O mesmo objeto `{ corridas, melhoresTemposRecentes }` entra serializado neste contexto, no Insight por corrida, na revisão do plano e no Balanço semanal (`§10`, `§11.9`).
+9. **Medidas corporais (F13-T02, entregue):** com Consentimento de medidas corporais e ao menos um registro, um bloco identificado `Medidas corporais (JSON):` com o snapshot do atleta (`current`: último valor e data de cada um dos seis campos; `history`: até 20 registros mais recentes por `date` decrescente, com as seis chaves e `null` quando ausentes). Sem consentimento ou sem registros, o bloco é omitido. `buildContext` é compartilhado por `POST /coach/chat` e `POST /coach/chat/stream`, com `BodyMeasurementsService.getSnapshot(userId)` injetado no `CoachService` (`§5.6`).
 9. **Treinos de força** (F10, planejado): treinos do atleta com data de 14 dias antes a 14 dias depois da data atual (`findForCoach`, máximo 29 pela unicidade por data), ordenados por data ASC, cada um com data, nome, conclusão e exercícios com nome, séries, repetições e carga em kg; lista vazia ou ausente quando não há treinos. O coach comenta esses treinos em texto, mas continua sem criar, alterar ou propor Treino de força (`§11.4`).
 
 ### 11.4 Prompt do sistema
@@ -1960,6 +1962,14 @@ Regras principais:
   acima do demonstrado. O texto compartilhado vive em `src/ai/evidence-rules.ts`
   (`CRITICAL_EVIDENCE_RULES`) e é incluído no prompt do chat e nos prompts de Insight, revisão do
   plano e Balanço semanal (`§12`, `§19.4`).
+- **Medidas corporais (F13-T02, entregue):** `BODY_MEASUREMENTS_RULES`, exportada por
+  `body-measurements-context.ts`, entra no prompt do chat e no prompt de `generateWeeklyReview`
+  (`§12`): usar somente as medidas informadas no contexto, sem inventar valores, estimar composição
+  corporal ou completar campos ausentes; não diagnosticar ou classificar por peso, IMC ou medidas
+  nem inferir condição de saúde; não prescrever tratamento ou dieta, sendo cauteloso e recomendando
+  acompanhamento profissional quando fizer sentido; propor apenas pelos mecanismos existentes de
+  proposta, com validação no servidor e decisão do atleta, nunca afirmando que alterou o plano; as
+  medidas sozinhas não alteram plano, política de idade, alerta de saúde, analytics ou aderência.
 
 ### 11.5 Parsing de propostas
 
@@ -2120,9 +2130,10 @@ Ciclo de vida. A revisão já existente é atualizada na leitura quando:
 
 - o **hash de insumo** difere do `inputHash` gravado e a revisão ainda não é `final`. O hash é
   calculado em toda leitura pela função pura usada na geração, sobre plano, sessões, atividades de
-  corrida da semana, meta, perfil, conquistas e até **três semanas seguintes** à avaliada; duas
-  leituras com o mesmo insumo não chamam a IA de novo. Atividade, pareamento, edição de sessão,
-  ajuste de volume, meta, perfil ou semana seguinte mudam o hash;
+  corrida da semana, meta, perfil, conquistas, Medidas corporais (quando há snapshot; F13-T02,
+  entregue) e até **três semanas seguintes** à avaliada; duas leituras com o mesmo insumo não
+  chamam a IA de novo. Atividade, pareamento, edição de sessão, ajuste de volume, meta, perfil,
+  Medida corporal ou semana seguinte mudam o hash;
 - a semana terminou (`now >= weekEnd`) e a revisão ainda não é `final`: a primeira leitura depois do
   domingo regenera uma vez para produzir o texto final;
 - a revisão está `failed` e passaram 60 s desde a última tentativa. A chave
@@ -2157,8 +2168,27 @@ Métricas. Calculadas em toda leitura por construtor puro, a partir do banco, nu
 
 Contexto e prompt. `weekly-review-context.ts` é puro e monta, a partir de plano, sessões,
 atividades, meta, perfil (`AthleteProfileService`), política de idade, alertas de saúde
-(`HealthAlertsService`), conquistas da semana, métricas e o mesmo resumo rico das corridas
+(`HealthAlertsService`), conquistas da semana, métricas, o mesmo resumo rico das corridas
 recentes/Melhores tempos recentes dos demais contextos (`§11.3`,
+`activities/recent-activity-summary.ts`, F07-T04) e o snapshot de Medidas corporais
+(`BodyMeasurementsService.getSnapshot`, F13-T02, entregue), o JSON enviado ao modelo e o hash
+determinístico do insumo (mesma entrada em qualquer ordem → mesmo hash). `WeeklyReviewsService` busca
+as corridas recentes (`RUN_SPORTS`, 90 dias, até 10), monta o resumo com o perfil da Meta ativa,
+injeta `BodyMeasurementsService` e coleta o snapshot no `collectInput`, passando
+`recentActivitySummary` ao contexto (`resumoRicoDeCorridasRecentes`) e ao hash, e
+`bodyMeasurements` ao `WeeklyReviewContextInput` e ao `WeeklyReviewHashInput`. No JSON do contexto
+o snapshot sai como `medidasCorporais` (snapshot ou `null`); o hash cobre exatamente o snapshot
+enviado (current + últimos 20, normalizados por `date` decrescente no contexto e no hash), é
+estável para o mesmo snapshot e muda quando `current` ou os últimos 20 mudam; sem snapshot a chave
+`bodyMeasurements` é omitida do hash para preservar o hash dos casos existentes. Mudar uma medida
+muda o hash e regera a revisão `partial` na leitura sob o hash e a trava existentes; uma revisão
+`final` não é regerada (`§11.9`, F07-T04). O prompt de `generateWeeklyReview` inclui
+`BODY_MEASUREMENTS_RULES` (`§11.4`, F13-T02, entregue). A tarefa
+`weekly_review` (`§12`) usa tier premium (§12.1), temperatura 0.2, timeout 45 s e teto de 2.000
+tokens. O parser exige `overview`, `wentWell[]`, `toImprove[]` e `goalLink`; saída inválida vira
+`failed`. O prompt proíbe diagnóstico, pede para reconhecer o que foi cumprido ou superado, citar a
+conquista quando o contexto trouxer, dizer que não houve corrida quando `noRuns` e que não havia o
+que comparar quando `noRunSessions`.
 `activities/recent-activity-summary.ts`, F07-T04), o JSON enviado ao modelo e o hash determinístico
 do insumo (mesma entrada em qualquer ordem → mesmo hash). `WeeklyReviewsService` busca as corridas
 recentes (`RUN_SPORTS`, 90 dias, até 10), monta o resumo com o perfil da Meta ativa e passa
@@ -2418,6 +2448,15 @@ Arquivos: `src/ai/ai-provider.ts` (contrato da porta de texto, `PRIMARY_AI_PROVI
 | `generateGoalAssessment` (F07-T02, entregue) | `goal_assessment` | premium | 0.2 | 20 s | 500 |
 | `classifyActivityMatch` | `activity_match` | cheap | 0 | 20 s | 300 |
 
+Sem nenhum fornecedor configurado (`OPENAI_API_KEY` ou `DEEPSEEK_API_KEY`), as funções retornam
+`null` (e o fluxo segue sem IA). Cada texto da tabela pode ser atendido pelo fornecedor alternativo,
+com o mesmo prompt, temperatura, teto de tokens e timeout; o embedding é a exceção e continua só no
+principal. Os prompts de `generateActivityInsight`, `generatePlanReview` e `generateWeeklyReview`
+incluem as regras críticas compartilhadas de `src/ai/evidence-rules.ts` (`CRITICAL_EVIDENCE_RULES`),
+as mesmas do prompt do chat em `CoachService` (`§11.4`, F07-T04); o prompt de
+`generateWeeklyReview` também inclui `BODY_MEASUREMENTS_RULES` (F13-T02, entregue), a mesma regra
+do chat (`§11.4`); nenhuma tarefa, tier, timeout ou fornecedor novo é criado e todo texto continua
+passando pela porta `AiProvider`.
 Sem nenhum fornecedor de texto configurado (`OPENCODE_GO_API_KEY`, `DEEPSEEK_API_KEY` ou
 `OPENAI_API_KEY`), as funções retornam `null` (e o fluxo segue sem IA). Cada texto da tabela pode ser
 atendido por qualquer fornecedor da cadeia, com o mesmo prompt, temperatura, teto de tokens e
@@ -3176,6 +3215,7 @@ nova é criada.
 - **Sem migration (F06)**: `discomfort_reports` e as colunas `frozenAt`/`frozenReason` não têm migration versionada; desenvolvimento depende de `synchronize` e produção continua bloqueada pela lacuna de migrations.
 - **Sem migration (F07-T04)**: `activities.suffer_score` não tem migration versionada; desenvolvimento depende de `synchronize` e produção continua dependente da lacuna de migrations.
 - **Medidas corporais (F13-T01, backend entregue)**: `body_measurements` e `users.bodyMeasurementsConsentAt` seguem sem migration versionada; desenvolvimento depende de `synchronize` e produção continua dependente da lacuna de migrations. O consentimento de medidas é separado do de saúde e não muda por `PATCH /users/me`; revogar apaga as medidas e o instante na mesma transação. O último valor e o histórico são derivados na leitura, sem coluna persistida; o snapshot interno para o coach limita o histórico a 20 registros e é nulo sem consentimento ou sem medidas. Positividade e “ao menos um valor” são validados no service/DTO, sem `CHECK`; valores de medidas não são logados. A cobertura desta entrega é o spec unitário do service (controller fino sem spec próprio); a integração no chat/Balanço e a área no Perfil entram nas tarefas 02 e 03.
+- **Medidas corporais no coach (F13-T02, entregue)**: o chat e o Balanço semanal consomem `BodyMeasurementsService.getSnapshot` (último valor por campo + até 20 registros recentes) só com consentimento e registros; o bloco de Medidas corporais entra no contexto do chat (compartilhado por `POST /coach/chat` e `POST /coach/chat/stream`) e `bodyMeasurements` entra no contexto (`medidasCorporais`) e no hash do Balanço. O hash cobre exatamente o snapshot enviado; mudar uma medida muda o hash e faz a revisão `partial` ser regerada na próxima leitura, sob o hash e a trava de 60 s existentes, sem bloquear na IA, enquanto a `final` permanece congelada; sem snapshot o hash existente não muda. A regra compartilhada `BODY_MEASUREMENTS_RULES` entra nos prompts de `coach_reply` e `weekly_review` sem tarefa, tier, timeout, teto, fornecedor, porta, tipo de proposta ou mudança em `ProposalValidationService`; medidas não alteram plano, política de idade, alerta de saúde, analytics, aderência, conquistas, insights nem `coach-updates`. O custo pode acionar uma regeração `partial` por mudança de snapshot e continua sem orçamento por atleta. A cobertura são asserções nos specs existentes de `CoachService`, `AiService`, `WeeklyReviewContext` e `WeeklyReviewsService`.
 - **Planos órfãos antigos**: planos e revisões deixados por exclusões de meta anteriores à exclusão transacional continuam no banco; ficam apenas ocultos pelo plano vigente (`F05-T07`) — fora de `GET /training-plans`, sem resolver balanço (`no_plan`/`NO_PLAN`), fora de `latest` e sem disparar IA —, sem limpeza única nesta entrega.
 - **Metodologia baseada em evidência só para planos novos (F07-T01, entregue)**: paces VDOT/fallback, teto efetivo, fases, deload, taper, 80/20 e guarda de salto valem para geração e regeneração explícita; planos existentes não são recalculados nem recebem benchmark retroativo, então planos antigos e novos podem conviver com regras diferentes até a próxima regeneração.
 - **Exclusão da meta apaga histórico**: por desenho do PRD, excluir a meta remove também as semanas passadas e o histórico de balanços, propostas e decisões daquele plano; não há arquivo nem retenção.
