@@ -1193,7 +1193,8 @@ Na validação de uma proposta `return_session`, resolvida por
   pace fora de 150–600 s/km, escolhe o menor tempo e normaliza para 3.000 m. Sucesso grava
   `goals.threeKmTime` e `threeKmVerifiedAt = agora`, limpa `benchmarkRetryAt` e remove a nota fixa
   das sessões `benchmark` do mesmo plano; falha mantém o Benchmark, grava `benchmarkRetryAt = agora`
-  e anexa a nota fixa de repetir registrando a volta de 3 km. O vínculo em si não muda.
+  e anexa a nota fixa de repetir registrando a volta de 3 km (`BENCHMARK_RETRY_NOTE`; F16,
+  planejado: texto em linguagem de teste de 3 km). O vínculo em si não muda.
 - **Efeito nos próximos cálculos:** Benchmark verificado entra como evidência de VDOT (`§8.3`) e a
   Calibração (`§8.16`) recalcula com ele; Benchmark declarado nunca acelera paces.
 - **F08-T01/T02 (entregue) — antes do Plano:** para planos novos, a Sessão de benchmark deixa de
@@ -1337,7 +1338,7 @@ quando informado sem remarcar a sessão pendente nem iniciar novo ciclo. `POST
 `declaredBenchmark: null`, preservando tempo-alvo, maior corrida declarada, dias de treino,
 `verifiedBenchmark` legado e o fallback de IA. A validação do dia usa o helper puro compartilhado
 `src/utils/benchmark-date.ts` (`YYYY-MM-DD` local, hoje ou futuro, anterior à `targetDate`; mensagem
-em pt-BR e `400 INVALID_BENCHMARK_DATE`).
+em pt-BR e `400 INVALID_BENCHMARK_DATE`; F16, planejado: mensagem usa "teste de 3 km").
 
 **Meta corrente e leituras.** `findCurrentGoal` (`active-plan.ts`) resolve a Meta corrente como a mais
 recente não `superseded`; `findActiveGoal` só a devolve quando o `status` é `active` e devolve `null`
@@ -1481,7 +1482,8 @@ retroativo, não mudam sozinhos e mantêm a evidência original da Calibração.
   (`RACE_TARGET_AGGRESSIVE`/`IMPROBABLE`, `LONGEST_RUN_DECLARED`, `TRAINING_DAYS`) com valores
   conservadores e textos de referência do PRD §5; tenta o resumo da tarefa `goal_assessment` (`§12`)
   e, se indisponível/inválida, devolve `coachAvailable = false` com o texto fixo
-  (`GOAL_ASSESSMENT_FALLBACK_SUMMARY`). `goalId` de outro atleta → `404`
+  (`GOAL_ASSESSMENT_FALLBACK_SUMMARY`; F16, planejado: texto em linguagem de teste de 3 km, com
+  variante abaixo de 12 anos que não promete o teste). `goalId` de outro atleta → `404`
   (`ASSESSMENT_GOAL_NOT_FOUND`). Na F08-T01, `BENCHMARK_INCONSISTENT` foi removido de
   `ASSESSMENT_CODES` e do cálculo, `evidence.declaredBenchmark` passa a ser sempre `null`, o contexto
   da IA não usa mais `threeKmTime` como Benchmark declarado e `verifiedBenchmark` legado é preservado
@@ -2492,7 +2494,7 @@ Componentes em `src/components/ui`:
 
 Constantes visuais:
 
-- `training-display.ts`: `typeColors`, `typeLabels`, `typeIcons`, `DAY_ORDER`; inclui `benchmark` com rótulo "Sessão de benchmark".
+- `training-display.ts`: `typeColors`, `typeLabels`, `typeIcons`, `DAY_ORDER`; inclui `benchmark` com rótulo "Sessão de benchmark" (F16, planejado: rótulo exibido "Teste de 3 km").
 - `achievement-display.ts`: categorias, badges, progresso.
 - `format.ts`: pace, tempo, distância, datas e números em pt-BR.
 
@@ -2600,6 +2602,21 @@ abaixo de 12 anos (`regeneratePlan(undefined)`), a sessão pendente de 12–13 a
 "Sem pace prescrito", e o cartão da Calibração usa o texto ajustado quando
 `missingEvidence.benchmarkCompleted` é verdadeiro (plano novo), mantendo o texto legado quando falso.
 Nenhuma página, componente ou item de sidebar novo.
+
+**F16 (planejado) — Linguagem de teste de 3 km na interface:** os textos exibidos ao atleta passam
+a usar "teste de 3 km" no lugar de "Sessão de benchmark" e "Benchmark de 3 km"; termos canônicos
+permanecem em documentos, código, contrato de API e identificadores. Em `/goal`: label "Dia do teste
+de 3 km", explicação do teste no campo do dia, resumo da Meta e evidências da Avaliação do coach
+("Teste de 3 km verificado" no lugar do Benchmark verificado), botão de criação "Salvar Meta",
+mensagens de validação do dia, aviso de coach indisponível com variante abaixo de 12 anos (sem
+prometer o teste), linha de exibição do tempo verificado/declarado e texto de repetição quando não
+houve trecho de 3 km. O resumo de fallback do coach (`GOAL_ASSESSMENT_FALLBACK_SUMMARY`) e a nota
+de repetição (`BENCHMARK_RETRY_NOTE`) usam a mesma linguagem, e abaixo de 12 anos o resumo de
+indisponibilidade não promete teste de 3 km. Em `/training-plan`: aviso de espera, banners de erro e
+retry do teste e do Plano, diálogo de "Regerar plano", texto de candidatos vazio e cartão de
+Calibração legado também usam "teste de 3 km". O rótulo do tipo `benchmark` em
+`training-display.ts` passa a ser "Teste de 3 km" e propaga para Plano, Dashboard, Balanço e demais
+telas que o reutilizam. Nenhuma rota, contrato, regra de negócio, estado ou componente novo.
 
 ---
 
