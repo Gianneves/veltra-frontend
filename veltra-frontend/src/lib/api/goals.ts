@@ -62,7 +62,7 @@ export async function assessGoal(
       assessment: {
         coachAvailable: true,
         summary:
-          "Revisei sua Meta com os seus dados recentes. Está tudo coerente com o seu histórico — confirme para gerar o plano.",
+          "Revisei sua Meta com os seus dados recentes. Está tudo coerente com o seu histórico — confirme para salvar sua Meta.",
         evidence: {
           recentBestEfforts: [],
           recentForm: null,
