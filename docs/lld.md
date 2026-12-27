@@ -94,7 +94,7 @@ Ordem de configuração:
 - `TypeOrmModule.forRootAsync` lendo `DB_*`:
   - `autoLoadEntities` quando `DB_AUTOLOADENTITIES === "1"`.
   - `synchronize` quando `DB_SYNCHRONIZE === "1"`.
-- Módulos importados: `Users`, `Redis`, `Auth`, `Strava`, `Activities`, `Insights`, `Ai`, `Goals`, `TrainingPlans`, `Coach`, `CoachUpdates`, `Analytics`, `Achievements`, `StravaWebhook`, `Health`, `WeeklyReviews`, `HealthGuidance`.
+- Módulos importados: `Users`, `Redis`, `Auth`, `Strava`, `Activities`, `Insights`, `Ai`, `Goals`, `TrainingPlans`, `Coach`, `CoachUpdates`, `Analytics`, `Achievements`, `StravaWebhook`, `Health`, `WeeklyReviews`, `HealthGuidance`, `BodyMeasurements`.
 
 ### 3.3 Variáveis de ambiente do backend
 
@@ -139,10 +139,26 @@ Ordem de configuração:
 | `expiresAt` | timestamptz | Expiração do access token. |
 | `birthDate` | date nullable | Usada nas políticas de idade. |
 | `healthConsentAt` | timestamptz nullable | Consentimento de saúde. |
+| `bodyMeasurementsConsentAt` (F13-T01) | timestamptz nullable | Instante em que o atleta aceitou o Consentimento de medidas corporais; nulo = não consentido. Separado de `healthConsentAt`. |
 | `coachShortcutStartedAt` | timestamptz nullable | F09: instante do primeiro acesso bem-sucedido ao atalho do coach; nulo = ainda não inicializado. |
 | `createdAt`, `updatedAt` | timestamptz | Auditoria. |
 
 Relação: `users 1:N activities`.
+
+#### `body_measurements` (F13-T01)
+
+| Coluna | Tipo | Observação |
+| --- | --- | --- |
+| `id` | uuid PK | UUID v7. |
+| `userId` | uuid | Escopo do atleta (sem FK explícita). |
+| `date` | date | Data do registro no calendário local, `YYYY-MM-DD`. |
+| `weightKg`, `heightCm`, `waistCm`, `hipCm`, `armCm`, `thighCm` | double precision nullable | Peso em kg e altura, cintura, quadril, braço e coxa em cm; cada linha tem ao menos um valor preenchido, validado no service/DTO. |
+| `createdAt`, `updatedAt` | timestamptz | Auditoria. |
+
+Índices: único em `(userId, date)`; sem índice separado em `userId` (o único cobre o prefixo).
+Sem `CHECK`: positividade e “ao menos um valor” são validados no service/DTO. `userId` não tem FK
+explícita, como `goals.userId`/`weekly_reviews.userId`. Uma linha sempre tem ao menos um dos seis
+valores preenchido.
 
 #### `activities`
 
@@ -359,7 +375,7 @@ atleta já visto ou capturado no baseline do primeiro acesso; conteúdo ainda n�
 
 ### 4.2 Observações de modelagem
 
-- `goals.userId`, `training_plans.userId`, `weekly_reviews.userId` e `coach_conversations.userId` são colunas UUID sem `@ManyToOne`; o filtro é feito na query.
+- `goals.userId`, `training_plans.userId`, `weekly_reviews.userId`, `coach_conversations.userId` e `body_measurements.userId` são colunas UUID sem `@ManyToOne`; o filtro é feito na query.
 - `activities.userId` e `training_sessions.activityId` usam `@JoinColumn`, então o nome físico da coluna é `userId`/`activityId`.
 - A coluna `embedding` declara `length: 1563`, mas o modelo `text-embedding-3-small` gera 1536 dimensões. Tratar como dívida técnica.
 - `plannedWeeklyKm` é o volume planejado da semana em **metros**, apesar do nome; é derivado das sessões não-descanso, recalculado em edição e no ajuste de volume e normalizado na leitura.
@@ -371,6 +387,7 @@ atleta já visto ou capturado no baseline do primeiro acesso; conteúdo ainda n�
 - `discomfort_reports` guarda só metadados do relato; o texto livre e a orientação continuam em `coach_messages`, escopados pela conversa. A FK em cascata da conversa apaga o relato junto com o histórico. A classificação de risco (T02), as decisões (T03), o vínculo `returnSessionId` com fechamento na leitura (T04) e o acompanhamento da sessão concluída com `followUpMessageId`, `followUpAskedAt` e `followUpAnsweredAt` (T05) usam essas colunas; a pergunta fixa é uma linha em `coach_messages`, sem coluna nova.
 - `training_plans.frozenAt`/`frozenReason` (F06, entregue na T06) só são gravados pelo congelamento; nenhuma outra operação os escreve. O congelamento não apaga sessões nem muda dia, tipo, pace ou conclusão.
 - `plan_calibrations` (F07-T05) é 1:0..1 com o plano da semana 1 (`planId` único) e cascateia com ele; excluir a Meta remove o plano e a calibração sem limpeza manual. `content` é a proposta registrada e não muda sessões; a aplicação transacional (`F07-T06`) recalcula o pacote no estado atual e altera somente as sessões alvo, mantendo o `content` como auditoria (`§8.16`). `weekStart` é copiado do plano; `status` é validado no serviço e não tem `CHECK`. Sem migration versionada (`§20`).
+- `body_measurements` (F13-T01) guarda no máximo uma linha por `(userId, date)` (índice único). O último valor de cada campo e o histórico não são persistidos: são derivados na leitura a partir de todas as linhas do atleta (`§5.6`), então excluir uma linha ou revogar o consentimento recalcula ambos sem resíduo. A revogação limpa `users.bodyMeasurementsConsentAt` e apaga todas as linhas do atleta na mesma transação; não há FK nem `CHECK`, e os valores de medidas não são logados. Sem migration versionada (`§20`).
 - `coach_update_marks` (F09) guarda a última versão vista ou o baseline de cada Balanço semanal/Insight do atleta; `users.coachShortcutStartedAt` marca o primeiro acesso ao atalho. A impressão digital não é coluna do conteúdo: é recalculada a partir do que está visível no momento da consulta (`§11.13`), então métrica ou nota derivada que muda reacende o indicador sem alterar a linha do balanço. Marks de conteúdo que deixou de ser visível (plano fora do vigente, meta excluída, insight apagado) são ignorados e não contam como novidade.
 - `activities.suffer_score` (F07, planejado) existe só quando o detalhe da atividade o trouxe; upsert nunca apaga o valor com `null`/`undefined`, e a ausência é tratada como falta de evidência.
 - `training_sessions.type` aceita `benchmark` sem coluna nova; ao vincular a atividade, a extração do trecho de 3 km atualiza `goals.threeKmTime`, `threeKmVerifiedAt` e limpa `benchmarkRetryAt`, ou grava `benchmarkRetryAt` e a nota fixa nas notas da sessão (`§8.15`).
@@ -450,6 +467,131 @@ Regras de `updateProfile`:
 - Data inválida, anterior a 1900 ou futura → `BadRequestException`.
 - `birthDate: null` ou `""` limpa o campo.
 - `healthConsent` grava/limpa `healthConsentAt`.
+
+### 5.6 Medidas corporais (F13-T01)
+
+Módulo `src/body-measurements/`: entidade `body_measurements` (`§4.1`),
+`BodyMeasurementsService`, `BodyMeasurementsController`, DTO `PutBodyMeasurementDto` e helper puro
+`body-measurements-context.ts`. `BodyMeasurementsModule` registra `BodyMeasurement` e `User` em
+`TypeOrmModule.forFeature`, importa `SessionModule` e exporta `BodyMeasurementsService`; o
+`AppModule` importa o módulo. Todas as rotas resolvem o usuário por
+`AuthSessionService.resolveUserId(req)` e escopam por `userId`.
+
+Rotas autenticadas:
+
+| Rota | Comportamento |
+| --- | --- |
+| `GET /body-measurements` | Devolve `BodyMeasurementsView`. Sem consentimento devolve `consent: false`, `latest` com as seis chaves nulas e `measurements: []`, sem expor linhas mesmo que existam. Com consentimento devolve o último valor e a data de cada um dos seis campos (`latest`) e o histórico completo por `date` decrescente (`measurements`). |
+| `PUT /body-measurements/:date` | Exige consentimento e data `YYYY-MM-DD` real não futura no calendário local. Grava o conjunto completo dos seis campos da data (campo omitido ou `null` é limpo), exige ao menos um valor finito e positivo e faz upsert por `(userId, date)` preservando o `id` existente. Devolve a visão recalculada. |
+| `DELETE /body-measurements/:date` | Exige consentimento e data válida; remove o registro da data do próprio atleta e devolve a visão recalculada. Data sem registro do próprio atleta responde `404 BODY_MEASUREMENT_NOT_FOUND`, sem revelar registro de outro atleta. |
+| `POST /body-measurements/consent` | `@HttpCode(200)`. Aceita o Consentimento de medidas corporais gravando `bodyMeasurementsConsentAt` quando nulo e mantendo o instante original ao repetir; não cria nem altera medidas e devolve a visão. |
+| `DELETE /body-measurements/consent` | Revoga em transação: limpa `bodyMeasurementsConsentAt` e apaga todas as medidas do atleta na mesma transação; falha em qualquer passo aborta sem resíduo. É idempotente e devolve a visão sem consentimento. |
+
+Forma de `BodyMeasurementsView`:
+
+```json
+{
+  "consent": true,
+  "latest": {
+    "weightKg": { "value": 72.5, "date": "2026-12-01" },
+    "heightCm": null,
+    "waistCm": { "value": 80, "date": "2026-12-01" },
+    "hipCm": null,
+    "armCm": null,
+    "thighCm": null
+  },
+  "measurements": [
+    {
+      "id": "uuid",
+      "date": "2026-12-01",
+      "weightKg": 72.5,
+      "heightCm": null,
+      "waistCm": 80,
+      "hipCm": null,
+      "armCm": null,
+      "thighCm": null
+    }
+  ]
+}
+```
+
+`latest` sempre traz as seis chaves, cada uma `{ value, date }` ou `null`; o último valor é o
+registro mais recente de cada campo individualmente, então campos de datas diferentes compõem o
+mesmo `latest`. `measurements` traz o histórico completo ordenado por `date` decrescente. Sem
+consentimento ou sem registros, `latest` tem as seis chaves nulas e `measurements` é `[]`. Toda
+mutação bem-sucedida devolve a visão recalculada.
+
+Validação e erros de regra (todos com `message` em pt-BR):
+
+- DTO `PutBodyMeasurementDto`: `weightKg`, `heightCm`, `waistCm`, `hipCm`, `armCm`, `thighCm`
+  opcionais, cada um `@IsOptional()` + `@IsNumber({ allowNaN: false, allowInfinity: false })` +
+  `@IsPositive()`; `null` ou omitido é limpo. Valor não numérico, não positivo ou campo extra é
+  recusado pelo `ValidationPipe` global com `400` antes do serviço.
+- Ordem no serviço em `PUT`/`DELETE`: consentimento (`CONSENT_REQUIRED`) antes de data
+  (`INVALID_MEASUREMENT_DATE`); em `PUT`, a ausência de valores positivos
+  (`EMPTY_BODY_MEASUREMENTS`) é avaliada depois da data, sem gravar nem alterar o registro anterior.
+
+| Código | Status | Quando |
+| --- | --- | --- |
+| `CONSENT_REQUIRED` | 400 | `PUT` ou `DELETE` de medida sem `bodyMeasurementsConsentAt`. |
+| `INVALID_MEASUREMENT_DATE` | 400 | `date` fora de `YYYY-MM-DD`, data inexistente no calendário ou futura no calendário local do servidor. |
+| `EMPTY_BODY_MEASUREMENTS` | 400 | `PUT` sem nenhum valor preenchido. |
+| `BODY_MEASUREMENT_NOT_FOUND` | 404 | `DELETE` de data sem registro do próprio atleta. |
+
+O `DELETE /body-measurements/consent` é declarado antes de `DELETE /body-measurements/:date` no
+controller para `:date` não capturar `consent`. O índice único `(userId, date)` impede duplicação
+em concorrência; o upsert procura o registro por `userId` + `date` e atualiza a mesma entidade
+quando existe, preservando o `id`, ou cria uma nova com UUID v7 no `@BeforeInsert`.
+
+`body-measurements-context.ts` (puro) expõe as constantes `BODY_MEASUREMENT_FIELDS` e
+`BODY_MEASUREMENTS_SNAPSHOT_LIMIT = 20` e os builders `buildBodyMeasurementsView(rows, consent)` e
+`buildBodyMeasurementsSnapshot(rows, consent)`. O serviço expõe `getSnapshot(userId)`, usado pelo
+chat e pelo Balanço semanal (`§11.3`, `§11.9`, F13-T02):
+
+```json
+{
+  "current": {
+    "weightKg": { "value": 72.5, "date": "2026-12-01" },
+    "heightCm": null,
+    "waistCm": { "value": 80, "date": "2026-12-01" },
+    "hipCm": null,
+    "armCm": null,
+    "thighCm": null
+  },
+  "history": [
+    {
+      "date": "2026-12-01",
+      "weightKg": 72.5,
+      "heightCm": null,
+      "waistCm": 80,
+      "hipCm": null,
+      "armCm": null,
+      "thighCm": null
+    }
+  ]
+}
+```
+
+`history` traz no máximo 20 registros mais recentes por `date` decrescente; `current` continua
+calculado sobre o histórico inteiro. Sem consentimento ou sem registros, `getSnapshot` devolve
+`null`. Nenhum valor de medida é logado, e as rotas não expõem campos novos fora da visão.
+
+**As-built.** `BodyMeasurementsModule` importa `TypeOrmModule.forFeature([BodyMeasurement, User])` e
+`SessionModule`, registra `BodyMeasurementsController` e `BodyMeasurementsService` e exporta o
+serviço; o `AppModule` importa o módulo. `BodyMeasurementsService` expõe `getView(userId)`,
+`saveMeasurement(userId, date, dto, now?)`, `deleteMeasurement(userId, date)`,
+`acceptConsent(userId, now?)`, `revokeConsent(userId)` e `getSnapshot(userId)`. Toda leitura de
+consentimento e de medidas filtra por `userId`; `acceptConsent` grava `bodyMeasurementsConsentAt`
+por `update` apenas quando nulo, mantendo o instante original; `revokeConsent` usa
+`manager.transaction` para limpar a coluna e apagar as medidas. `PutBodyMeasurementDto` usa
+`class-validator` com mensagens em pt-BR e o serviço rejeita defensivamente valor não finito ou não
+positivo sem código de erro novo. A data é validada por regex `YYYY-MM-DD`, calendário real e dia
+local do servidor não futuro; os erros seguem o formato `{ code, message }`. O helper puro
+`body-measurements-context.ts` calcula `latest` e o histórico da visão e o snapshot (`current` sobre
+o histórico inteiro e `history` limitado a 20), sem persistir derivados. O spec unitário
+`src/body-measurements/body-measurements.service.spec.ts` cobre consentimento, CRUD, validação,
+substituição/limpeza, último valor/histórico, exclusão, revogação transacional, escopo por usuário,
+erros e snapshot; o controller fica fino, sem spec próprio.
 
 `createOrUpdate`:
 
@@ -2801,6 +2943,7 @@ nova é criada.
 - **Histórico do relato (F06, entregue na T01/T03)**: o relato e as decisões são apagados junto com a conversa; não há retenção própria, exportação nem compartilhamento. É uma decisão de privacidade, não um efeito colateral.
 - **Sem migration (F06)**: `discomfort_reports` e as colunas `frozenAt`/`frozenReason` não têm migration versionada; desenvolvimento depende de `synchronize` e produção continua bloqueada pela lacuna de migrations.
 - **Sem migration (F07-T04)**: `activities.suffer_score` não tem migration versionada; desenvolvimento depende de `synchronize` e produção continua dependente da lacuna de migrations.
+- **Medidas corporais (F13-T01, backend entregue)**: `body_measurements` e `users.bodyMeasurementsConsentAt` seguem sem migration versionada; desenvolvimento depende de `synchronize` e produção continua dependente da lacuna de migrations. O consentimento de medidas é separado do de saúde e não muda por `PATCH /users/me`; revogar apaga as medidas e o instante na mesma transação. O último valor e o histórico são derivados na leitura, sem coluna persistida; o snapshot interno para o coach limita o histórico a 20 registros e é nulo sem consentimento ou sem medidas. Positividade e “ao menos um valor” são validados no service/DTO, sem `CHECK`; valores de medidas não são logados. A cobertura desta entrega é o spec unitário do service (controller fino sem spec próprio); a integração no chat/Balanço e a área no Perfil entram nas tarefas 02 e 03.
 - **Planos órfãos antigos**: planos e revisões deixados por exclusões de meta anteriores à exclusão transacional continuam no banco; ficam apenas ocultos pelo plano vigente (`F05-T07`) — fora de `GET /training-plans`, sem resolver balanço (`no_plan`/`NO_PLAN`), fora de `latest` e sem disparar IA —, sem limpeza única nesta entrega.
 - **Metodologia baseada em evidência só para planos novos (F07-T01, entregue)**: paces VDOT/fallback, teto efetivo, fases, deload, taper, 80/20 e guarda de salto valem para geração e regeneração explícita; planos existentes não são recalculados nem recebem benchmark retroativo, então planos antigos e novos podem conviver com regras diferentes até a próxima regeneração.
 - **Exclusão da meta apaga histórico**: por desenho do PRD, excluir a meta remove também as semanas passadas e o histórico de balanços, propostas e decisões daquele plano; não há arquivo nem retenção.

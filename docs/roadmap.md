@@ -19,7 +19,7 @@
 | `F08` | Benchmark before plan | `concluída` | `F07` | [PRD](./features/08-benchmark-before-plan/prd.md) | [Spec](./features/08-benchmark-before-plan/spec.md) |
 | `F09` | Floating coach shortcut | `concluída` | `F05` | [PRD](./features/09-floating-coach-shortcut/prd.md) | [Spec](./features/09-floating-coach-shortcut/spec.md) |
 | `F10` | Strength workouts | `PRD pronto` | — | [PRD](./features/10-strength-workouts/prd.md) | — |
-| `F13` | Body measurements | `PRD pronto` | — | [PRD](./features/13-body-measurements/prd.md) | — |
+| `F13` | Body measurements | `em andamento` | — | [PRD](./features/13-body-measurements/prd.md) | [Spec](./features/13-body-measurements/spec.md) |
 | `F11` | Exercise catalog | `planejada` | `F10` | — | — |
 | `F12` | Hybrid coach volume | `planejada` | `F05`, `F10` | — | — |
 | `F14` | Weight and health in plan | `planejada` | `F07`, `F08`, `F13` | — | — |
