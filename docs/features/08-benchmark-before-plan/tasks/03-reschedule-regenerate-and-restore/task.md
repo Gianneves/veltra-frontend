@@ -1,6 +1,6 @@
 # 03: Remarcar, regenerar e restaurar a Meta em espera
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** permitir remarcar a Sessão de benchmark sem duplicar, editar a Meta ativa ou regenerar explicitamente iniciando um novo ciclo com novo dia, excluir a Meta nova em espera devolvendo a Meta/Plano anteriores e expor falha/retry da geração da Sessão de benchmark.
 
