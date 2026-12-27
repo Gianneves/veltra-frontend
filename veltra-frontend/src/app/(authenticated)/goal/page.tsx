@@ -1092,21 +1092,29 @@ function GoalDisplay({
   const router = useRouter();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [agePolicy, setAgePolicy] = useState<HealthPolicy | null>(null);
+  const [agePolicy, setAgePolicy] = useState<{
+    distance: number;
+    age: number | null;
+  } | null>(null);
 
   useEffect(() => {
     let active = true;
-    getHealthPolicy(goal.targetDistance / 1000).then((data) => {
-      if (active) setAgePolicy(data);
+    const distance = goal.targetDistance;
+    getHealthPolicy(distance / 1000).then((data) => {
+      if (active) setAgePolicy({ distance, age: data?.age ?? null });
     });
     return () => {
       active = false;
     };
   }, [goal.targetDistance]);
 
+  const currentAge =
+    agePolicy && agePolicy.distance === goal.targetDistance
+      ? agePolicy.age
+      : null;
   const showMinorConservativeNotice =
-    agePolicy?.age != null &&
-    agePolicy.age < 12 &&
+    currentAge !== null &&
+    currentAge < 12 &&
     goal.benchmarkBeforePlan === true &&
     goal.status === "active";
 
