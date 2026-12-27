@@ -1,6 +1,6 @@
 # 01: Treino de força no backend
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** persistir o Treino de força e seus exercícios por data do atleta e expor as rotas autenticadas de criar, listar, buscar por data, detalhar com histórico, editar, concluir/desfazer, copiar e excluir, com escopo por usuário e um treino por data.
 
