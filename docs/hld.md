@@ -56,7 +56,7 @@ O produto é dividido em duas aplicações:
 |---|---|
 | **Atleta** | Autentica com Strava, configura meta/perfil, consulta plano, atividades, análises, conquistas e conversa com o coach. |
 | **Strava** | Provedor de OAuth, origem das atividades e emissor de webhooks. |
-| **Coach IA (OpenAI)** | Gera insights, análises de plano e respostas do chat. Não persiste dados por conta própria. |
+| **Coach IA (OpenCode Go, DeepSeek, OpenAI)** | Gera insights, análises de plano, respostas do chat e embeddings. Não persiste dados por conta própria. |
 | **Operador/dev** | Mantém os serviços, containers e documentação. |
 
 ---
@@ -71,8 +71,9 @@ flowchart LR
   B -->|sessão, cache, fila| R[(Redis)]
   B -->|OAuth / REST| S[Strava]
   S -->|Webhook| B
-  B -->|LangChain| O[OpenAI<br/>principal: roteamento cheap/premium + embeddings]
-  B -->|LangChain| O2[DeepSeek<br/>alternativo de texto, sem embeddings]
+  B -->|LangChain| O[OpenCode Go<br/>principal: DeepSeek V4.1 Flash + embeddings]
+  B -->|LangChain| O2[DeepSeek<br/>segundo: texto, sem embeddings]
+  B -->|LangChain| O3[OpenAI<br/>último: texto cheap/premium + embeddings]
   B -->|Swagger /api-doc| D[Documentação da API]
 ```
 
@@ -84,7 +85,7 @@ flowchart LR
 | **Borda HTTP** | Controllers NestJS, DTOs com `class-validator`, `ValidationPipe`, CORS, cookies e rate limiting. |
 | **Domínio** | Services por módulo (planos, metas, insights, coach, saúde, conquistas, analytics). |
 | **Persistência** | Entidades TypeORM, repositórios e transações. |
-| **Integrações** | Strava (OAuth, API, webhook), OpenAI/LangChain (fornecedor principal de IA), DeepSeek (alternativo de texto), Redis. |
+| **Integrações** | Strava (OAuth, API, webhook), OpenCode Go/LangChain (fornecedor principal de IA e embeddings), DeepSeek (segundo fornecedor de texto), OpenAI (último fornecedor de texto e embeddings), Redis. |
 | **Assíncrono** | Worker interno do webhook Strava consumindo fila Redis. |
 
 ### Princípios arquiteturais
@@ -147,7 +148,7 @@ Componentes transversais:
 | `achievements` | Troféus, melhores esforços e previsões. | Activities |
 | `health` | Alertas e políticas de segurança por idade. | Activities, Users |
 | `health-guidance` (F06) | Relato de desconforto, classificação de risco, orientação de segurança, propostas de ajuste com decisão, congelamento da progressão, sessão de retorno e acompanhamento da sessão concluída entregues. | Coach, Training Plans, AI, Redis |
-| `ai` | Prompts, porta de fornecedor, roteamento de modelos, chamada do OpenAI com o DeepSeek como alternativa, estado do failover, limites de tokens e parsing. | OpenAI, DeepSeek, Redis |
+| `ai` | Prompts, porta de fornecedor, roteamento de modelos, cadeia OpenCode Go → DeepSeek → OpenAI, porta de embeddings, estado do failover, limites de tokens e parsing. | OpenCode Go, DeepSeek, OpenAI, Redis |
 | `redis` | Wrapper de cache, locks e filas. | Redis |
 
 ---
@@ -257,21 +258,17 @@ Planos já existentes não mudam (LLD §8.17).
 
 ### 6.7 Roteamento de modelos de IA
 
-- Cada chamada declara uma tarefa (`activity_match`, `activity_insight`, `plan_review`, `weekly_review`, `coach_reply`, `generic`).
-- O `AiModelRouter` decide entre tier **cheap** (`gpt-4o-mini` por padrão) e **premium** (`gpt-4o` por padrão) por heurísticas determinísticas, sem chamada extra à IA.
-- Regras:
-  - pareamento de atividade e prompts genéricos → cheap;
-  - análise de plano → premium (JSON multi-semana persistido no plano);
-  - balanço semanal → premium (leitura sobre a semana do plano e o histórico);
-  - insight de corrida → premium quando há sinal de saúde ou contexto > 6.000 caracteres;
-  - chat do coach → premium quando há sinal de saúde, intenção de mudar o plano, contexto > 8.000 caracteres ou histórico > 12 mensagens.
-- Se o tier cheap devolver conteúdo que não passa no parsing, a chamada é repetida uma vez no premium (`OPENAI_MODEL_ESCALATION`, padrão ligado) — só no fornecedor principal, que é o único com tier.
-- Fornecedor: toda chamada de texto começa no OpenAI (principal) e troca para o DeepSeek (alternativo) quando a falha é de transporte, timeout, HTTP `401`, `402`, `403`, `429` ou `5xx`, ou resposta vazia em chamada sem streaming. Falha de parsing e HTTP fora dessa lista não trocam de fornecedor.
-- Indisponibilidade: depois da falha que troca, o principal fica marcado por `AI_FAILOVER_COOLDOWN_SECONDS` (padrão 60 s) e as chamadas seguintes vão direto ao alternativo; vencido o prazo, a chamada seguinte sonda o OpenAI e, se ele responder, a marca é apagada e o atendimento volta sozinho. Se o alternativo também falhar, a chamada devolve o erro que o fluxo já trata e a marca é apagada.
-- Degradação: com o Redis fora, a marca é ignorada e o OpenAI é tentado a cada chamada; sem `OPENAI_API_KEY`, o DeepSeek atende desde a primeira chamada; sem nenhuma das duas, o fluxo segue sem IA.
-- O DeepSeek usa um modelo único (`DEEPSEEK_MODEL`, padrão `deepseek-chat`) em `https://api.deepseek.com`, sem tier, sem metadado de uso no streaming e sem embeddings — o vetor da corrida continua só no OpenAI.
-- Cada tarefa tem teto de tokens de saída; o uso retornado pelo fornecedor é registrado em log com quem atendeu (`[ai] task=... tier=... model=... provider=... usage=...`).
-- Modos: `OPENAI_MODEL_ROUTING=auto|cheap|premium` (padrão `auto`). Nomes dos modelos vêm de `OPENAI_MODEL_CHEAP` e `OPENAI_MODEL_PREMIUM`.
+- Cada chamada declara uma tarefa (`activity_match`, `activity_insight`, `plan_review`, `weekly_review`, `coach_reply`, `goal_assessment`, `health_guidance`, `generic`).
+- A chamada de texto começa pelo **OpenCode Go** (principal), com um modelo único configurável (`OPENCODE_GO_MODEL`, padrão `deepseek-v4.1-flash`) em `https://opencode.ai/inference/go/openai/v1`. O `AiModelRouter` continua decidindo o tier **cheap** (`gpt-4o-mini`) ou **premium** (`gpt-4o`) por heurísticas determinísticas; esse tier vale para o OpenAI e para o log, e o OpenCode Go não tem escalonamento.
+- Cadeia de fallback: **OpenCode Go → DeepSeek → OpenAI**. O DeepSeek usa um modelo único (`DEEPSEEK_MODEL`, padrão `deepseek-chat`) em `https://api.deepseek.com`, sem tier e sem metadado de uso no streaming. O OpenAI usa o roteamento cheap/premium (`OPENAI_MODEL_ROUTING=auto|cheap|premium`, `OPENAI_MODEL_CHEAP`, `OPENAI_MODEL_PREMIUM`).
+- Regras de roteamento do tier: pareamento de atividade e prompts genéricos → cheap; análise de plano, balanço semanal, `health_guidance` e `goal_assessment` → premium; insight de corrida → premium quando há sinal de saúde ou contexto > 6.000 caracteres; chat do coach → premium quando há sinal de saúde, intenção de mudar o plano, contexto > 8.000 caracteres ou histórico > 12 mensagens.
+- Se o tier cheap devolver conteúdo que não passa no parsing, a chamada é repetida uma vez no premium (`OPENAI_MODEL_ESCALATION`, padrão ligado) — só quando o OpenAI atende e `canEscalate` responde verdadeiro; o OpenCode Go e o DeepSeek têm modelo único e não escalam.
+- Fornecedor: a chamada começa no primeiro fornecedor configurado e só passa para o próximo quando a falha é de transporte, timeout, HTTP `401`, `402`, `403`, `429` ou `5xx`, ou resposta vazia em chamada sem streaming. Falha de parsing e HTTP fora dessa lista não trocam de fornecedor. Se o principal (OpenCode Go) falhar e houver alternativo configurado, ele é marcado como indisponível; o DeepSeek é tentado em seguida e o OpenAI é o último, inclusive quando o OpenCode Go ou o DeepSeek estão sem chave ou saldo.
+- Indisponibilidade: depois da falha que troca, o principal fica marcado em `ai:provider:primary:down` por `AI_FAILOVER_COOLDOWN_SECONDS` (padrão 60 s) e as chamadas seguintes começam pelo DeepSeek; se o DeepSeek também falhar, tentam o OpenAI. Vencido o prazo, a chamada seguinte sonda o OpenCode Go e, se ele responder, a marca é apagada e o atendimento volta sozinho. Se todos os fornecedores falharem, a chamada devolve o erro que o fluxo já trata e a marca é apagada para a próxima tentativa começar pelo principal.
+- Degradação: com o Redis fora, a marca é ignorada e o OpenCode Go é tentado a cada chamada; sem `OPENCODE_GO_API_KEY`, o DeepSeek atende desde a primeira chamada; sem DeepSeek, o OpenAI; sem nenhum dos três, o fluxo segue sem IA.
+- Embeddings: há uma porta própria (`EmbeddingProvider`) com adaptadores; o OpenCode Go usa `https://opencode.ai/inference/go/openai/v1` e o modelo `OPENCODE_GO_EMBEDDING_MODEL` (padrão `text-embedding-3-small`), caindo para o OpenAI com o mesmo `text-embedding-3-small` se ele falhar. O DeepSeek não oferece embedding. Falha dos dois não interrompe o fluxo da corrida; o embedding não é gerado e o erro vai para log.
+- Cada tarefa tem teto de tokens de saída; o uso retornado pelo fornecedor é registrado em log com quem atendeu (`[ai] task=... tier=... model=... provider=... usage=...`), e o aviso único do chat aparece quando a resposta vem de um fornecedor que não o principal.
+- Modos: `OPENAI_MODEL_ROUTING=auto|cheap|premium` (padrão `auto`). Nomes dos modelos vêm de `OPENCODE_GO_MODEL`, `DEEPSEEK_MODEL`, `OPENAI_MODEL_CHEAP` e `OPENAI_MODEL_PREMIUM`. O `OPENCODE_GO_EMBEDDING_MODEL` deve permanecer compatível com `text-embedding-3-small` para o fallback do OpenAI não misturar espaços vetoriais.
 
 ### 6.8 Saúde e segurança
 
@@ -547,7 +544,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 - Paginação de atividades.
 - Limites de contexto: 20 mensagens de histórico, 10 atividades recentes, 3 planos futuros, 5 propostas.
 - Timeouts de IA: 45 s (plano e balanço semanal), 30 s (insight), 60 s (coach), 20 s (pareamento), 20 s (classificação do relato de desconforto, F06) e 20 s (resumo da Avaliação do coach, F07).
-- A primeira chamada com o fornecedor principal fora paga o timeout antes da troca; dentro do cooldown, as chamadas vão direto ao alternativo.
+- A primeira chamada com o fornecedor principal fora paga o timeout antes da troca; dentro do cooldown, as chamadas começam no segundo fornecedor (DeepSeek) e seguem para o OpenAI se ele falhar.
 - Teto de tokens de saída por tarefa: 300 (pareamento e classificação do relato de desconforto, F06), 500 (resumo da Avaliação do coach, F07), 700 (genérico), 900 (insight), 1.400 (coach), 2.000 (análise de plano e balanço semanal).
 - O relato de desconforto (F06) faz duas chamadas por mensagem de saúde: a classificação de risco (`premium`, 300 tokens) e a resposta do coach; não há orçamento por atleta.
 - Índices únicos em `activities.activityStravaId`, `users.stravaId` e `insights.activityId`.
@@ -557,7 +554,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 - Fila Redis com deduplicação, retentativas e lista de falhas.
 - Worker interno do webhook com lock de processamento por instância.
 - Operações em lote de sessões usando transação.
-- IA com fornecedor alternativo automático e volta ao principal depois do cooldown; o estado vive no Redis e a leitura/escrita dele degrada sem derrubar a IA.
+- IA com cadeia de fornecedores automática (OpenCode Go → DeepSeek → OpenAI) e volta ao principal depois do cooldown; o estado vive no Redis e a leitura/escrita dele degrada sem derrubar a IA. Embeddings seguem a mesma ideia em porta própria: OpenCode Go primeiro, OpenAI de fallback.
 
 ### Observabilidade
 
@@ -588,7 +585,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 | Gráficos de Análises | Distância semanal, evolução de ritmo e zonas de FC usam dados estáticos de demonstração; apenas a elevação total é calculada das atividades. |
 | Busca semântica | O embedding só é gerado no cadastro manual da atividade (`POST /activities`); importações via webhook/resync usam `upsert` e não geram embedding. Não há endpoint de busca por similaridade. |
 | Dimensão do embedding | O modelo `text-embedding-3-small` gera 1536 dimensões; a entidade declara `vector` com `length: 1563` (inconsistência a revisar). |
-| Fornecedor alternativo de IA | O DeepSeek atende texto quando o OpenAI está fora ou sem saldo, com volta automática ao principal; embeddings e busca semântica continuam só no OpenAI, e a qualidade do texto alternativo é melhor-esforço, sem métrica. |
+| Fornecedor alternativo de IA | O OpenCode Go atende texto e embeddings como principal; o DeepSeek atende texto como segundo quando o OpenCode Go está fora ou sem saldo, e o OpenAI é o último fornecedor de texto (com roteamento cheap/premium) e de embeddings (mesmo `text-embedding-3-small`); a volta ao principal é automática depois do cooldown. A qualidade dos fornecedores alternativos é melhor-esforço, sem métrica. |
 | Testes do backend | Três suítes têm falha pré-existente de DI: `auth.service.spec`, `auth.controller.spec`, `users.service.spec`. `insights.service.spec` já passa. |
 | Lint do frontend | Não há configuração de ESLint; `npm run lint` (`next lint`) fica interativo. |
 | Lint do backend | O baseline tem erros pré-existentes; o CI faz lint apenas dos arquivos TS alterados. |

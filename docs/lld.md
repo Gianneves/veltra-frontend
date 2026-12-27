@@ -108,13 +108,16 @@ Ordem de configuração:
 | `STRAVA_CLIENT_ID`, `STRAVA_CLIENT_SECRET`, `STRAVA_REDIRECT_URI` | OAuth e API Strava. |
 | `STRAVA_WEBHOOK_VERIFY_TOKEN`, `STRAVA_WEBHOOK_CALLBACK_URL` | Assinatura e verificação do webhook. |
 | `SECRET_KEY_JWT` | Assinatura do JWT; ausente do `.env.example`, cai em `insecure-dev-secret`. |
-| `OPENAI_API_KEY` | Fornecedor principal de IA e embeddings. |
+| `OPENCODE_GO_API_KEY` | Fornecedor principal de IA (texto e embeddings) via OpenCode Go. |
+| `OPENCODE_GO_MODEL` | Modelo único de texto do OpenCode Go (padrão `deepseek-v4.1-flash`). |
+| `OPENCODE_GO_EMBEDDING_MODEL` | Modelo de embedding do OpenCode Go (padrão `text-embedding-3-small`), compatível com o fallback do OpenAI. |
+| `OPENAI_API_KEY` | Último fornecedor de texto (roteamento cheap/premium) e de embeddings. |
 | `OPENAI_MODEL_ROUTING` | `auto` (padrão), `cheap` ou `premium`; modo de seleção de modelo. |
 | `OPENAI_MODEL_CHEAP` | Modelo do tier barato (padrão `gpt-4o-mini`). |
 | `OPENAI_MODEL_PREMIUM` | Modelo do tier premium (padrão `gpt-4o`). |
 | `OPENAI_MODEL_ESCALATION` | `false` desliga o retry no premium quando o parsing falha (padrão ligado). |
-| `DEEPSEEK_MODEL` | Modelo do fornecedor alternativo de IA (padrão `deepseek-chat`). |
-| `DEEPSEEK_API_KEY` | Fornecedor alternativo de IA da `F04`; atende quando o principal falha ou fica sem saldo. |
+| `DEEPSEEK_MODEL` | Modelo do segundo fornecedor de texto (padrão `deepseek-chat`). |
+| `DEEPSEEK_API_KEY` | Segundo fornecedor de texto; atende quando o OpenCode Go falha ou fica sem saldo. |
 | `AI_FAILOVER_COOLDOWN_SECONDS` | Segundos em que o principal fica marcado indisponível depois de uma falha (padrão `60`; valor `<= 0` desliga o cooldown). |
 | `ENCRYPTION_KEY` | Existe só no `.env` local (não versionado), **ausente do `.env.example`** e **sem uso no código atual**. |
 
@@ -493,7 +496,7 @@ Regras de `updateProfile`:
 `generateInsightAndEmbedding`:
 
 1. Monta prompt textual com nome, tipo, distância, tempos, velocidades, FC, cadência, elevação e watts.
-2. `AiService.createEmbedding(prompt)` → `text-embedding-3-small`.
+2. `AiService.createEmbedding(prompt)` → porta `EmbeddingProvider` (OpenCode Go primeiro, OpenAI de fallback; ambos `text-embedding-3-small`).
 3. Atualiza `embedding` como JSON.
 4. Gera insight se ainda não houver um `completed`.
 
@@ -1751,12 +1754,12 @@ Regras adicionais:
 
 No frontend, `streamCoachMessage` lê o body via `ReadableStream`, separa frames por `\n\n` e faz o parse de `event:`/`data:`.
 
-Quando a resposta vem do fornecedor alternativo e é a primeira de um episódio de falha, o
-`CoachService` acrescenta ao final do texto a linha fixa em pt-BR de aviso de instabilidade. A linha
-é gravada junto com a mensagem e chega em `message.content` no `done`; não há campo nem evento novo.
-O aviso aparece uma vez por atleta por episódio, não se repete nas mensagens seguintes e é apagado
-quando o principal volta a atender um chat. Se os dois fornecedores falharem, a mensagem de erro em
-pt-BR não recebe o aviso.
+Quando a resposta vem de um fornecedor que não o principal (DeepSeek ou OpenAI) e é a primeira de um
+episódio de falha, o `CoachService` acrescenta ao final do texto a linha fixa em pt-BR de aviso de
+instabilidade. A linha é gravada junto com a mensagem e chega em `message.content` no `done`; não há
+campo nem evento novo. O aviso aparece uma vez por atleta por episódio, não se repete nas mensagens
+seguintes e é apagado quando o principal (OpenCode Go) volta a atender um chat. Se todos os
+fornecedores falharem, a mensagem de erro em pt-BR não recebe o aviso.
 
 ### 11.9 Balanço semanal
 
@@ -2102,14 +2105,17 @@ e responde `{ hasUnread }` nas duas rotas.
 
 ## 12. AI service
 
-Arquivos: `src/ai/ai-provider.ts` (contrato da porta e erro tipado de indisponibilidade),
+Arquivos: `src/ai/ai-provider.ts` (contrato da porta de texto, `PRIMARY_AI_PROVIDER = 'opencode-go'` e erro tipado de indisponibilidade),
 `src/ai/provider-runtime.ts` (timeout e tradução de falha comuns aos adaptadores),
-`src/ai/openai-provider.ts` (adaptador do fornecedor principal, roteamento e embeddings),
-`src/ai/deepseek-provider.ts` (adaptador do fornecedor alternativo),
-`src/ai/ai-failover.service.ts` (ordem dos fornecedores, troca, cooldown, sonda e volta),
+`src/ai/opencode-go-provider.ts` (adaptador do fornecedor principal de texto e embeddings),
+`src/ai/deepseek-provider.ts` (adaptador do segundo fornecedor de texto),
+`src/ai/openai-provider.ts` (adaptador do último fornecedor de texto, roteamento cheap/premium e embeddings),
+`src/ai/embedding-provider.ts` (porta de embeddings),
+`src/ai/embedding-failover.service.ts` (cadeia de embeddings OpenCode Go → OpenAI),
+`src/ai/ai-failover.service.ts` (cadeia de texto, troca, cooldown, sonda e volta),
 `src/ai/ai-provider-state.service.ts` (chaves `ai:*` do estado do fornecedor),
 `src/ai/ai.service.ts` (prompts, sinais, parsing, escalonamento e log) e `src/ai/model-router.ts`
-(seleção de modelo).
+(seleção de tier/modelo).
 
 | Função | Tarefa | Tier padrão | Temperatura | Timeout | Max tokens |
 | --- | --- | --- | --- | --- | --- |
@@ -2123,54 +2129,61 @@ Arquivos: `src/ai/ai-provider.ts` (contrato da porta e erro tipado de indisponib
 | `generateGoalAssessment` (F07-T02, entregue) | `goal_assessment` | premium | 0.2 | 20 s | 500 |
 | `classifyActivityMatch` | `activity_match` | cheap | 0 | 20 s | 300 |
 
-Sem nenhum fornecedor configurado (`OPENAI_API_KEY` ou `DEEPSEEK_API_KEY`), as funções retornam
-`null` (e o fluxo segue sem IA). Cada texto da tabela pode ser atendido pelo fornecedor alternativo,
-com o mesmo prompt, temperatura, teto de tokens e timeout; o embedding é a exceção e continua só no
-principal. Os prompts de `generateActivityInsight`, `generatePlanReview` e `generateWeeklyReview`
-incluem as regras críticas compartilhadas de `src/ai/evidence-rules.ts` (`CRITICAL_EVIDENCE_RULES`),
-as mesmas do prompt do chat em `CoachService` (`§11.4`, F07-T04); nenhuma tarefa, tier, timeout ou
-fornecedor novo é criado e todo texto continua passando pela porta `AiProvider`.
+Sem nenhum fornecedor de texto configurado (`OPENCODE_GO_API_KEY`, `DEEPSEEK_API_KEY` ou
+`OPENAI_API_KEY`), as funções retornam `null` (e o fluxo segue sem IA). Cada texto da tabela pode ser
+atendido por qualquer fornecedor da cadeia, com o mesmo prompt, temperatura, teto de tokens e
+timeout; o embedding passa pela porta própria (`EmbeddingProvider`) com OpenCode Go primeiro e
+OpenAI de fallback. Os prompts de `generateActivityInsight`, `generatePlanReview` e
+`generateWeeklyReview` incluem as regras críticas compartilhadas de `src/ai/evidence-rules.ts`
+(`CRITICAL_EVIDENCE_RULES`), as mesmas do prompt do chat em `CoachService` (`§11.4`, F07-T04);
+nenhuma tarefa, tier ou timeout novo é criado e todo texto continua passando pela porta `AiProvider`.
 
 **Porta (`AiProvider`).** Todo texto gerado por IA é pedido pela porta `src/ai/ai-provider.ts`; o
 `AiFailoverService` (`src/ai/ai-failover.service.ts`) é a implementação registrada na porta e
-escolhe entre o `OpenAiProvider` (`src/ai/openai-provider.ts`), principal, e o `DeepSeekProvider`
-(`src/ai/deepseek-provider.ts`), alternativo. O `AiService` monta prompt e mensagens, pede o tier à
-porta e delega transporte, teto e timeout ao adaptador; nenhum service de domínio importa SDK de
-fornecedor.
+percorre a cadeia `OpenCodeGoProvider` (`src/ai/opencode-go-provider.ts`), principal,
+`DeepSeekProvider` (`src/ai/deepseek-provider.ts`), segundo, e `OpenAiProvider`
+(`src/ai/openai-provider.ts`), último. O `AiService` monta prompt e mensagens, pede o tier à porta e
+delega transporte, teto e timeout ao adaptador; nenhum service de domínio importa SDK de fornecedor.
 
 | Peça | Conteúdo |
 | --- | --- |
 | `AiProviderRequest` | `task`, `messages` (`{ role: 'system' \| 'user' \| 'assistant', content }`), `temperature`, `maxTokens`, `timeoutMs` e `routing` com os sinais de §12.1 |
-| `AiProviderResult` | `text`, `decision` (`tier`, `model`, `reason`), `usage` e `provider` (`openai` ou `deepseek`) |
+| `AiProviderResult` | `text`, `decision` (`tier`, `model`, `reason`), `usage` e `provider` (`opencode-go`, `deepseek` ou `openai`) |
 | `AiProvider` | métodos `decide(request)`, `complete(request, tier)`, `stream(request, tier)` com `onToken`, `canEscalate(provider)` e `isConfigured()` |
 | `AiProviderUnavailableError` | `provider`, `reason` (`http`, `transport`, `timeout` ou `empty`), `status` e `cause` |
+| `EmbeddingProvider` | porta de `embed(text)` implementada por `EmbeddingFailoverService` |
 
 - O adaptador converte `messages` em `SystemMessage`/`HumanMessage`/`AIMessage`, aplica `maxTokens`
   ao `ChatOpenAI` e aborta a chamada em `timeoutMs`; valor `<= 0` desliga o timeout. Timeout e
-  tradução de falha vivem em `provider-runtime.ts` e valem para os dois adaptadores.
+  tradução de falha vivem em `provider-runtime.ts` e valem para os três adaptadores.
 - Transporte, timeout e resposta HTTP não-2xx viram `AiProviderUnavailableError`. A política de
   troca de fornecedor não vive no adaptador: o `AiFailoverService` classifica a falha (§12.1).
 - Resposta `2xx` vazia não vira erro no adaptador: em `complete`, o failover a trata como
-  indisponibilidade (`reason: 'empty'`) e troca de fornecedor; no streaming, o texto vazio segue o
-  fluxo.
-- `decide` usa `AiModelRouter.decide` e emite o log de decisão
-  (`[ai] task=... tier=... model=... reason=...`); o failover delega `decide` ao principal — o tier
-  é uma escolha do OpenAI — e `canEscalate(provider)` ao adaptador que atendeu ou falhou.
+  indisponibilidade (`reason: 'empty'`) e passa ao próximo fornecedor configurado; no streaming, o
+  texto vazio segue o fluxo.
+- `decide` emite o log de decisão (`[ai] task=... tier=... model=... reason=...`). O OpenCode Go usa o
+  `AiModelRouter` apenas para o tier e devolve o seu modelo único; o DeepSeek devolve o modelo único;
+  o OpenAI usa o router para escolher o modelo do tier. O failover delega `decide` ao primeiro
+  fornecedor configurado e `canEscalate(provider)` ao adaptador que atendeu ou falhou.
 - `isConfigured()` responde pela chave de cada adaptador e é o gate de "há IA configurada" usado
   pelo `AiService` e pelo `enrichPlanWithAi`.
-- Embeddings ficam **fora** da porta: `OpenAiProvider.createEmbedding(text)`
-  (`text-embedding-3-small`) é chamado por `AiService.createEmbedding`, e a falha dele não
-  interrompe o fluxo da corrida (§6.3). O alternativo não gera vetor.
-- `AiModule` registra `AiModelRouter`, `OpenAiProvider`, `DeepSeekProvider`,
-  `AiProviderStateService` e `AiFailoverService`, registra a porta como
-  `useExisting: AiFailoverService`, importa `RedisModule` e exporta `AiService` e
-  `AiProviderStateService`.
+- Embeddings passam pela porta `EmbeddingProvider`: o `EmbeddingFailoverService` tenta
+  `OpenCodeGoProvider.createEmbedding(text)` primeiro (base URL do OpenCode Go, modelo
+  `OPENCODE_GO_EMBEDDING_MODEL`, padrão `text-embedding-3-small`) e cai para
+  `OpenAiProvider.createEmbedding(text)` (`text-embedding-3-small`) se o OpenCode Go falhar ou não
+  estiver configurado. O DeepSeek não oferece embedding. A falha dos dois não interrompe o fluxo da
+  corrida (§6.3); o erro vai para log. Trocar `OPENCODE_GO_EMBEDDING_MODEL` exige manter a dimensão
+  compatível com o fallback e com os vetores existentes.
+- `AiModule` registra `AiModelRouter`, `OpenCodeGoProvider`, `DeepSeekProvider`, `OpenAiProvider`,
+  `AiProviderStateService`, `AiFailoverService` e `EmbeddingFailoverService`, registra as portas como
+  `useExisting: AiFailoverService` e `useExisting: EmbeddingFailoverService`, importa `RedisModule` e
+  exporta `AiService` e `AiProviderStateService`.
 
 ### 12.1 Roteamento de modelos
 
 `AiModelRouter` (`src/ai/model-router.ts`) escolhe o tier antes da chamada, sem custo adicional de
-classificação. Depois da porta, o router é usado **só pelo adaptador principal** (`OpenAiProvider`):
-o `AiService` não o injeta e fala com a porta.
+classificação. O router é usado pelo `OpenCodeGoProvider` (só para o tier e o log; o modelo é o único
+do adaptador) e pelo `OpenAiProvider`; o `AiService` não o injeta e fala com a porta.
 
 - `OPENAI_MODEL_ROUTING=auto` (padrão): decide por tarefa/complexidade; `cheap` ou `premium` forçam o tier.
 - Nomes: `OPENAI_MODEL_CHEAP` (padrão `gpt-4o-mini`) e `OPENAI_MODEL_PREMIUM` (padrão `gpt-4o`).
@@ -2183,15 +2196,17 @@ o `AiService` não o injeta e fala com a porta.
   - `activity_insight` → premium se houver sinal de saúde ou contexto > 6.000 caracteres; senão cheap;
   - `coach_reply` → premium se houver sinal de saúde, intenção de mudar o plano, contexto > 8.000 caracteres ou histórico > 12 mensagens; senão cheap.
 - Sinais textuais: `PLAN_CHANGE_PATTERN` (mudar, ajustar, trocar, reduzir, ativar etc.) e `HEALTH_SIGNAL_PATTERN` (dor, lesão, sintoma, saúde, alerta etc.), disponíveis como funções exportadas (`hasPlanChangeIntent`, `hasHealthSignal`) além dos métodos da classe; o `AiService` usa as funções para montar `routing`.
-- O adaptador cria o `ChatOpenAI` do tier decidido com `createModel(tier, task, temperature, maxTokens)`; o streaming continua suportado pelo `stream` do modelo.
+- O `OpenAiProvider` cria o `ChatOpenAI` do tier decidido com `createModel(tier, task, temperature, maxTokens)`; o streaming continua suportado pelo `stream` do modelo.
 - Teto por tarefa: `MAX_TOKENS_BY_TASK` é exportado; o `AiService` envia o teto no pedido e o adaptador o aplica ao modelo, sem segunda tabela.
-- Escalonamento: em `invokeParsed`, se o cheap devolver saída que não passa no parser, uma única nova chamada usa o premium (`OPENAI_MODEL_ESCALATION=false` desliga). No streaming, o fallback premium só ocorre se nenhum token foi emitido. O escalonamento existe só no principal: `canEscalate(provider)` responde `false` para o alternativo, que tem um modelo único.
-- Fornecedor: a chamada começa no principal e o `AiFailoverService` troca para o alternativo quando a falha é de transporte, timeout, HTTP `401`, `402`, `403`, `429` ou `5xx`, ou resposta vazia em `complete`. HTTP fora dessa lista e falha de parsing não trocam de fornecedor.
-- Indisponibilidade: depois da falha que troca, o principal fica marcado em `ai:provider:primary:down` por `AI_FAILOVER_COOLDOWN_SECONDS` e as chamadas dentro do prazo vão direto ao alternativo. Vencido o prazo, a chamada seguinte sonda o principal; no sucesso, a marca é apagada e ele volta a atender; na falha, a marca é renovada.
-- Falha dupla: com o alternativo também falhando, a chamada devolve o erro do alternativo, a marca é apagada e a chamada seguinte volta a tentar o principal primeiro. No streaming, a troca só acontece antes do primeiro token; depois dele, o texto parcial é mantido e o fluxo termina como hoje.
-- Configuração: sem `OPENAI_API_KEY`, o alternativo atende desde a primeira chamada e nenhuma marca é gravada; com apenas o principal configurado, ele é tentado mesmo com a marca; com o Redis fora, a marca é ignorada e o principal é tentado a cada chamada.
-- Alternativo: modelo único (`DEEPSEEK_MODEL`, padrão `deepseek-chat`) em `https://api.deepseek.com`, sem tier e com `streamUsage: false` no streaming; a temperatura, o teto e o timeout são os do pedido.
-- Uso: `console.info('[ai] task=... tier=... model=... provider=... usage=...')` quando o fornecedor retorna `usage_metadata`; a linha de decisão continua sendo a do roteador do principal.
+- Escalonamento: em `invokeParsed`, se o cheap devolver saída que não passa no parser, uma única nova chamada usa o premium (`OPENAI_MODEL_ESCALATION=false` desliga). No streaming, o fallback premium só ocorre se nenhum token foi emitido. O escalonamento existe só quando o OpenAI atende (`canEscalate` verdadeiro para `openai`): o OpenCode Go e o DeepSeek têm modelo único e respondem `false`.
+- Fornecedor: a chamada começa no primeiro fornecedor configurado da cadeia `OpenCode Go → DeepSeek → OpenAI` e passa para o próximo quando a falha é de transporte, timeout, HTTP `401`, `402`, `403`, `429` ou `5xx`, ou resposta vazia em `complete` havendo outro fornecedor configurado. HTTP fora dessa lista e falha de parsing não trocam de fornecedor. No streaming, a troca só acontece antes do primeiro token.
+- Indisponibilidade: depois da falha do principal (OpenCode Go) que troca, ele fica marcado em `ai:provider:primary:down` por `AI_FAILOVER_COOLDOWN_SECONDS` e as chamadas dentro do prazo começam pelo DeepSeek; se o DeepSeek também falhar, tentam o OpenAI. Vencido o prazo, a chamada seguinte sonda o OpenCode Go; no sucesso, a marca é apagada e ele volta a atender; na falha, a marca é renovada.
+- Falha de toda a cadeia: com todos os fornecedores falhando, a chamada devolve o último erro que o fluxo já trata, a marca do principal é apagada e a chamada seguinte volta a tentar o principal primeiro. No streaming, depois do primeiro token de um fornecedor o texto parcial é mantido e o fluxo termina como hoje, sem trocar.
+- Configuração: sem `OPENCODE_GO_API_KEY`, o DeepSeek atende desde a primeira chamada e nenhuma marca é gravada; sem DeepSeek, o OpenAI assume; com apenas o principal configurado, ele é tentado mesmo com a marca; com o Redis fora, a marca é ignorada e o principal é tentado a cada chamada.
+- OpenCode Go (principal): modelo único configurável (`OPENCODE_GO_MODEL`, padrão `deepseek-v4.1-flash`) em `https://opencode.ai/inference/go/openai/v1`, sem tier, sem escalonamento e com `streamUsage: false` no streaming; a temperatura, o teto e o timeout são os do pedido. A chave é do workspace com assinatura Go e os modelos DeepSeek exigem a região Global habilitada no Console do OpenCode.
+- DeepSeek (segundo): modelo único (`DEEPSEEK_MODEL`, padrão `deepseek-chat`) em `https://api.deepseek.com`, sem tier, sem escalonamento e com `streamUsage: false` no streaming.
+- OpenAI (último): roteamento cheap/premium do `AiModelRouter`; só é tentado quando os anteriores não estão configurados ou falham dentro da política de troca.
+- Uso: `console.info('[ai] task=... tier=... model=... provider=... usage=...')` quando o fornecedor retorna `usage_metadata`; o `provider` é `opencode-go`, `deepseek` ou `openai`.
 
 ### 12.2 Onde o custo é consumido
 
@@ -2206,7 +2221,7 @@ o `AiService` não o injeta e fala com a porta.
 | Pareamento de atividade | Quando o score heurístico é ambíguo | 1 classificação cheap (às vezes premium por escalonamento) |
 
 - O histórico do chat é limitado a 20 mensagens, mas o contexto inclui perfil, metas, 3 planos futuros e 10 atividades recentes.
-- Cada chamada da tabela começa pelo principal e pode ser atendida pelo alternativo quando o principal está marcado indisponível: o custo muda de fornecedor, não o fluxo. O embedding continua só no principal, então uma corrida sem OpenAI não ganha vetor e o fluxo segue (§6.3).
+- Cada chamada da tabela começa no OpenCode Go e pode ser atendida pelo DeepSeek ou, em última instância, pelo OpenAI quando os anteriores falham: o custo muda de fornecedor, não o fluxo. O embedding segue a mesma cadeia (OpenCode Go primeiro, OpenAI de fallback com o mesmo modelo), então só uma corrida sem nenhum dos dois fica sem vetor; o fluxo segue (§6.3).
 - Não há orçamento por usuário nem cache de respostas do chat; insights e embeddings já são persistidos e reaproveitados.
 - O resync evita regenerar insight quando o registro está `completed`.
 - O balanço semanal não tem cron: o custo é pago na primeira leitura elegível de cada semana do
@@ -2361,7 +2376,7 @@ Arquivo: `src/achievements/achievement-rules.ts`.
 | `strava:events` | fila de eventos | sem TTL |
 | `strava:events:failed` | eventos que falharam | sem TTL |
 | `strava:evt:<...>` | deduplicação de webhook | 1 h |
-| `ai:provider:primary:down` | instante (ms) de expiração da indisponibilidade do fornecedor principal | `AI_FAILOVER_COOLDOWN_SECONDS` |
+| `ai:provider:primary:down` | instante (ms) de expiração da indisponibilidade do fornecedor principal (OpenCode Go) | `AI_FAILOVER_COOLDOWN_SECONDS` |
 | `ai:provider:notice:<userId>` | identificador do episódio (o instante de expiração de `ai:provider:primary:down`) em que o aviso único do chat já foi mostrado | 7 dias; apagada quando o principal atende |
 | `ai:plan-review:attempt:<planId>` | instante da tentativa de backfill da anotação do plano | 60 s |
 | `weekly-review:attempt:<planId>` | instante da tentativa de geração do balanço semanal | 60 s |
@@ -2371,7 +2386,7 @@ Arquivo: `src/achievements/achievement-rules.ts`.
 
 `RedisService` expõe `set`, `get`, `del`, `setNx`, `lpush`, `rpop` e `llen`.
 
-`AiProviderStateService` agrupa as chaves `ai:*` do estado do fornecedor. Toda leitura e escrita tolera Redis fora: a marca é ignorada e o principal volta a ser tentado a cada chamada, porque indisponibilidade de cache não pode derrubar a IA. A chave de aviso é consumida pelo `CoachService` quando a resposta do chat vem do alternativo e apagada quando o principal atende; com o Redis fora, o aviso é omitido em vez de arriscar repetição. A chave de tentativa do backfill é gravada pelo `TrainingPlansService` com `setNx` antes de disparar a revisão; com o Redis fora, a tentativa é liberada, porque perder o cache no máximo repete um backfill. A chave `weekly-review:attempt` é gravada pelo `WeeklyReviewsService` com a mesma tolerância: sem Redis, duas leituras próximas podem disparar duas gerações, sem corromper a linha única do plano. A mesma chave separa as tentativas de uma revisão `failed`: o service só volta a marcar `pending` depois de 60 s, e uma nova tentativa dentro da janela é ignorada. A chave `health-guidance:follow-up` (F06) é gravada pelo `HealthGuidanceService` com `setNx` antes de gravar a pergunta; sem Redis, a corrida é possível, mas `followUpAskedAt` e `followUpMessageId` ainda impedem a duplicidade no banco. A chave `plan-calibration:attempt` (F07-T05) é gravada pelo `TrainingPlansService` com `setNx` antes de gerar/atualizar/finalizar ou do `retry` e liberada ao fim da tentativa; com a trava ocupada a leitura devolve a visão atual sem gerar; sem Redis, duas leituras próximas podem gerar em paralelo, sem corromper a linha única do plano. A chave `plan-cycle:attempt` foi entregue na F08-T01 para o início do ciclo e reutilizada na F08-T02 para a geração do Plano pós-benchmark e o `retry` de `plan_failed`: o `TrainingPlansService` grava com `setNx` (TTL 60 s), libera em `finally` somente quando a adquiriu, tolera Redis fora e, com a trava ocupada, devolve o estado atual da Meta sem gerar (no retry, `200` com a Meta no estado atual, sem erro de regra; o pareamento manual devolve a sessão concluída). A checagem de estado (Meta ainda `pending_benchmark`/`plan_failed`) evita duplicação sequencial, mas não a concorrente. Na F08-T03 (entregue), o início de ciclo por edição/regeneração e o retry de `benchmark_failed` usam a mesma chave e comportamento (com a trava ocupada, o retry devolve `200` com a Meta no estado atual; a geração por `POST /training-plans/regenerate` ainda responde `{ regenerated: true }` sem marcar/criar).
+`AiProviderStateService` agrupa as chaves `ai:*` do estado do fornecedor. Toda leitura e escrita tolera Redis fora: a marca é ignorada e o principal volta a ser tentado a cada chamada, porque indisponibilidade de cache não pode derrubar a IA. A chave de aviso é consumida pelo `CoachService` quando a resposta do chat vem de um fornecedor que não o principal (DeepSeek ou OpenAI) e apagada quando o principal atende; com o Redis fora, o aviso é omitido em vez de arriscar repetição. A chave de tentativa do backfill é gravada pelo `TrainingPlansService` com `setNx` antes de disparar a revisão; com o Redis fora, a tentativa é liberada, porque perder o cache no máximo repete um backfill. A chave `weekly-review:attempt` é gravada pelo `WeeklyReviewsService` com a mesma tolerância: sem Redis, duas leituras próximas podem disparar duas gerações, sem corromper a linha única do plano. A mesma chave separa as tentativas de uma revisão `failed`: o service só volta a marcar `pending` depois de 60 s, e uma nova tentativa dentro da janela é ignorada. A chave `health-guidance:follow-up` (F06) é gravada pelo `HealthGuidanceService` com `setNx` antes de gravar a pergunta; sem Redis, a corrida é possível, mas `followUpAskedAt` e `followUpMessageId` ainda impedem a duplicidade no banco. A chave `plan-calibration:attempt` (F07-T05) é gravada pelo `TrainingPlansService` com `setNx` antes de gerar/atualizar/finalizar ou do `retry` e liberada ao fim da tentativa; com a trava ocupada a leitura devolve a visão atual sem gerar; sem Redis, duas leituras próximas podem gerar em paralelo, sem corromper a linha única do plano. A chave `plan-cycle:attempt` foi entregue na F08-T01 para o início do ciclo e reutilizada na F08-T02 para a geração do Plano pós-benchmark e o `retry` de `plan_failed`: o `TrainingPlansService` grava com `setNx` (TTL 60 s), libera em `finally` somente quando a adquiriu, tolera Redis fora e, com a trava ocupada, devolve o estado atual da Meta sem gerar (no retry, `200` com a Meta no estado atual, sem erro de regra; o pareamento manual devolve a sessão concluída). A checagem de estado (Meta ainda `pending_benchmark`/`plan_failed`) evita duplicação sequencial, mas não a concorrente. Na F08-T03 (entregue), o início de ciclo por edição/regeneração e o retry de `benchmark_failed` usam a mesma chave e comportamento (com a trava ocupada, o retry devolve `200` com a Meta no estado atual; a geração por `POST /training-plans/regenerate` ainda responde `{ regenerated: true }` sem marcar/criar).
 
 ---
 
@@ -2756,7 +2771,7 @@ nova é criada.
 - **Dados estáticos em Análises**: os gráficos de distância semanal, ritmo e zonas de FC ainda usam constantes de demonstração.
 - **Embedding sem busca**: o vetor é gerado apenas no `create` manual (`POST /activities`); webhook/resync usam `upsert` com `generateAI = false` e não geram embedding. Não há consulta por similaridade.
 - **Dimensão do vetor**: `1563` na entidade vs `1536` do modelo.
-- **Embedding só no principal**: o fornecedor alternativo não gera vetor; com o principal fora, a corrida não ganha embedding e o fluxo segue. A busca semântica continua fora de escopo.
+- **Embedding com fallback de mesmo modelo**: o OpenCode Go gera o vetor primeiro (`text-embedding-3-small` por padrão) e o OpenAI é o fallback com o mesmo modelo; o DeepSeek não oferece endpoint de embedding. Se os dois falharem, a corrida não ganha embedding e o fluxo segue. Mudar o modelo de embedding exige revisar dimensão e compatibilidade dos vetores; a busca semântica continua fora de escopo.
 - **Sincronização no login**: `UsersService.createOrUpdate` importa todo o histórico; em contas grandes pode demorar.
 - **Worker do webhook**: roda no processo da API; não há garantia de processamento único entre múltiplas instâncias (a fila Redis evita perda, mas não coordena concorrência).
 - **Eventos falhos**: ficam em `strava:events:failed` sem painel/retry automático.

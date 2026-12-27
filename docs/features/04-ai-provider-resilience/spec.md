@@ -8,6 +8,12 @@
 > **LLD:** [docs/lld.md](../../lld.md)
 > **ADRs:** [ADR-0002](../../adr/0002-ai-annotations-are-not-plan-changes.md),
 > [ADR-0003](../../adr/0003-ai-provider-behind-a-port.md)
+>
+> **Atualização posterior (ADR-0006):** a cadeia de fornecedores vigente é **OpenCode Go → DeepSeek
+> → OpenAI**; o OpenCode Go também gera embeddings (`text-embedding-3-small` por padrão), com
+> fallback do OpenAI pelo mesmo modelo. Onde este documento descrever OpenAI como principal ou
+> embeddings só no OpenAI, prevalecem o [HLD](../../hld.md) §6.7, o [LLD](../../lld.md) §12 e a
+> [ADR-0006](../../adr/0006-provider-chain-and-embeddings.md).
 
 ---
 
