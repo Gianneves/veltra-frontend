@@ -134,6 +134,7 @@ Componentes transversais:
 |---|---|---|
 | `auth` | OAuth Strava, sessão, JWT de recuperação, logout. | Strava, Redis, Users |
 | `users` | Perfil, data de nascimento, consentimento, tokens Strava. | Strava, Activities |
+| `body-measurements` (F13-T01, planejado) | Consentimento de medidas corporais, CRUD das Medidas corporais por data, último valor/histórico e snapshot para o coach (atual + últimos 20). | — (banco) |
 | `activities` | Persistência, listagem, filtros, detalhe e upsert de corridas. | Insights, AI |
 | `strava` | Cliente da API do Strava e subscriptions de webhook. | Strava |
 | `strava-webhook` | Fila Redis, processamento de eventos, resync manual e rotação de token. | Redis, Strava, Activities, Training Plans, Insights |
@@ -463,11 +464,12 @@ erDiagram
   coach_conversations ||--o{ discomfort_reports : contem
   training_sessions ||--o| discomfort_reports : retorno
   users ||--o{ coach_update_marks : marca
+  users ||--o{ body_measurements : registra
 ```
 
 | Entidade | Papel | Chave |
 |---|---|---|
-| `users` | Atleta, tokens Strava, nascimento, consentimento e corte do primeiro acesso ao atalho do coach (F09). | `id` UUID v7; `stravaId` único |
+| `users` | Atleta, tokens Strava, nascimento, consentimento de saúde e de medidas corporais (F13-T01, planejado) e corte do primeiro acesso ao atalho do coach (F09). | `id` UUID v7; `stravaId` único |
 | `activities` | Corrida importada do Strava, incluindo voltas e embedding. | `id` UUID v7; `activityStravaId` único |
 | `insights` | Insight da IA por atividade (1:1). | `activityId` único |
 | `goals` | Meta ativa com distância, data, benchmark, preferências e, na F08-T01/T02 (entregues), dia da Sessão de benchmark (`benchmarkDate`), `benchmarkBeforePlan`, estado do ciclo e retry de `plan_failed`. | `id` UUID v7 |
@@ -480,6 +482,7 @@ erDiagram
 | `coach_messages` | Mensagens e propostas/rejeições da conversa. | `id` UUID v7 |
 | `discomfort_reports` | Relato de desconforto, risco, sessão de retorno e decisões; o texto fica nas mensagens. | `id` UUID v7; `userId`, `conversationId` |
 | `coach_update_marks` (F09) | Última versão vista/baseline de cada Balanço semanal ou Insight do atleta. | `id` UUID v7; único `(userId, kind, contentId)` |
+| `body_measurements` (F13-T01, planejado) | Medidas corporais do atleta por data (peso, altura e circunferências). | `id` UUID v7; único `(userId, date)` |
 
 Detalhes de colunas, índices e relações físicas estão no [LLD](./lld.md#4-modelo-de-dados).
 
@@ -493,6 +496,7 @@ Prefixo global: `/api/v1`. Swagger em `/api-doc` fora de produção. Rate limit 
 |---|---|
 | Auth | `GET /auth/strava/connect`, `GET /auth/strava/callback`, `GET /auth/me`, `POST /auth/logout` |
 | Users | `GET /users/me`, `PATCH /users/me` |
+| Body measurements (F13-T01, planejado) | `GET /body-measurements`, `PUT /body-measurements/:date`, `DELETE /body-measurements/:date`, `POST /body-measurements/consent`, `DELETE /body-measurements/consent` |
 | Activities | `POST /activities`, `GET /activities`, `GET /activities/years`, `GET /activities/:id`, `GET /activities/:id/insight`, `POST /activities/:id/insight` |
 | Training plans | `GET /training-plans/current`, `GET /training-plans`, `GET /training-plans/pattern`, `GET /training-plans/by-week`, `POST /training-plans/regenerate` (F08-T03, entregue: recebe `benchmarkDate` para iniciar plano novo em espera), `PUT /training-plans/:planId/sessions/batch`, `PUT /training-plans/:planId/sessions/:sessionId/activity`, `PUT /training-plans/:planId/sessions/:sessionId` |
 | Goals | `GET /goals`, `GET /goals/:id`, `POST /goals`, `PUT /goals/:id`, `DELETE /goals/:id`, `POST /goals/assessment`, `POST /goals/:id/retry` (F08-T02/T03, entregue para `plan_failed` e `benchmark_failed`) |
@@ -594,6 +598,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 | Multiusuário/equipe | Não suportado. |
 | Outros esportes | Apenas `Run`/`TrailRun`/`VirtualRun` são considerados em fluxos de corrida; o restante é ignorado/removido. |
 | Consentimento de saúde | É armazenado e exibido, mas as políticas de idade são aplicadas independentemente do consentimento. |
+| Medidas corporais (F13-T01, planejado) | `body_measurements` e `users.bodyMeasurementsConsentAt` não têm migration versionada; desenvolvimento depende do `synchronize` e produção continua dependente da lacuna de migrations. O consentimento de medidas é separado do de saúde e não muda por `PATCH /users/me`; revogar apaga as medidas e o instante na mesma transação. Positividade e “ao menos um valor” são validados no service/DTO, sem `CHECK`; valores de medidas não são logados. O snapshot interno para o coach traz o último valor por campo e até 20 registros recentes. A entrega tem spec unitário do service (controller fino sem spec próprio). |
 | Balanço semanal | Nasce, atualiza e finaliza na leitura ou no pedido explícito, sem cron; abrir várias semanas elegíveis paga uma chamada premium por semana, limitada pelo hash de insumo e pela trava de 60 s. A finalização depende da primeira leitura depois do domingo, e a atividade que chega antes dela entra no retrato final sem a nota de atraso. |
 | Relato de desconforto (F06) | A classificação de risco (T02) é feita por IA, sem revisão humana; a lista clínica dos sinais ainda será validada por profissional de saúde e a dúvida cai em `professional`. O congelamento (T06) preserva `race` e os pisos podem deixar o volume acima da base. O histórico do relato é apagado junto com a conversa, e não há notificação fora do produto. |
 | Avaliação, benchmark e Calibração (F07) | A Avaliação do coach é uma prévia sem persistência; o resumo usa IA com timeout de 20 s e cai no texto fixo sem bloquear. O resultado do benchmark depende de voltas (`laps`) ou de atividade inteira com ~3 km; abaixo de 12 anos a política de idade impede a Sessão de benchmark. A Calibração nasce/atualiza/finaliza na leitura (sem cron), preserva semanas congeladas do F06 e só altera sessões futuras; planos antigos não mudam e não recebem benchmark retroativo. Novas colunas/entidade seguem sem migration versionada. |

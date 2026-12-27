@@ -1,6 +1,6 @@
 # 01: Medidas corporais no backend
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** persistir o **Consentimento de medidas corporais** e as **Medidas corporais** por data do atleta e expor as rotas autenticadas de consentimento, registro, edição, exclusão e leitura do último valor/histórico, com o snapshot de contexto (atual + últimos 20 registros) disponível para o coach e o Balanço semanal.
 

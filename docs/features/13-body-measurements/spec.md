@@ -98,8 +98,8 @@ Chat e **Balanço semanal** recebem o mesmo snapshot do atleta, montado por um �
 serviço de medidas, somente quando há consentimento aceito e ao menos um registro:
 
 - **atual**: último valor de cada uma das seis medidas, com a data de cada valor;
-- **histórico**: os 20 registros mais recentes, por data decrescente, cada um com a data e apenas
-  os campos preenchidos.
+- **histórico**: os 20 registros mais recentes, por data decrescente, cada um com a data e as seis
+  chaves (nulas quando ausentes).
 
 O limite de 20 registros existe para manter o contexto sob controle e será registrado em
 `LLD §11.1 — Limites` (limite novo desta funcionalidade); o último valor por medida continua
