@@ -1,6 +1,6 @@
 # 04: Exceção de idade e evidência da Calibração
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** aplicar a exceção abaixo de 12 anos e a composição reduzida de 12–13 anos no ciclo de benchmark e fazer a Calibração de um Plano novo exigir duas sessões não-descanso concluídas na primeira semana, sem contar o teste pré-Plano e sem mudar o comportamento legado.
 
