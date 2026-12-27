@@ -80,6 +80,8 @@ export const mockActivities: Activity[] = [
 export const mockTrainingPlan: TrainingPlan = {
   id: "plan-001",
   weekStart: "2026-06-29",
+  kind: "plan",
+  supersededAt: null,
   sessions: [
     { id: "s-001", day: "Seg", type: "easy", plannedDistance: 8000, plannedPace: 330, notes: "Trote leve", completed: true },
     { id: "s-002", day: "Ter", type: "interval", plannedDistance: 10000, plannedPace: 300, notes: "5x1km com 2min de descanso", completed: false },
@@ -99,7 +101,10 @@ export const mockGoals: Goal[] = [
     targetDate: "2026-09-15",
     discipline: "Maratona",
     currentProgress: 25000,
+    status: "active",
     daysPerWeek: 5,
+    benchmarkDate: null,
+    benchmarkBeforePlan: false,
     runDays: ["Seg", "Ter", "Qui", "Sex", "Sáb"],
     longRunDay: "Sáb",
     threeKmTime: 1080,
