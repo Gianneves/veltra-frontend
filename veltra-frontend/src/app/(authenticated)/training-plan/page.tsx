@@ -398,7 +398,7 @@ function SessionCard({
                 {candidates.length === 0 && (
                   <p className="text-[11px] text-on-surface-variant">
                     {session.type === "benchmark" && session.plannedPace <= 0
-                      ? "Nenhuma corrida feita depois da geração da Sessão de benchmark para vincular."
+                      ? "Nenhuma corrida feita depois do teste de 3 km para vincular."
                       : "Nenhuma atividade do Strava na semana para vincular."}
                   </p>
                 )}
@@ -656,7 +656,7 @@ function TrainingPlanContent() {
       setRetryError(
         result.message ??
           (benchmarkFailed
-            ? "Não consegui gerar sua Sessão de benchmark agora. Sua Meta está salva; tente novamente."
+            ? "Não consegui gerar seu teste de 3 km agora. Sua Meta está salva; tente novamente."
             : "Não consegui gerar seu Plano agora. Sua Meta e seu teste estão salvos; tente novamente."),
       );
       return;
@@ -823,7 +823,7 @@ function TrainingPlanContent() {
               <AlertDialogDescription>
                 {benchmarkDateOptional
                   ? "O plano atual será preservado como histórico e um novo Plano conservador será gerado direto para a sua faixa de idade."
-                  : "O plano atual será preservado como histórico e um novo ciclo aguardará a Sessão de benchmark no dia escolhido."}
+                  : "O plano atual será preservado como histórico e um novo ciclo aguardará o teste de 3 km no dia escolhido."}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <div className="space-y-2">
@@ -831,15 +831,15 @@ function TrainingPlanContent() {
                 htmlFor="regen-benchmark-date"
                 className="block text-sm font-medium text-on-surface"
               >
-                Dia da Sessão de benchmark
+                Dia do teste de 3 km
                 {!benchmarkDateOptional && (
                   <span className="text-primary"> *</span>
                 )}
               </label>
               <p className="font-geist text-xs text-on-surface-variant">
                 {benchmarkDateOptional
-                  ? "Como sua idade não permite a Sessão de benchmark, seu Plano será gerado com a base conservadora da sua faixa de idade."
-                  : "Escolha o dia em que você vai fazer a Sessão de benchmark. O Plano será gerado depois que você concluir e parear essa sessão."}
+                  ? "Como sua idade não permite o teste de 3 km, seu Plano será gerado com a base conservadora da sua faixa de idade."
+                  : "O teste de 3 km é uma corrida com aquecimento, 3 km fortes e desaquecimento. Seu tempo nos 3 km define os paces do Plano. Escolha o dia em que vai fazer; o Plano será gerado depois que você concluir e enviar essa corrida."}
               </p>
               <input
                 id="regen-benchmark-date"
@@ -918,10 +918,10 @@ function TrainingPlanContent() {
       {awaitingBenchmark && (
         <div className="mb-6 rounded-xl border border-primary/30 bg-primary/5 px-5 py-4">
           <p className="flex items-center gap-2 font-sora text-sm font-semibold text-primary">
-            <Sparkles size={16} /> Plano aguardando a Sessão de benchmark
+            <Sparkles size={16} /> Plano aguardando o teste de 3 km
           </p>
           <p className="mt-1 font-geist text-sm text-on-surface">
-            Seu Plano será gerado depois que você concluir e parear a Sessão de benchmark.
+            Seu Plano será gerado depois que você concluir o teste de 3 km e enviar essa corrida.
           </p>
         </div>
       )}
@@ -951,10 +951,10 @@ function TrainingPlanContent() {
       {benchmarkFailed && (
         <div className="mb-6 rounded-xl border border-error/30 bg-error-container/40 px-5 py-4">
           <p className="flex items-center gap-2 font-sora text-sm font-semibold text-error">
-            <AlertTriangle size={16} /> Erro ao gerar sua Sessão de benchmark
+            <AlertTriangle size={16} /> Erro ao gerar seu teste de 3 km
           </p>
           <p className="mt-1 font-geist text-sm text-on-surface">
-            Não consegui gerar sua Sessão de benchmark agora. Sua Meta está salva; tente novamente.
+            Não consegui gerar seu teste de 3 km agora. Sua Meta está salva; tente novamente.
           </p>
           {retryError && (
             <p className="mt-1 font-geist text-xs text-error">{retryError}</p>
