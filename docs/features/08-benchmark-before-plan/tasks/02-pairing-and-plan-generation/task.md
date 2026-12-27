@@ -1,6 +1,6 @@
 # 02: Pareamento e geração automática do Plano
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** parear a Atividade da Sessão de benchmark pendente apenas a partir da geração da sessão, extrair o trecho de 3 km para verificar o Benchmark e gerar automaticamente o Plano completo com a metodologia da F07, preservando o teste na falha e expondo retry em pt-BR.
 
