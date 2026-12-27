@@ -48,19 +48,35 @@ export async function getTrainingPattern(): Promise<TrainingPattern | null> {
   }
 }
 
-export async function regeneratePlan(): Promise<{
-  regenerated: boolean;
+export interface RegeneratePlanResult {
+  ok: boolean;
+  regenerated?: boolean;
   weeks?: number;
   reason?: string;
-} | null> {
+  code?: string;
+  message?: string;
+}
+
+export async function regeneratePlan(
+  benchmarkDate: string,
+): Promise<RegeneratePlanResult> {
   try {
-    return await api.post<{
+    const result = await api.post<{
       regenerated: boolean;
       weeks?: number;
       reason?: string;
-    }>("/training-plans/regenerate");
-  } catch {
-    return null;
+    }>("/training-plans/regenerate", { benchmarkDate });
+    return { ok: true, ...result };
+  } catch (err) {
+    const failure = sessionError(
+      err,
+      "Não foi possível regenerar o plano agora. Verifique se o backend está rodando.",
+    );
+    return {
+      ok: false,
+      code: failure.code,
+      message: failure.message,
+    };
   }
 }
 

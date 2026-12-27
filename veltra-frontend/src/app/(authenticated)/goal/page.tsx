@@ -326,6 +326,13 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
 
   const validateBenchmarkForm = () => {
     if (benchmarkDateOptional && !benchmarkDate) return "";
+    if (
+      goal?.status === "pending_benchmark" &&
+      goal.benchmarkDate &&
+      benchmarkDate === goal.benchmarkDate.slice(0, 10)
+    ) {
+      return "";
+    }
     return validateBenchmarkDate(
       benchmarkDate,
       targetDate,
@@ -1339,9 +1346,9 @@ export default function GoalPage() {
   };
 
   const handleDeleted = () => {
-    setGoal(null);
     setEditingGoal(null);
     setShowForm(false);
+    void fetchGoal();
   };
 
   if (showForm || !goal) {

@@ -61,6 +61,54 @@ function formatPace(secondsPerKm: number): string {
   return `${min}:${sec.toString().padStart(2, "0")}`;
 }
 
+function parseDateInput(value: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(year, month - 1, day);
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return null;
+  }
+  return date;
+}
+
+function formatDateInput(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function shiftDateInput(value: string, days: number): string {
+  const date = parseDateInput(value);
+  if (!date) return "";
+  date.setDate(date.getDate() + days);
+  return formatDateInput(date);
+}
+
+function validateRegenBenchmarkDate(
+  value: string,
+  targetDate: string,
+  today: string,
+): string {
+  const date = parseDateInput(value);
+  if (!value || !date) {
+    return "Informe um dia válido para a Sessão de benchmark.";
+  }
+  const todayDate = parseDateInput(today);
+  if (todayDate && date.getTime() < todayDate.getTime()) {
+    return "O dia da Sessão de benchmark precisa ser hoje ou uma data futura.";
+  }
+  const target = parseDateInput(targetDate);
+  if (target && date.getTime() >= target.getTime()) {
+    return "O dia da Sessão de benchmark precisa ser anterior à data alvo.";
+  }
+  return "";
+}
+
 function getCurrentWeekStart(): Date {
   const now = new Date();
   const start = new Date(now);
@@ -499,6 +547,8 @@ function TrainingPlanContent() {
   const [page, setPage] = useState(0);
   const [regenOpen, setRegenOpen] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
+  const [regenBenchmarkDate, setRegenBenchmarkDate] = useState("");
+  const [regenError, setRegenError] = useState("");
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState("");
   const [showHistory, setShowHistory] = useState(false);
@@ -522,6 +572,7 @@ function TrainingPlanContent() {
     showHistory || !hasFuturePlans ? plans : plans.filter((p) => !isPastWeek(p.weekStart));
   const awaitingBenchmark = currentGoal?.status === "pending_benchmark";
   const planFailed = currentGoal?.status === "plan_failed";
+  const benchmarkFailed = currentGoal?.status === "benchmark_failed";
 
   const totalPages = Math.max(
     1,
@@ -625,6 +676,7 @@ function TrainingPlanContent() {
     ]);
     setPlans(data);
     setActivities(acts);
+    return data;
   };
 
   const handleLinkActivity = async (
@@ -647,7 +699,7 @@ function TrainingPlanContent() {
     if (!result.ok) {
       setRetryError(
         result.message ??
-          "Não consegui gerar seu Plano agora. Sua Meta e seu teste estão salvos; tente novamente.",
+          "Não foi possível tentar novamente agora. Tente novamente.",
       );
       return;
     }
@@ -710,25 +762,41 @@ function TrainingPlanContent() {
     return weekActivities(plan).filter((activity) => !linked.has(activity.id));
   };
 
+  const resetRegenDialog = () => {
+    setRegenError("");
+    setRegenBenchmarkDate("");
+  };
+
   const handleRegenerate = async () => {
+    const validationError = validateRegenBenchmarkDate(
+      regenBenchmarkDate,
+      currentGoal?.targetDate ? currentGoal.targetDate.slice(0, 10) : "",
+      formatDateInput(new Date()),
+    );
+    if (validationError) {
+      setRegenError(validationError);
+      return;
+    }
+    setRegenError("");
     setRegenerating(true);
-    const result = await regeneratePlan();
+    const result = await regeneratePlan(regenBenchmarkDate);
     setRegenerating(false);
 
-    if (!result) {
-      alert("Erro ao regenerar o plano. Verifique se o backend está rodando.");
+    if (!result.ok) {
+      setRegenError(
+        result.message ??
+          "Não foi possível regenerar o plano agora. Tente novamente.",
+      );
       return;
     }
 
-    if (!result.regenerated) {
-      alert("Defina uma meta ativa antes de regenerar o plano.");
-      setRegenOpen(false);
+    if (result.regenerated === false) {
+      setRegenError("Defina uma meta ativa antes de regenerar o plano.");
       return;
     }
 
     setRegenOpen(false);
-    const data = await getAllPlans();
-    setPlans(data);
+    const data = await refresh();
     focusWeek(data, getCurrentWeekStart(), showHistory);
   };
 
@@ -774,7 +842,13 @@ function TrainingPlanContent() {
               : `Mostrar semanas anteriores (${pastPlans.length})`}
           </Button>
         )}
-        <AlertDialog open={regenOpen} onOpenChange={setRegenOpen}>
+        <AlertDialog
+          open={regenOpen}
+          onOpenChange={(open) => {
+            setRegenOpen(open);
+            if (open) resetRegenDialog();
+          }}
+        >
           <AlertDialogTrigger asChild>
             <Button variant="outline" disabled={regenerating}>
               <RefreshCw size={18} className={regenerating ? "animate-spin" : ""} />
@@ -785,17 +859,47 @@ function TrainingPlanContent() {
             <AlertDialogHeader>
               <AlertDialogTitle>Regerar plano de treino?</AlertDialogTitle>
               <AlertDialogDescription>
-                O plano atual será recalculado com base nos seus dados mais recentes
-                (atividades, meta e nível). A semana atual e as semanas futuras serão
-                substituídas, incluindo edições manuais.
+                O plano atual será preservado como histórico e um novo ciclo
+                aguardará a Sessão de benchmark no dia escolhido.
               </AlertDialogDescription>
             </AlertDialogHeader>
+            <div className="space-y-2">
+              <label
+                htmlFor="regen-benchmark-date"
+                className="block text-sm font-medium text-on-surface"
+              >
+                Dia da Sessão de benchmark
+              </label>
+              <p className="font-geist text-xs text-on-surface-variant">
+                Escolha o dia em que você vai fazer a Sessão de benchmark. O
+                Plano será gerado depois que você concluir e parear essa sessão.
+              </p>
+              <input
+                id="regen-benchmark-date"
+                type="date"
+                min={formatDateInput(new Date())}
+                max={
+                  currentGoal?.targetDate
+                    ? shiftDateInput(currentGoal.targetDate.slice(0, 10), -1)
+                    : undefined
+                }
+                value={regenBenchmarkDate}
+                onChange={(e) => {
+                  setRegenBenchmarkDate(e.target.value);
+                  setRegenError("");
+                }}
+                className="w-full rounded-xl bg-surface-container-highest border-0 px-4 py-3 text-on-surface outline-none focus:ring-2 focus:ring-primary"
+              />
+              {regenError && (
+                <p className="font-geist text-xs text-error">{regenError}</p>
+              )}
+            </div>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancelar</AlertDialogCancel>
               <AlertDialogAction
                 onClick={(e) => {
                   e.preventDefault();
-                  handleRegenerate();
+                  void handleRegenerate();
                 }}
                 disabled={regenerating}
               >
@@ -877,7 +981,29 @@ function TrainingPlanContent() {
         </div>
       )}
 
-      {!currentPlan && !awaitingBenchmark && !planFailed && (
+      {benchmarkFailed && (
+        <div className="mb-6 rounded-xl border border-error/30 bg-error-container/40 px-5 py-4">
+          <p className="flex items-center gap-2 font-sora text-sm font-semibold text-error">
+            <AlertTriangle size={16} /> Erro ao gerar sua Sessão de benchmark
+          </p>
+          <p className="mt-1 font-geist text-sm text-on-surface">
+            Não consegui gerar sua Sessão de benchmark agora. Sua Meta está salva; tente novamente.
+          </p>
+          {retryError && (
+            <p className="mt-1 font-geist text-xs text-error">{retryError}</p>
+          )}
+          <Button
+            variant="outline"
+            className="mt-3"
+            onClick={() => void handleRetryGoal()}
+            disabled={retrying}
+          >
+            {retrying ? "Tentando..." : "Tentar novamente"}
+          </Button>
+        </div>
+      )}
+
+      {!currentPlan && !awaitingBenchmark && !planFailed && !benchmarkFailed && (
         <PerformanceCard label="Semana sem plano" className="mb-6">
           <div className="space-y-3">
             <p className="font-geist text-sm text-on-surface-variant">
@@ -890,7 +1016,10 @@ function TrainingPlanContent() {
               </Button>
               <Button
                 variant="outline"
-                onClick={() => setRegenOpen(true)}
+                onClick={() => {
+                  resetRegenDialog();
+                  setRegenOpen(true);
+                }}
                 disabled={regenerating}
               >
                 <RefreshCw size={16} className={regenerating ? "animate-spin" : ""} />
