@@ -85,7 +85,7 @@ Componentes de estrutura ficam fora de `ui`: `sidebar`, `header` e o layout aute
 
 | Arquivo | Conteúdo |
 |---|---|
-| `lib/training-display.ts` | `typeColors`, `typeLabels`, `typeIcons`, `DAY_ORDER`; tipos de treino incluem `benchmark` ("Sessão de benchmark") a partir da F07. |
+| `lib/training-display.ts` | `typeColors`, `typeLabels`, `typeIcons`, `DAY_ORDER`; tipos de treino incluem `benchmark` com rótulo exibido "Teste de 3 km" (a partir da F07; rótulo alterado na F10, planejado). |
 | `lib/achievement-display.ts` | Categorias, badges e progresso de conquista |
 | `lib/format.ts` | Pace, tempo, distância, datas e números em pt-BR |
 

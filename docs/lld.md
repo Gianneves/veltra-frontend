@@ -1219,6 +1219,17 @@ Na validação de uma proposta `return_session`, resolvida por
   no vínculo (auto, IA, manual, webhook, resync ou backfill) e grava o resultado no `Goal`;
   `VolumeAdjustmentService` trata `benchmark` como `race` (fora do corte automático); no sucesso,
   a nota fixa de repetição é removida das sessões `benchmark` do mesmo plano.
+- **F10 (planejado) — textos exibidos ao atleta:** `BENCHMARK_RETRY_NOTE` passa a dizer "Não
+  encontrei o trecho de 3 km na sua corrida. Registre a volta de 3 km e repita o teste de 3 km
+  para eu gerar seu Plano."; no sucesso da extração, `ActivityMatcherService` remove das sessões
+  `benchmark` do mesmo plano tanto a nota nova quanto a anterior ("Não encontrei o trecho de 3 km
+  forte na sua atividade..."), preservada só para limpeza. As notas de `buildPendingBenchmarkNotes`
+  e `buildBenchmarkSession` passam a começar por "Teste de 3 km:", e `describePlanBasis` usa
+  "Como sua idade não permite o teste de 3 km, seu Plano foi gerado com a base conservadora da sua
+  faixa de idade.", "Teste de 3 km verificado: {pace}/km." e "Sem corridas nas últimas 3 semanas: o
+  plano parte do teste de 3 km verificado ({pace}/km) e das suas escolhas, com progressão
+  conservadora.". Extração, pareamento, geração e regra de idade não mudam; termos canônicos de
+  código/API e textos já gravados não são reescritos.
 
 ### 8.16 Calibração do plano (F07-T05 e F07-T06)
 
@@ -1463,6 +1474,22 @@ pareamento.
   `/training-plan` deixa o dia opcional/ignorado no diálogo de regeneração abaixo de 12 anos, exibe a
   sessão pendente de 12–13 com 4,5 km e "Sem pace prescrito", e o cartão da Calibração troca o texto
   fixo para pedir apenas as duas sessões do plano novo.
+**F10 (planejado) — linguagem do teste de 3 km.** O texto exibido ao atleta nos fluxos de Meta,
+Plano, erro, retry e Calibração passa a usar "teste de 3 km" no lugar de "Sessão de benchmark" e
+"Benchmark de 3 km", sem mudar rotas, códigos, campos, estados, dados ou regras. `GoalsService.assess`
+escolhe `GOAL_ASSESSMENT_FALLBACK_SUMMARY` ("Não consegui analisar sua Meta agora. Apliquei as
+verificações de segurança; o teste de 3 km será criado e o Plano será gerado depois que você
+concluir e enviar essa corrida.") ou `GOAL_ASSESSMENT_FALLBACK_SUMMARY_MINOR` ("Não consegui
+analisar sua Meta agora. Apliquei as verificações de segurança; como sua idade não permite o teste
+de 3 km, seu Plano será gerado com a base conservadora da sua faixa de idade.") conforme a idade
+ser menor de 12 anos; `assess` continua sem gravar e sem bloquear. As mensagens fixas mudam em
+`utils/benchmark-date.ts` (`INVALID_BENCHMARK_DATE_MESSAGE`), `activity-matcher.service.ts`
+(`ACTIVITY_BEFORE_BENCHMARK_MESSAGE`), `createPendingBenchmarkPlan` (`AGE_POLICY`) e
+`plan-calibration.ts` (`CALIBRATION_NOT_ENOUGH_EVIDENCE_MESSAGE`), e as notas de
+`buildPendingBenchmarkNotes`, `buildBenchmarkSession` e `describePlanBasis` seguem o disposto em
+`§8.15`. O prompt do `AiService` e o resumo gerado pela IA não mudam, e notas/`coachNotes` já
+gravados não são reescritos.
+
 **Legado:** planos já existentes (inclusive com Sessão de benchmark na semana 1), Metas com
 `benchmarkBeforePlan` falso e sua Calibração seguem as regras da F07: não recebem benchmark
 retroativo, não mudam sozinhos e mantêm a evidência original da Calibração.
@@ -1559,6 +1586,9 @@ retroativo, não mudam sozinhos e mantêm a evidência original da Calibração.
 - `assess` (F08-T01, entregue): mantém `RACE_TARGET_*`, `LONGEST_RUN_DECLARED` e `TRAINING_DAYS`, não
   emite `BENCHMARK_INCONSISTENT` e devolve `declaredBenchmark: null`; Metas legadas preservam o valor
   no banco sem nova verificação. O resumo de IA continua opcional e cai no texto fixo sem bloquear.
+  Na F10 (planejado), o texto fixo é `GOAL_ASSESSMENT_FALLBACK_SUMMARY` para 12 anos ou mais e
+  `GOAL_ASSESSMENT_FALLBACK_SUMMARY_MINOR` abaixo de 12 anos, escolhido pela mesma regra de idade do
+  serviço; `coachAvailable = false`, as inconsistências e o retry não mudam.
 - `retry` (`POST /goals/:id/retry`, F08-T02/T03, entregue): valida `id` como UUID e busca a Meta por
   `id + userId`; inexistente, malformada ou de outro atleta → `404 GOAL_NOT_FOUND`. `plan_failed`
   delega a `TrainingPlansService.generatePlanAfterBenchmark` e refaz o Plano completo; na F08-T03
@@ -2477,7 +2507,7 @@ Componentes em `src/components/ui`:
 
 Constantes visuais:
 
-- `training-display.ts`: `typeColors`, `typeLabels`, `typeIcons`, `DAY_ORDER`; inclui `benchmark` com rótulo "Sessão de benchmark".
+- `training-display.ts`: `typeColors`, `typeLabels`, `typeIcons`, `DAY_ORDER`; inclui `benchmark` com rótulo exibido "Teste de 3 km" (F10, planejado; antes "Sessão de benchmark").
 - `achievement-display.ts`: categorias, badges, progresso.
 - `format.ts`: pace, tempo, distância, datas e números em pt-BR.
 
@@ -2557,8 +2587,9 @@ aviso de espera. Na F08-T03 (entregue), editar Meta `pending_benchmark` cujo dia
 é rejeitado localmente mesmo depois de o dia passar, e excluir uma Meta no `/goal` relê `getGoals`
 para mostrar a Meta anterior restaurada (ou o formulário vazio quando não houver outra). A página
 `/training-plan` consulta a Meta corrente (`getGoals` + `findCurrentGoal`), mostra em
-`pending_benchmark` o aviso fixo "Seu Plano será gerado depois que você concluir e parear a Sessão
-de benchmark.", exibe o plano pendente de uma sessão na lista existente com "Sem pace prescrito"
+`pending_benchmark` o aviso fixo "Seu Plano será gerado depois que você concluir o teste de 3 km e
+enviar essa corrida." (F10, planejado), exibe o plano pendente de uma sessão na lista existente com
+"Sem pace prescrito"
 para `plannedPace = 0`, oculta o bloco "Semana sem plano" na espera e não renderiza
 `calibration-card` nem `weekly-review-card` sobre plano `kind = "benchmark"`; o `/dashboard` continua
 lendo `getTrainingPlan` (`/current`), onde o plano pendente da semana atual alimenta o "Próximo
@@ -2572,9 +2603,10 @@ o diálogo "Regerar plano" pede o dia da Sessão de benchmark (`type="date"`, m�
 dia anterior à data alvo), valida ausência/data inválida em pt-BR antes de chamar a API sem criar
 sessão, envia `{ benchmarkDate }` em `POST /training-plans/regenerate`, exibe a mensagem do servidor
 em pt-BR quando a recusa volta da API e, no sucesso, fecha o diálogo e recarrega Meta e planos; em
-`benchmark_failed`, `/training-plan` oculta "Semana sem plano" e exibe "Não consegui gerar sua
-Sessão de benchmark agora. Sua Meta está salva; tente novamente." com "Tentar novamente" chamando
-`retryGoal` e recarregando Meta e planos (inclusive quando o retry mantém `benchmark_failed`). A
+`benchmark_failed`, `/training-plan` oculta "Semana sem plano" e exibe "Não consegui gerar seu
+teste de 3 km agora. Sua Meta está salva; tente novamente." (F10, planejado) com "Tentar novamente"
+chamando `retryGoal` e recarregando Meta e planos (inclusive quando o retry mantém
+`benchmark_failed`). A
 validação/parse de datas de entrada fica em `lib/format.ts` (`parseDateInput`,
 `formatDateInput`, `shiftDateInput`, `validateBenchmarkDateInput`), reutilizada por `/goal` e
 `/training-plan`. Na F08-T04 (entregue), abaixo de 12 anos `/goal` não exige nem envia
@@ -2585,6 +2617,28 @@ abaixo de 12 anos (`regeneratePlan(undefined)`), a sessão pendente de 12–13 a
 "Sem pace prescrito", e o cartão da Calibração usa o texto ajustado quando
 `missingEvidence.benchmarkCompleted` é verdadeiro (plano novo), mantendo o texto legado quando falso.
 Nenhuma página, componente ou item de sidebar novo.
+
+**F10 (planejado) — linguagem de teste de 3 km na interface:** `/goal` e `/training-plan` passam a
+exibir "Dia do teste de 3 km", a explicação "O teste de 3 km é uma corrida com aquecimento, 3 km
+fortes e desaquecimento. Seu tempo nos 3 km define os paces do Plano. Escolha o dia em que vai
+fazer; o Plano será gerado depois que você concluir e enviar essa corrida." (adulto) e o aviso
+"Como sua idade não permite o teste de 3 km, seu Plano será gerado com a base conservadora da sua
+faixa de idade." (abaixo de 12 anos); o botão de criação do `/goal` diz "Salvar Meta" e a edição
+mantém "Salvar Alterações". A Avaliação do coach troca o aviso de coach indisponível para "O coach
+está indisponível agora. As verificações de segurança foram aplicadas e você pode salvar
+normalmente. O Plano só será gerado depois do teste de 3 km." e, abaixo de 12 anos, para a
+variante com "Como sua idade não permite o teste de 3 km, seu Plano será gerado com a base
+conservadora da sua faixa de idade."; as evidências usam "Teste de 3 km declarado"/"Teste de 3 km
+verificado". O cartão da Meta usa "Dia do teste de 3 km" e "Tempo do teste de 3 km", o aviso de
+espera de referência e a orientação de repetição "Não encontrei o trecho de 3 km na sua corrida.
+Registre a volta de 3 km e repita o teste de 3 km para eu gerar seu Plano.". Em `/training-plan`,
+os estados `pending_benchmark`/`benchmark_failed` usam "Plano aguardando o teste de 3 km"/"Erro ao
+gerar seu teste de 3 km" e os textos de referência, o diálogo "Regerar plano" usa a mesma linguagem
+e a lista de candidatos vazia diz "Nenhuma corrida feita depois da geração do teste de 3 km para
+vincular."; o cartão da Calibração legado usa "teste de 3 km" no texto e no item de evidência. O
+rótulo `typeLabels.benchmark` passa a "Teste de 3 km" em `training-display.ts` (Plano, Dashboard,
+Calibração e propostas) e `validateBenchmarkDateInput` em `format.ts` usa "teste de 3 km". Nenhuma
+página, componente, fluxo, contrato ou regra novo; `docs/design-system.md` atualiza o rótulo.
 
 ---
 
@@ -2795,6 +2849,7 @@ nova é criada.
 - **Novidade do coach (F09, backend entregue)**: o primeiro acesso bem-sucedido define o baseline, inclusive o que foi gerado enquanto a rota de novidade estava indisponível. `GET /coach/updates` recalcula métricas e versões dos balanços do plano vigente e dos insights concluídos a cada chamada, sem cache, e consulta as atividades da semana por revisão. `POST /coach/updates/seen` marca a versão vigente no servidor: uma geração concorrente entre a tela e a marcação pode marcar como visto um conteúdo que o atleta ainda não viu. A nova entidade/coluna segue sem migration versionada.
 - **Atalho do coach (F09, entregue)**: o indicador só atualiza na montagem/troca de rota/foco/visibilidade e pela resposta de marcar visto, sem polling nem push; conteúdo gerado em background aparece na próxima atualização. Falha ao consultar mantém o indicador oculto e o avatar navegável; falha ao marcar não apaga o conteúdo exibido nem bloqueia a tela.
 - **Benchmark antes do Plano (F08 — T01/T02/T03/T04 entregues)**: a F08-T01 entregou as colunas `goals.benchmarkDate`/`goals.benchmarkBeforePlan` e `training_plans.kind`/`supersededAt`, os estados do ciclo, a validação do dia (`INVALID_BENCHMARK_DATE`), a criação da Meta em `pending_benchmark`/`benchmark_failed` com o plano pendente de uma única Sessão de benchmark de 6,5 km e `plannedPace = 0`, a leitura filtrada da espera com `findActiveGoal` nulo, `update` aceitando `benchmarkDate` sem `status` e a trava `plan-cycle:attempt:<goalId>` no início do ciclo (tolerante a Redis fora). A F08-T02 entregou o pareamento manual/automático por `plan.createdAt` com `400 ACTIVITY_BEFORE_BENCHMARK`, extração do trecho de 3 km que grava o Benchmark verificado e dispara a geração automática do Plano com a metodologia F07 sem Sessão de benchmark na semana 1, início pela regra de `§8.17`, remoção do pendente, `superseded` de planos/Metas anteriores no sucesso, limpeza transacional de planos parciais e `plan_failed` na falha, retry explícito de `plan_failed` em `POST /goals/:id/retry` (sem cron nem job automático), `plan-cycle:attempt:<goalId>` na geração/retry e no frontend os candidatos por `plan.createdAt`, erro do vínculo e erro/retry de `plan_failed`. A F08-T03 entregou a remarcação do mesmo plano/sessão pendente sem duplicar (edição da Meta e da sessão, com validação do novo dia), o novo ciclo por edição de Meta `active`/`benchmark_failed`/`plan_failed` e por `POST /training-plans/regenerate` com `{ benchmarkDate }` marcando os planos `plan` da mesma Meta com `supersededAt`, a restauração da Meta/Plano anteriores ao excluir a Meta nova em espera, o retry de `benchmark_failed` recriando o único pendente removendo restos sob a mesma trava, a falha `benchmark_failed` sem parcial e o frontend com diálogo de regeneração, erro/retry da Sessão de benchmark e recarga de Meta/planos. A F08-T04 entregou a exceção abaixo de 12 anos (`benchmarkDate` opcional/ignorado, Plano conservador direto via `generateConservativePlanForMinor` sem Melhores tempos recentes nem Benchmark verificado, `plan_failed`/retry), a composição de 4,5 km entre 12 e 13 anos no plano pendente e a Calibração de plano novo exigindo duas sessões não-descanso concluídas na semana 1 (`missingEvidence.benchmarkCompleted = true`, texto ajustado, teste pré-Plano fora, legado preservado). A geração continua sem transação única entre perfil e planos e os nascimentos de ciclo são transacionais para não deixar pendente parcial; planos legados não mudam e não recebem benchmark retroativo. As novas colunas seguem sem migration versionada, dependendo de `synchronize` em desenvolvimento.
+- **Textos legados e resumo de IA (F10, planejado)**: notas de sessão, `coachNotes`, `focus` e mensagens já gravados antes da F10 não são reescritos, e o prompt/resumo gerado pela IA quando o coach está disponível continua podendo usar "Sessão de benchmark"/"Benchmark de 3 km". Os textos fixos novos e o fallback de coach indisponível (adulto e menor de 12 anos) usam "teste de 3 km"; a limpeza da nota de repetição no pareamento bem-sucedido reconhece a nota nova e a anterior. A funcionalidade não muda regras, contrato, dados, IA ou notificações.
 
 ---
 
