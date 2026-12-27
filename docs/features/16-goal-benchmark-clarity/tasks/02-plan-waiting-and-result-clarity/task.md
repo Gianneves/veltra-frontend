@@ -1,6 +1,6 @@
 # 02: Plano e resultado com linguagem de teste de 3 km
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** fazer a página do Plano, o diálogo de regeneração, o rótulo da sessão pendente, o cartão de Calibração legado e a nota de repetição da sessão falarem em teste de 3 km, explicando a espera, a falha e o retry sem os termos antigos.
 
