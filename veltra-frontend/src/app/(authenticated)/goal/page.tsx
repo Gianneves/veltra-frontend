@@ -663,8 +663,9 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
               )}
             </label>
             <p className="text-xs text-on-surface-variant mb-3">
-              Escolha o dia em que você vai fazer a Sessão de benchmark. O Plano
-              será gerado depois que você concluir e parear essa sessão.
+              {benchmarkDateOptional
+                ? "Como sua idade não permite a Sessão de benchmark, seu Plano será gerado com a base conservadora da sua faixa de idade."
+                : "Escolha o dia em que você vai fazer a Sessão de benchmark. O Plano será gerado depois que você concluir e parear essa sessão."}
             </p>
             <input
               type="date"

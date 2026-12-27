@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import {
   formatDateInput,
+  formatNumber,
   formatPace,
   shiftDateInput,
   validateBenchmarkDateInput,
@@ -157,7 +158,7 @@ function EditableField({
   }
 
   const displayValue =
-    type === "number" ? value.replace(".", ",") : value;
+    type === "number" ? formatNumber(Number(value), 1) : value;
 
   return (
     <div className="flex items-center gap-1 group">
