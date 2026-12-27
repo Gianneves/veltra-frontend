@@ -187,12 +187,14 @@ FK `activityId` → `activities.id` com `ON DELETE CASCADE`.
 | `targetDate` | varchar | Data alvo em string. |
 | `startDate` | varchar nullable | Início do ciclo. |
 | `currentProgress` | double precision default 0 | Progresso acumulado. |
-| `status` | varchar default `active` | `active`, `completed`, etc. |
+| `status` | varchar default `active` | `active`, `completed`, etc.; na F08 (planejado), também `pending_benchmark`, `benchmark_failed`, `plan_failed` e `superseded`. |
 | `runDays` | simple-json nullable | Dias de treino escolhidos. |
 | `longRunDay` | varchar nullable | Dia do longão. |
 | `daysPerWeek` | int default 3 | Derivado de `runDays` quando informado. |
+| `benchmarkDate` (F08, planejado) | varchar nullable | Dia escolhido para a Sessão de benchmark, em `YYYY-MM-DD` local; `NULL` em Metas legadas ou abaixo de 12 anos sem dia informado. |
+| `benchmarkBeforePlan` (F08, planejado) | boolean default false | `true` em Meta criada/editada/regenerada pelo fluxo de benchmark antes do Plano (inclusive abaixo de 12 anos); `false` em Metas legadas. Marca a regra nova da Calibração e o fluxo de geração. |
 | `threeKmTime` | int default 0 | Benchmark em segundos; declarado ou verificado pela Sessão de benchmark. |
-| `threeKmVerifiedAt` | timestamptz nullable | Instante em que `threeKmTime` veio de uma Sessão de benchmark concluída; `NULL` = Benchmark declarado. |
+| `threeKmVerifiedAt` | timestamptz nullable | Instante em que `threeKmTime` veio de uma Sessão de benchmark concluída; `NULL` = Benchmark declarado ou não verificado. |
 | `benchmarkRetryAt` | timestamptz nullable | Última Sessão de benchmark concluída sem trecho de 3 km identificável; limpo quando a extração tem sucesso. |
 | `targetTime` | int nullable | Tempo alvo em segundos. |
 | `longestRunDistance`, `longestRunTime` | double/int nullable | Histórico declarado. |
@@ -228,6 +230,8 @@ remove, em transação, todos os planos com aquele `goalId` (`§9`).
 | `volumeAdjustedAt` | timestamptz nullable | Quando. |
 | `frozenAt` | timestamptz nullable | F06: quando o congelamento foi aplicado. |
 | `frozenReason` | varchar nullable | F06: motivo do congelamento. |
+| `kind` (F08, planejado) | varchar default `plan` | `plan` ou `benchmark`; `benchmark` é o plano pendente de uma única Sessão de benchmark antes do Plano completo. |
+| `supersededAt` (F08, planejado) | timestamptz nullable | Instante em que o plano deixou de ser vigente e foi preservado como histórico; nulo = plano atual/pendente. |
 | `createdAt`, `updatedAt` | timestamptz | Auditoria. |
 
 Relação: `training_plans 1:N training_sessions` (cascade) e `1:0..1 weekly_reviews` (cascade); a
@@ -368,6 +372,7 @@ atleta já visto ou capturado no baseline do primeiro acesso; conteúdo ainda n�
 - `activities.suffer_score` (F07, planejado) existe só quando o detalhe da atividade o trouxe; upsert nunca apaga o valor com `null`/`undefined`, e a ausência é tratada como falta de evidência.
 - `training_sessions.type` aceita `benchmark` sem coluna nova; ao vincular a atividade, a extração do trecho de 3 km atualiza `goals.threeKmTime`, `threeKmVerifiedAt` e limpa `benchmarkRetryAt`, ou grava `benchmarkRetryAt` e a nota fixa nas notas da sessão (`§8.15`).
 - `goals.threeKmVerifiedAt` distingue Benchmark verificado pela Sessão de benchmark do declarado; `benchmarkRetryAt` registra a última tentativa concluída sem trecho de 3 km identificável e é limpo no sucesso (`§8.15`). As colunas já existem na entidade `Goal` e são preenchidas/limpas pela extração da Sessão de benchmark no vínculo da atividade (`F07-T03`).
+- **F08 (planejado) — ciclo pendente e histórico:** a Meta em `pending_benchmark`/`benchmark_failed`/`plan_failed` não é Plano vigente; `training_plans.kind = "benchmark"` representa o plano pendente de uma única sessão, visível como treino pendente, e `supersededAt` marca planos do ciclo anterior preservados como histórico (`§8.17`). `goals.benchmarkBeforePlan` distingue Meta do fluxo F08 (inclusive abaixo de 12 anos) da Meta legada para a regra da Calibração e da geração. A Meta anterior continua `active` até o Plano novo ser gerado; nesse sucesso ela vira `superseded`. Excluir a Meta nova antes do teste remove a Meta, o plano pendente e as sessões, e a Meta anterior volta a ser vigente. Excluir qualquer Meta continua removendo em transação todos os planos com aquele `goalId`; `kind` e `supersededAt` saem pela cascade/delete existente, sem FK nova e sem migration versionada. Se a geração do Plano falhar após o pareamento, planos parciais do ciclo novo são removidos antes de marcar `plan_failed`, para o retry não duplicar semanas.
 
 ---
 
@@ -573,7 +578,7 @@ Arquivo principal: `src/training-plans/training-plans.service.ts` (~2 mil linhas
 | `GET /training-plans` | Planos do usuário na meta `active` mais recente (plano vigente). |
 | `GET /training-plans/pattern` | Padrão de treino do atleta. |
 | `GET /training-plans/by-week?weekStart=` | Plano de uma semana na meta `active` mais recente (plano vigente). |
-| `POST /training-plans/regenerate` | Regenera a partir da meta ativa. |
+| `POST /training-plans/regenerate` | Regenera a partir da meta ativa; na F08 (planejado), recebe `benchmarkDate` validado e inicia um plano novo em espera pela Sessão de benchmark (`§8.17`). |
 | `GET /training-plans/calibration` | F07-T05: visão da Calibração do plano da semana 1 do plano vigente; gera/atualiza/finaliza na leitura (`§8.16`). |
 | `POST /training-plans/calibration/retry` | F07-T05: nova tentativa de geração quando a Calibração falhou (e recomputa em `partial`); respeita a trava de 60 s (`§8.16`). |
 | `POST /training-plans/calibration/:calibrationId/decision` | F07-T05/T06: rejeita ou aplica a Calibração; `applied` roda em transação com trava plano → sessões e recalcula somente as sessões alvo (`§8.16`). |
@@ -591,6 +596,12 @@ ativa, e `findCurrent`/`findByWeek` devolvem `null` quando não há meta ativa o
 só de meta antiga/inativa ou com `goalId` nulo. Planos de outro atleta continuam fora pelo filtro de
 `userId`; todos os órfãos ficam ocultos no banco, sem limpeza nem migration. A normalização e o
 backfill rodam só sobre os planos filtrados.
+
+Na F08 (planejado, `§8.17`), a Meta corrente é a mais recente não `superseded`; se ela estiver em
+`pending_benchmark`, `benchmark_failed` ou `plan_failed`, as leituras de planos devolvem apenas o
+plano pendente (`kind = "benchmark"`, `supersededAt` nulo), e `findActiveGoal` devolve `null` para
+que Calibração, Balanço semanal, novidade do coach e leituras de Plano vigente não tratem a espera
+como Plano. Planos com `supersededAt` não aparecem em nenhuma leitura de Plano vigente.
 
 Backfill da anotação: `findCurrent` e `findAll` disparam, sem `await`, a revisão da semana atual
 (§8.2) quando o plano está sem `focus` e sem `coachNotes` e há fornecedor de IA configurado; a
@@ -962,11 +973,18 @@ grava o vínculo — repete a guarda antes de qualquer escrita.
    - dispara `VolumeAdjustmentService.adjustForOvershoot`.
    - se a sessão é `benchmark`, aplica a extração do trecho de 3 km e atualiza o `Goal` (§8.15).
 
+**F08 (planejado):** no vínculo manual da Sessão de benchmark pendente, aceita qualquer Atividade
+de corrida do atleta com início ≥ `plan.createdAt` da sessão pendente e recusa anteriores com
+`ACTIVITY_BEFORE_BENCHMARK`; o automático/IA/backfill ignoram Atividade anterior à criação da
+sessão pendente. No sucesso da extração em plano pendente, dispara automaticamente a geração do
+Plano completo (`§8.17`); o plano pendente não passa pelo ajuste de volume.
+
 ### 8.10 Ajuste de volume por excesso
 
 `VolumeAdjustmentService.adjustForOvershoot`:
 
 - Só atua no plano da semana atual.
+- **F08 (planejado):** ignora plano pendente (`kind = "benchmark"`).
 - Dispara se `actual - planned >= 1 km` e o excesso for > 15%.
 - Calcula:
   - `baseline` = `plannedWeeklyKm` ou soma das sessões não-descanso.
@@ -1129,6 +1147,13 @@ Na validação de uma proposta `return_session`, resolvida por
   e anexa a nota fixa de repetir registrando a volta de 3 km. O vínculo em si não muda.
 - **Efeito nos próximos cálculos:** Benchmark verificado entra como evidência de VDOT (`§8.3`) e a
   Calibração (`§8.16`) recalcula com ele; Benchmark declarado nunca acelera paces.
+- **F08 (planejado) — antes do Plano:** para planos novos, a Sessão de benchmark deixa de nascer na
+  semana 1 e passa a ser a sessão única do plano pendente `kind = "benchmark"`, criada na Meta em
+  `pending_benchmark` com o dia escolhido, composição por idade da F07, `plannedPace = 0`, sem pace
+  prescrito e com a orientação por esforço em pt-BR; abaixo de 12 anos não é criada e o Plano
+  conservador é gerado direto. A extração do trecho de 3 km e os campos do Goal são os mesmos, mas a
+  verificação bem-sucedida dispara a geração automática do Plano completo (`§8.17`). A Sessão de
+  benchmark da semana 1 da F07 fica restrita a planos legados.
 - **Implementação (F07-T03):** `plan-methodology.ts` expõe `benchmarkCompositionForAge` (6,5 km
   padrão; 4,5 km para 12–13 anos; `null` abaixo de 12 anos) e a geração substitui o papel
   `quality1` da semana 1 mantendo a qualidade secundária. `recent-evidence.ts` expõe
@@ -1177,6 +1202,14 @@ consome a visão no Plano (semana 1) e no Dashboard.
 Evidência suficiente: sessão `benchmark` concluída **ou** ≥ 2 sessões não-descanso concluídas na
 semana 1, independentemente do nível. Semana 1 é o plano de menor `weekStart` do Plano vigente.
 
+**F08 (planejado):** para Plano gerado pelo fluxo da `§8.17` (Meta com `benchmarkBeforePlan`
+verdadeiro),
+a evidência suficiente passa a exigir ≥ 2 sessões não-descanso concluídas na semana 1; a Sessão de
+benchmark feita antes do Plano não conta (não está no plano da semana 1) e `missingEvidence`
+mantém o formato com `benchmarkCompleted = true` para a tela não pedir o benchmark, com o texto fixo
+ajustado para "pelo menos duas sessões do plano". Planos legados (Meta com `benchmarkBeforePlan`
+falso) mantêm a regra da F07.
+
 Sessões alvo: planos com `weekStart` estritamente depois da semana 1; sessões não-`rest`, não
 concluídas, com data local ≥ hoje (calculada do `weekStart` local + `dayOrder`, fuso local do
 servidor); planos com `frozenAt` do F06 ficam fora (preservados). A semana 1, o passado, sessões
@@ -1219,6 +1252,83 @@ aceite da métrica "Aceite de proposta".
 Geração, atualização e finalização sob a trava `plan-calibration:attempt:<planId>` (`SET NX`, 60 s,
 liberada ao fim, `§16`), tolerante a Redis fora. O hash evita regerar com o mesmo insumo; a primeira
 leitura após o domingo gera `final` uma vez. Sem cron.
+
+### 8.17 Ciclo de benchmark antes do Plano (F08, planejado)
+
+**Meta corrente.** A Meta corrente é a mais recente do atleta que não esteja `superseded`; a
+`active` mais recente continua sendo o Plano vigente quando a corrente está `active`. Enquanto a
+Meta corrente está em `pending_benchmark`, `benchmark_failed` ou `plan_failed`, o atleta não tem
+Plano vigente e as leituras de Plano devolvem só o plano pendente `kind = "benchmark"`.
+
+**Início do ciclo.** Criar Meta, editar a Meta que regenera ou chamar `POST /training-plans/regenerate`
+marca `goals.benchmarkBeforePlan = true` e exige `benchmarkDate` (hoje ou futuro, antes de
+`targetDate`, no fuso local do servidor) quando a idade permite a Sessão de benchmark; abaixo de 12
+anos o campo é opcional e ignorado, mas a Meta continua marcada com `benchmarkBeforePlan = true`.
+Dia ausente ou inválido devolve `400 INVALID_BENCHMARK_DATE` e nada é gerado. `POST /training-plans/regenerate`
+recebe `{ benchmarkDate }` e inicia novo ciclo da Meta ativa; editar uma Meta que já está em espera
+mantém a mesma sessão pendente e, se o dia mudar, remarca-a sem duplicar. Na regeneração da mesma
+Meta, os planos do ciclo anterior recebem `supersededAt` (preservados como histórico). Na Meta
+nova, os planos da Meta anterior não são marcados: ficam ocultos apenas porque a Meta corrente é a
+pendente e voltam a ser vigentes se a Meta nova for excluída antes do teste; a Meta anterior
+continua `active` até o Plano novo ser gerado. Em ambos os casos a Meta corrente fica em
+`pending_benchmark`.
+
+**Plano pendente e Sessão de benchmark.** O plano pendente é uma linha de `training_plans` com
+`kind = "benchmark"`, `goalId` da Meta, `weekStart` da segunda-feira local de `benchmarkDate` e uma
+única sessão `type = "benchmark"`, `day`/`dayOrder` do dia escolhido, `plannedPace = 0`, composição
+`benchmarkCompositionForAge` da `§8.15` (6,5 km; 4,5 km entre 12 e 13 anos), notes com os blocos e a
+orientação por esforço em pt-BR do PRD, sem pace prescrito. Abaixo de 12 anos não há plano pendente:
+o Plano conservador é gerado direto com o fallback conservador do nível e a política de idade, sem
+os Melhores tempos recentes, sem Benchmark verificado e com a Meta já `active` (ou `plan_failed` na
+falha). A sessão pendente pode ser editada e pareada como as demais (`§8.8`, `§8.9`); alterar o dia
+pela edição da sessão remarca `benchmarkDate` no mesmo critério de validação. A Meta também guarda o
+`benchmarkDate` da sessão pendente para a tela.
+
+**Pareamento e verificação.** O pareamento manual da sessão pendente aceita qualquer Atividade de
+corrida do atleta com início igual ou posterior ao instante de criação da sessão pendente
+(`plan.createdAt`), sem depender do dia escolhido, e recusa anteriores com
+`400 ACTIVITY_BEFORE_BENCHMARK`. O pareamento automático continua usando o `ActivityMatcherService`
+(`§8.9`) e também não considera Atividade anterior à criação da sessão. Ao vincular, a extração do
+trecho de 3 km da `§8.15` atualiza `goals.threeKmTime`/`threeKmVerifiedAt` e limpa
+`benchmarkRetryAt`; sem trecho identificável, mantém o Benchmark, grava `benchmarkRetryAt` e a nota
+fixa de repetir, sem gerar o Plano. O ajuste de volume (`§8.10`) não atua no plano pendente.
+
+**Geração do Plano completo.** Com a verificação bem-sucedida, o service gera automaticamente o
+Plano usando a metodologia da `§8.2`–`§8.7`: Benchmark verificado, Melhores tempos recentes e
+histórico recente quando existirem; sem forma recente, Benchmark verificado e fallback conservador
+da F07. Nenhuma Sessão de benchmark é criada na semana 1 do Plano novo (a sessão já foi feita antes
+do Plano). A data de início segue a regra da `§9`: `startDate` do ciclo se futuro; senão a próxima
+segunda quando a semana atual tiver sessão concluída (a Sessão de benchmark concluída conta); senão a
+semana atual. Em sucesso: os planos do ciclo novo são gravados, o plano pendente é removido, a Meta
+vira `active`, os planos `plan` do ciclo anterior da mesma Meta ficam `supersededAt` e as Metas
+`active` anteriores do atleta viram `superseded` (não voltam sozinhas). Em
+falha: planos parciais do ciclo novo são removidos, o Benchmark verificado e o pareamento ficam
+preservados, o plano pendente permanece com a sessão concluída e a Meta vira `plan_failed`.
+
+**Falha e retry.** `POST /goals/:id/retry` (autenticado, escopo `id + userId`) resolve a Meta
+corrente: `benchmark_failed` tenta de novo criar o plano pendente; `plan_failed` tenta de novo gerar
+o Plano completo com o Benchmark verificado. Sucesso grava o estado resultante
+(`pending_benchmark`/`active`) e devolve a Meta; nova falha mantém o estado de falha e devolve a Meta
+com o mesmo estado; Meta de outro atleta ou inexistente → `404 GOAL_NOT_FOUND`; estado que não
+permite retry → `400 GOAL_NOT_RETRYABLE`. Criar/editar Meta que falha na geração da sessão persiste
+a Meta em `benchmark_failed` sem perder os dados; editar/regenerar que falha na geração do Plano
+persiste `plan_failed` sem perder o Benchmark verificado.
+
+**Trava do ciclo e tolerância.** Início do ciclo, geração do Plano após a verificação e `retry`
+rodam sob `plan-cycle:attempt:<goalId>` (`SET NX`, 60 s, liberada ao fim, `§16`), tolerante a Redis
+fora. Com a trava ocupada, a chamada concorrente não gera e segue com o estado atual da Meta (no
+`retry`, devolve `200` com a Meta no estado atual); o pareamento manual continua devolvendo a sessão
+e o teste pareado não vira erro. A geração que detém a trava conclui e atualiza o estado para
+`pending_benchmark`/`active`/`plan_failed`/`benchmark_failed`.
+
+**Exclusão.** `DELETE /goals/:id` continua removendo Meta e planos dela na mesma transação;
+excluir a Meta nova em espera antes do teste remove só a Meta nova e o plano pendente, e a Meta
+anterior `active` volta a ser vigente com o Plano preservado. Planos `superseded` de outras Metas
+não são tocados por essa exclusão.
+
+**Legado.** Planos já existentes (inclusive com Sessão de benchmark na semana 1), Metas com
+`benchmarkBeforePlan` falso e sua Calibração seguem as regras da F07: não recebem benchmark
+retroativo, não mudam sozinhos e mantêm a evidência original da Calibração.
 
 ---
 
@@ -1274,6 +1384,30 @@ leitura após o domingo gera `final` uma vez. Sem cron.
   - Erro em qualquer passo aborta a transação, mantém meta, planos, sessões e revisões intactos e sobe para o chamador; a falha não é engolida.
   - Devolve `{ deleted: true, id }`.
 - `findAll` / `findOne`: sempre com `userId`, incluindo milestones.
+
+**F08 (planejado):**
+
+- `create`: `threeKmTime` declarado deixa de ser obrigatório (o formulário não pede mais o tempo de
+  3 km); `benchmarkDate` é validado e exigido quando a idade permite a Sessão de benchmark (abaixo
+  de 12 anos é opcional/ignorado). A Meta nasce em `pending_benchmark` quando há Sessão de benchmark,
+  ou já recebe o Plano conservador direto (`active`/`plan_failed`) abaixo de 12 anos. O serviço delega
+  o início do ciclo a `TrainingPlansService` (`§8.17`); falha de geração persiste o estado de falha e
+  devolve a Meta. A Exclusão de Meta nova em espera restaura a Meta anterior `active`.
+- `update`: recebe `benchmarkDate`; se a Meta está em espera, mantém a mesma sessão pendente e
+  remarca quando o dia muda (sem duplicar); se está `active`, inicia novo ciclo da mesma Meta
+  (`§8.17`), preservando o Plano anterior como `superseded` sem restaurá-lo sozinho. Metas legadas
+  preservam o `threeKmTime` existente como histórico; editar tempo manualmente não existe mais no
+  formulário F08.
+- `assess`: mantém as verificações determinísticas de `RACE_TARGET_*`, `LONGEST_RUN_DECLARED` e
+  `TRAINING_DAYS`; não emite `BENCHMARK_INCONSISTENT` e devolve `declaredBenchmark: null` para o
+  fluxo F08 (Metas legadas preservam o valor no banco, sem nova verificação). O resumo de IA continua
+  opcional e cai no texto fixo sem bloquear.
+- `retry` (`POST /goals/:id/retry`): escopo `id + userId`; em `benchmark_failed` refaz o plano
+  pendente, em `plan_failed` refaz a geração do Plano com o Benchmark verificado; devolve a Meta no
+  estado resultante; `404 GOAL_NOT_FOUND` e `400 GOAL_NOT_RETRYABLE` fora disso (`§8.17`).
+- `delete`: a transação existente remove Meta e planos dela; excluir a Meta nova em espera antes do
+  teste remove só a Meta nova/plano pendente e a anterior continua `active`, voltando a ser
+  corrente/vigente. Planos `superseded` de outras Metas não entram na exclusão.
 
 ---
 
@@ -1989,6 +2123,10 @@ cria limite novo.
 
 `GET /health/policy?distanceKm=` retorna idade, FC prevista, ajuste de plano, regras de distância, avaliação da distância informada, recomendação de check-up e disclaimer.
 
+**F08 (planejado):** abaixo de 12 anos a Sessão de benchmark não é criada e o Plano conservador é
+gerado direto sem os Melhores tempos recentes; entre 12 e 13 anos a composição reduzida de 4,5 km da
+`§8.15` vale antes do Plano (`§8.17`).
+
 ---
 
 ## 14. Analytics
@@ -2062,10 +2200,11 @@ Arquivo: `src/achievements/achievement-rules.ts`.
 | `weekly-review:attempt:<planId>` | instante da tentativa de geração do balanço semanal | 60 s |
 | `health-guidance:follow-up:<reportId>` | instante da tentativa de gravar a pergunta da sessão de retorno (F06) | 60 s |
 | `plan-calibration:attempt:<planId>` | instante da tentativa de geração da Calibração do plano (F07-T05) | 60 s |
+| `plan-cycle:attempt:<goalId>` | instante da tentativa de iniciar o ciclo, gerar o Plano pós-benchmark ou fazer retry do ciclo (F08, planejado) | 60 s |
 
 `RedisService` expõe `set`, `get`, `del`, `setNx`, `lpush`, `rpop` e `llen`.
 
-`AiProviderStateService` agrupa as chaves `ai:*` do estado do fornecedor. Toda leitura e escrita tolera Redis fora: a marca é ignorada e o principal volta a ser tentado a cada chamada, porque indisponibilidade de cache não pode derrubar a IA. A chave de aviso é consumida pelo `CoachService` quando a resposta do chat vem do alternativo e apagada quando o principal atende; com o Redis fora, o aviso é omitido em vez de arriscar repetição. A chave de tentativa do backfill é gravada pelo `TrainingPlansService` com `setNx` antes de disparar a revisão; com o Redis fora, a tentativa é liberada, porque perder o cache no máximo repete um backfill. A chave `weekly-review:attempt` é gravada pelo `WeeklyReviewsService` com a mesma tolerância: sem Redis, duas leituras próximas podem disparar duas gerações, sem corromper a linha única do plano. A mesma chave separa as tentativas de uma revisão `failed`: o service só volta a marcar `pending` depois de 60 s, e uma nova tentativa dentro da janela é ignorada. A chave `health-guidance:follow-up` (F06) é gravada pelo `HealthGuidanceService` com `setNx` antes de gravar a pergunta; sem Redis, a corrida é possível, mas `followUpAskedAt` e `followUpMessageId` ainda impedem a duplicidade no banco. A chave `plan-calibration:attempt` (F07-T05) é gravada pelo `TrainingPlansService` com `setNx` antes de gerar/atualizar/finalizar ou do `retry` e liberada ao fim da tentativa; com a trava ocupada a leitura devolve a visão atual sem gerar; sem Redis, duas leituras próximas podem gerar em paralelo, sem corromper a linha única do plano.
+`AiProviderStateService` agrupa as chaves `ai:*` do estado do fornecedor. Toda leitura e escrita tolera Redis fora: a marca é ignorada e o principal volta a ser tentado a cada chamada, porque indisponibilidade de cache não pode derrubar a IA. A chave de aviso é consumida pelo `CoachService` quando a resposta do chat vem do alternativo e apagada quando o principal atende; com o Redis fora, o aviso é omitido em vez de arriscar repetição. A chave de tentativa do backfill é gravada pelo `TrainingPlansService` com `setNx` antes de disparar a revisão; com o Redis fora, a tentativa é liberada, porque perder o cache no máximo repete um backfill. A chave `weekly-review:attempt` é gravada pelo `WeeklyReviewsService` com a mesma tolerância: sem Redis, duas leituras próximas podem disparar duas gerações, sem corromper a linha única do plano. A mesma chave separa as tentativas de uma revisão `failed`: o service só volta a marcar `pending` depois de 60 s, e uma nova tentativa dentro da janela é ignorada. A chave `health-guidance:follow-up` (F06) é gravada pelo `HealthGuidanceService` com `setNx` antes de gravar a pergunta; sem Redis, a corrida é possível, mas `followUpAskedAt` e `followUpMessageId` ainda impedem a duplicidade no banco. A chave `plan-calibration:attempt` (F07-T05) é gravada pelo `TrainingPlansService` com `setNx` antes de gerar/atualizar/finalizar ou do `retry` e liberada ao fim da tentativa; com a trava ocupada a leitura devolve a visão atual sem gerar; sem Redis, duas leituras próximas podem gerar em paralelo, sem corromper a linha única do plano. A chave `plan-cycle:attempt` (F08, planejado) é gravada pelo `TrainingPlansService` com `setNx` antes de iniciar o ciclo, gerar o Plano pós-benchmark ou fazer `retry` e liberada ao fim; com a trava ocupada a chamada concorrente não gera e segue/devolve o estado atual da Meta (inclusive `200` no retry, sem erro de regra); sem Redis, a tolerância mantém a geração sem a trava e a checagem de estado evita duplicação sequencial, mas não a concorrente.
 
 ---
 
@@ -2116,6 +2255,7 @@ Módulos por domínio:
 - `calibrations.ts` (F07-T05/T06): `getCurrentCalibration` e `retryCalibration` devolvem a visão e propagam `ApiError` para o cartão tratar carregamento/erro; `decideCalibration(calibrationId, "applied" | "rejected", reason?)` devolve a visão atualizada ou `{ ok, status?, code?, message? }` com a mensagem do servidor para `CALIBRATION_DECIDED`, `CALIBRATION_NOT_READY`, `CALIBRATION_NOT_APPLICABLE`, `INVALID_CALIBRATION_DECISION`, `AGE_POLICY` e `404`.
 - `health-guidance.ts` (F06): `getGuidanceReports(conversationId)` devolve os relatos da conversa e `decideGuidanceProposal(reportId, proposalKey, decision, reason?)` devolve o relato atualizado ou `{ ok, status?, code?, message? }`, com a mensagem do servidor para `PROPOSAL_NOT_FOUND`, `PROPOSAL_DECIDED` e `404`.
 - `coach-updates.ts` (F09): `getCoachUpdates()` lê `GET /coach/updates` e `markCoachUpdatesSeen(items)` envia `items: { kind, contentId }[]` a `POST /coach/updates/seen`, devolvendo os dois `{ hasUnread }` sem capturar erro; tipos em `types.ts` (`CoachUpdateKind`, `CoachUpdateItem`, `CoachUpdatesStatus`).
+- F08 (planejado): `goals.ts` ganha `retryGoal(goalId)` chamando `POST /goals/:id/retry`; `GoalSavePayload` troca `threeKmTime` por `benchmarkDate?` e os tipos de `Goal` ganham `benchmarkDate`, `status` com os estados do ciclo e mantêm o Benchmark legado; `training.ts` `regeneratePlan(benchmarkDate)` envia o dia no corpo do `POST /training-plans/regenerate`; `types.ts` reflete a Meta e o plano pendente (`kind`, `supersededAt` quando devolvidos).
 
 ### 17.4 Chat do coach
 
@@ -2237,6 +2377,19 @@ quando `insight.content` é renderizado, sem marcar `pending`/`failed` sem texto
 marca em uma única chamada os itens retornados com `content` não nulo. O `markSeen` usa a resposta de
 `markCoachUpdatesSeen` sem novo `GET`, é estável (`useCallback`) e captura a falha sem bloquear a
 tela; falha ao consultar oculta o indicador e mantém o avatar navegável.
+
+**F08 (planejado):** a página `/goal` remove o campo de tempo de 3 km declarado e inclui o dia da
+Sessão de benchmark (`benchmarkDate`, `type="date"`, mínimo hoje e máximo antes da data alvo; não
+exigido abaixo de 12 anos), valida em pt-BR e envia o valor em `assessGoal`, `createGoal` e
+`updateGoal`. A página `/training-plan` consulta a Meta corrente (`getGoals`) para mostrar, em
+pt-BR, o estado de espera ("Seu Plano será gerado depois que você concluir e parear a Sessão de
+benchmark."), o erro de geração da sessão ou do Plano e o botão "Tentar novamente" chamando
+`retryGoal`; recarrega planos e Meta após retry e depois de parear a atividade. O diálogo de
+"Regerar plano" passa a pedir o dia da Sessão de benchmark e envia `benchmarkDate`; a lista de
+planos já exibe o plano pendente de uma sessão e a sessão `benchmark` sem pace (`plannedPace = 0`
+aparece sem pace prescrito). A página `/dashboard` mantém a leitura de `getTrainingPlan`
+(`/current`); enquanto a Meta aguarda o teste o plano pendente da semana atual alimenta o "Próximo
+treino" com a Sessão de benchmark. Nenhuma página, componente ou item de sidebar novo.
 
 ---
 
@@ -2386,6 +2539,10 @@ entidade `coach_update_marks` (§19.2), e no frontend o `coach-shortcut` (§17.5
 componente reutilizável do design system, sem página, item de sidebar ou regra de IA nova; o consumo
 das rotas fica em `coach-updates.ts` (§17.3) e no `CoachUpdatesProvider` (§17.6).
 
+A F08 (planejado) segue §19.1 na rota autenticada `POST /goals/:id/retry`; o resto são colunas e
+estados em `goals`/`training_plans` (`§8.17`), sem entidade nova, sem página nova e sem regra de IA
+nova (a geração da Sessão de benchmark e do Plano é determinística).
+
 ---
 
 ## 20. Lacunas e cuidados conhecidos
@@ -2409,7 +2566,7 @@ das rotas fica em `coach-updates.ts` (§17.3) e no `CoachUpdatesProvider` (§17.
 - **Fuso do atleta na análise**: `GET /analytics/weekly` usa o horário local do servidor e `start_date`, não o fuso do atleta; `start_date_local` não é gravado de forma confiável pela sincronização de login. Se o produto exigir o fuso do atleta, é funcionalidade própria.
 - **Descanso legado**: planos já gravados com sessão de descanso concluída ou com vínculo são normalizados apenas na leitura; o banco continua com o estado antigo e não há script nem migration.
 - **Unidade de `plannedWeeklyKm`**: o nome diz “Km”, mas o valor está em metros e é derivado das sessões; quem ler o campo precisa tratar a unidade.
-- **Trava só nas rotas de edição**: `PUT .../sessions/:sessionId` e `PUT .../sessions/batch` travam a linha do plano; geração, pareamento e ajuste de volume não travam, então uma geração concorrente com uma edição pode sobrescrever a semana em edição.
+- **Trava só nas rotas de edição**: `PUT .../sessions/:sessionId` e `PUT .../sessions/batch` travam a linha do plano; geração, pareamento e ajuste de volume não travam, então uma geração concorrente com uma edição pode sobrescrever a semana em edição. Na F08 (planejado), o ciclo tem a trava `plan-cycle:attempt:<goalId>` para início/geração/retry concorrentes, mas a edição de sessão e o pareamento em si continuam fora dessa trava e a tolerância a Redis fora mantém a corrida possível.
 - **Custo do backfill em leitura**: cada plano da semana atual sem `focus` e `coachNotes` pode gerar uma revisão por minuto enquanto for aberto. A trava de 60 s, o recorte da semana atual e a condição de anotação ausente limitam o gasto; se o fornecedor nunca voltar, a leitura continua rápida porque o disparo não tem `await`.
 - **Balanço semanal sem cron**: o artefato nasce, é atualizado e finaliza na leitura, ou no pedido explícito, sem agendador. Abrir muitas semanas antigas elegíveis gera uma chamada premium por semana; o hash de insumo e a trava de 60 s limitam repetição com a mesma entrada, mas não há orçamento por atleta. A finalização depende de alguém abrir a semana depois do domingo; uma atividade que chega antes dessa primeira leitura entra no retrato final sem a nota de atraso.
 - **Aplicação de proposta não atômica (balanço semanal)**: o `PUT` da sessão muda o plano e a decisão `applied` é registrada numa segunda chamada; se a segunda falhar, o plano mudou sem histórico. A tela permite reenviar enquanto a proposta vigente existir, e um endpoint próprio de aplicação ficou descartado. No relato de orientação (F06, entregue na T03), o endpoint aplica e grava a decisão na mesma chamada, mas a edição de sessão roda na própria transação: a janela entre o plano e a decisão continua existindo. O balanço segue com a lacuna.
@@ -2431,6 +2588,7 @@ das rotas fica em `coach-updates.ts` (§17.3) e no `CoachUpdatesProvider` (§17.
 - **Avaliação do coach (F07, planejado)**: a prévia não é persistida e o resumo de IA é a única parte opcional; o timeout de 20 s pode adiar a resposta quando o fornecedor está lento, caindo no texto fixo e no plano conservador. Não há orçamento por atleta para essa chamada premium.
 - **Novidade do coach (F09, backend entregue)**: o primeiro acesso bem-sucedido define o baseline, inclusive o que foi gerado enquanto a rota de novidade estava indisponível. `GET /coach/updates` recalcula métricas e versões dos balanços do plano vigente e dos insights concluídos a cada chamada, sem cache, e consulta as atividades da semana por revisão. `POST /coach/updates/seen` marca a versão vigente no servidor: uma geração concorrente entre a tela e a marcação pode marcar como visto um conteúdo que o atleta ainda não viu. A nova entidade/coluna segue sem migration versionada.
 - **Atalho do coach (F09, entregue)**: o indicador só atualiza na montagem/troca de rota/foco/visibilidade e pela resposta de marcar visto, sem polling nem push; conteúdo gerado em background aparece na próxima atualização. Falha ao consultar mantém o indicador oculto e o avatar navegável; falha ao marcar não apaga o conteúdo exibido nem bloqueia a tela.
+- **Benchmark antes do Plano (F08, planejado)**: enquanto a Meta aguarda o teste não há Plano vigente; a Sessão de benchmark vive num plano pendente de uma única sessão e a geração do Plano acontece no pareamento verificado, com retry explícito em `POST /goals/:id/retry` (sem cron nem job automático). Início do ciclo, geração e retry usam a trava `plan-cycle:attempt:<goalId>` (tolerante a Redis fora); a falha de geração remove planos parciais do ciclo novo antes de marcar `benchmark_failed`/`plan_failed`, mas a geração continua sem transação única entre perfis/planos; planos legados não mudam e não recebem benchmark retroativo. As novas colunas `goals.benchmarkDate`, `goals.benchmarkBeforePlan`, `training_plans.kind` e `training_plans.supersededAt` seguem sem migration versionada, dependendo de `synchronize` em desenvolvimento.
 
 ---
 
