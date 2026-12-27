@@ -32,7 +32,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "./button";
 
 const NOT_ENOUGH_EVIDENCE_MESSAGE =
-  "Ainda não dá para calibrar esta semana. Falta concluir a Sessão de benchmark ou pelo menos duas sessões do plano. Quando houver essa evidência, a Calibração do plano aparece aqui.";
+  "Ainda não dá para calibrar esta semana. Falta concluir o teste de 3 km ou pelo menos duas sessões do plano. Quando houver essa evidência, a Calibração do plano aparece aqui.";
 
 const NOT_ENOUGH_EVIDENCE_PLAN_MESSAGE =
   "Ainda não dá para calibrar esta semana. Falta concluir pelo menos duas sessões do plano. Quando houver essa evidência, a Calibração do plano aparece aqui.";
@@ -382,7 +382,7 @@ export function CalibrationCard({
           {view.missingEvidence && (
             <ul className="list-disc space-y-1 pl-4 font-geist text-xs text-on-surface-variant">
               {!view.missingEvidence.benchmarkCompleted && (
-                <li>Sessão de benchmark não concluída.</li>
+                <li>Teste de 3 km não concluído.</li>
               )}
               {view.missingEvidence.completedSessions <
                 view.missingEvidence.requiredSessions && (
