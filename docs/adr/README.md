@@ -16,6 +16,8 @@
 | [`ADR-0004`](./0004-weekly-balance-based-on-long-run.md) | Balanço semanal nasce no longão e finaliza no domingo | `accepted` |
 | [`ADR-0005`](./0005-evidence-based-plan-methodology.md) | Plano baseado em evidência recente e progressão conservadora | `accepted` |
 | [`ADR-0006`](./0006-provider-chain-and-embeddings.md) | Cadeia de fornecedores de IA e embeddings | `accepted` |
+| [`ADR-0007`](./0007-strength-workout-is-not-a-session.md) | Treino de força não é Sessão e pode dividir o dia com a corrida | `accepted` |
+| [`ADR-0008`](./0008-exercise-catalog-from-wger.md) | Catálogo de exercícios curado a partir do wger | `accepted` |
 
 ---
 

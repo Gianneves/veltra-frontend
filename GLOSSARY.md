@@ -1,6 +1,6 @@
 # Glossário — Veltra
 
-Vocabulário do domínio de treinamento de corrida do Veltra. É a referência de termos para PRDs,
+Vocabulário do domínio de treinamento de corrida e força do Veltra. É a referência de termos para PRDs,
 specs, tarefas e código. Não descreve implementação: estrutura, tabelas e algoritmos vivem no
 [LLD](./docs/lld.md).
 
@@ -9,7 +9,7 @@ specs, tarefas e código. Não descreve implementação: estrutura, tabelas e al
 ### Pessoas e papéis
 
 **Atleta**:
-A pessoa que usa o Veltra para organizar o treino de corrida.
+A pessoa que usa o Veltra para organizar o treino de corrida, o treino de força ou os dois.
 _Avoid_: usuário, corredor, cliente, conta
 
 **Atleta sem evidência recente**:
@@ -39,9 +39,27 @@ _Avoid_: cancelamento, descarte
 Uma corrida importada do Strava, com as métricas medidas pelo relógio ou aplicativo.
 _Avoid_: treino, sessão, workout
 
+**Treino de força**:
+O conjunto de Exercícios que o atleta registra manualmente para uma data, com séries, repetições e
+carga; não é uma Sessão nem uma Atividade e pode dividir o dia com uma Sessão.
+_Avoid_: atividade da academia, sessão de academia, treino de musculação, workout
+
+**Exercício**:
+Um movimento de um Treino de força, identificado por nome livre ou do catálogo, com séries,
+repetições e carga.
+_Avoid_: movimento, item, máquina
+
+**Série**:
+Cada conjunto de repetições de um Exercício.
+_Avoid_: set, rodada
+
+**Carga**:
+O peso em kg de um Exercício; zero representa o peso corporal.
+_Avoid_: peso, load
+
 **Sessão**:
-Um treino prescrito em um dia do plano, com distância e pace planejados.
-_Avoid_: atividade, treino do dia, workout
+Um treino de corrida prescrito em um dia do plano, com distância e pace planejados.
+_Avoid_: atividade, treino do dia, workout, treino de força
 
 **Plano**:
 O conjunto de semanas de treino de um atleta até uma meta.
@@ -57,7 +75,8 @@ O bloco de segunda a domingo ao qual as sessões pertencem.
 _Avoid_: semana, ciclo
 
 **Dia único**:
-A regra de que cada semana tem no máximo uma sessão por dia.
+A regra de que cada semana tem no máximo uma Sessão de corrida por dia; um Treino de força não
+conta como Sessão e pode dividir o dia com uma Sessão.
 _Avoid_: um treino por dia, exclusividade de dia
 
 **Sessão de descanso**:
@@ -84,7 +103,8 @@ As sessões de intensidade da semana — intervalado, tempo e fartlek.
 _Avoid_: treino forte, intensidade, speedwork
 
 **Volume planejado**:
-A soma das distâncias das sessões que não são de descanso em uma semana.
+A soma das distâncias das Sessões de corrida que não são de descanso em uma semana; não inclui
+Treino de força.
 _Avoid_: quilometragem, carga
 
 **Ajuste de volume**:
@@ -107,7 +127,8 @@ O vínculo entre uma atividade realizada e a sessão que ela cumpriu.
 _Avoid_: match, vinculação, associação
 
 **Aderência**:
-A relação entre o que foi planejado e o que foi realizado em um período.
+A relação entre o que foi planejado e o que foi realizado em um período, somando Sessões de corrida
+e Treinos de força planejados.
 _Avoid_: cumprimento, performance, execução
 
 **Padrão de treino**:
@@ -165,8 +186,8 @@ A conquista que estima o tempo do atleta em outra distância a partir do histór
 _Avoid_: projeção, estimativa
 
 **Próximo treino**:
-A próxima sessão a cumprir, ignorando as de descanso e avançando para a semana seguinte quando
-necessário.
+A próxima Sessão de corrida a cumprir, ignorando as de descanso e avançando para a semana seguinte
+quando necessário; não considera Treino de força.
 _Avoid_: próximo, treino de hoje, agenda
 
 **Analytics semanal**:
@@ -181,8 +202,14 @@ _Avoid_: relatório, resumo semanal, review, feedback
 ### Saúde e segurança
 
 **Perfil do atleta**:
-Os dados que o atleta declara sobre si — data de nascimento, consentimento e preferências de treino.
+Os dados que o atleta declara sobre si — data de nascimento, consentimento, preferências de treino
+e medidas corporais.
 _Avoid_: conta, cadastro, usuário
+
+**Medida corporal**:
+Um dado do corpo do atleta informado por ele com data — peso, altura ou circunferência —, visível
+ao atleta e ao coach.
+_Avoid_: shape, físico, medidas do corpo
 
 **Política de idade**:
 O conjunto de limites de distância, volume e qualidade que varia com a idade do atleta.
@@ -205,6 +232,11 @@ _Avoid_: queixa, sintoma, reclamação
 **Consentimento de saúde**:
 O registro de que o atleta está ciente do uso dos seus dados de saúde.
 _Avoid_: aceite, termo, autorização
+
+**Consentimento de medidas corporais**:
+O registro de que o atleta aceita o uso das suas Medidas corporais para o acompanhamento do treino;
+revogá-lo apaga todas as Medidas corporais do atleta.
+_Avoid_: aceite de medidas, autorização de peso
 
 ### Integração
 
