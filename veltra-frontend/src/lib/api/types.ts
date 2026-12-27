@@ -151,6 +151,7 @@ export interface TrainingPlan {
   frozenReason?: string | null;
   kind?: "plan" | "benchmark";
   supersededAt?: string | null;
+  createdAt?: string | null;
   sessions: TrainingSession[];
 }
 

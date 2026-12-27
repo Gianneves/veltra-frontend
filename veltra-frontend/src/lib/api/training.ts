@@ -64,18 +64,26 @@ export async function regeneratePlan(): Promise<{
   }
 }
 
+export interface SessionLinkResult extends ApplySessionResult {
+  session?: TrainingSession;
+}
+
 export async function linkSessionActivity(
   planId: string,
   sessionId: string,
   activityId: string | null,
-): Promise<TrainingSession | null> {
+): Promise<SessionLinkResult> {
   try {
-    return await api.put<TrainingSession>(
+    const session = await api.put<TrainingSession>(
       `/training-plans/${planId}/sessions/${sessionId}/activity`,
       { activityId },
     );
-  } catch {
-    return null;
+    return { ok: true, session };
+  } catch (err) {
+    return sessionError(
+      err,
+      "Não foi possível atualizar o vínculo. Verifique se o backend está rodando.",
+    );
   }
 }
 

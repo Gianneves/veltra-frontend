@@ -8,13 +8,14 @@ import { DataDisplay } from "@/components/ui/data-display";
 import { Button } from "@/components/ui/button";
 import { getActivities } from "@/lib/api/activities";
 import { getHealthPolicy } from "@/lib/api/health";
-import { findCurrentGoal, getGoals } from "@/lib/api/goals";
+import { findCurrentGoal, getGoals, retryGoal } from "@/lib/api/goals";
 import {
   getAllPlans,
   getAllPlansResult,
   linkSessionActivity,
   regeneratePlan,
   updateSession,
+  type SessionLinkResult,
 } from "@/lib/api/training";
 import type { Activity, Goal, TrainingPlan, TrainingSession } from "@/lib/api/types";
 import {
@@ -208,8 +209,8 @@ function SessionCard({
   planId: string;
   candidates: Activity[];
   followUp?: ReturnSessionFollowUp | null;
-  onLink: (activityId: string) => void;
-  onUnlink: () => void;
+  onLink: (activityId: string) => Promise<SessionLinkResult>;
+  onUnlink: () => Promise<SessionLinkResult>;
   onUpdated: () => void;
 }) {
   const distKm = (session.plannedDistance / 1000).toFixed(1);
@@ -218,6 +219,7 @@ function SessionCard({
   const [pendingMeters, setPendingMeters] = useState<number | null>(null);
   const [policyWarning, setPolicyWarning] = useState("");
   const [editError, setEditError] = useState("");
+  const [linkError, setLinkError] = useState("");
   const adherence = adherenceInfo(session);
   const hasActual =
     session.completed && session.actualDistance !== null && session.actualDistance !== undefined;
@@ -277,6 +279,28 @@ function SessionCard({
     await saveEdit({ plannedPace: seconds });
   };
 
+  const handleLink = async (activityId: string) => {
+    setLinkError("");
+    const result = await onLink(activityId);
+    if (!result.ok) {
+      setLinkError(
+        result.message ??
+          "Não foi possível atualizar o vínculo. Tente novamente.",
+      );
+    }
+  };
+
+  const handleUnlink = async () => {
+    setLinkError("");
+    const result = await onUnlink();
+    if (!result.ok) {
+      setLinkError(
+        result.message ??
+          "Não foi possível atualizar o vínculo. Tente novamente.",
+      );
+    }
+  };
+
   return (
     <PerformanceCard label={session.day}>
       <div className="space-y-3">
@@ -331,6 +355,12 @@ function SessionCard({
           </p>
         )}
 
+        {linkError && (
+          <p className="rounded-lg bg-error-container/60 px-2.5 py-1.5 font-geist text-xs text-on-error-container">
+            {linkError}
+          </p>
+        )}
+
         {session.adjusted && session.type !== "rest" && (
           <p className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
             <AlertTriangle size={11} />
@@ -358,7 +388,7 @@ function SessionCard({
               </span>
             </div>
             <button
-              onClick={onUnlink}
+              onClick={() => void handleUnlink()}
               className="inline-flex items-center gap-1 text-[11px] text-on-surface-variant hover:text-primary transition-colors"
             >
               <Unlink size={12} /> Desvincular atividade
@@ -378,13 +408,15 @@ function SessionCard({
               <div className="mt-2 space-y-1">
                 {candidates.length === 0 && (
                   <p className="text-[11px] text-on-surface-variant">
-                    Nenhuma atividade do Strava na semana para vincular.
+                    {session.type === "benchmark" && session.plannedPace <= 0
+                      ? "Nenhuma corrida feita depois da geração da Sessão de benchmark para vincular."
+                      : "Nenhuma atividade do Strava na semana para vincular."}
                   </p>
                 )}
                 {candidates.map((activity) => (
                   <button
                     key={activity.id}
-                    onClick={() => onLink(activity.id)}
+                    onClick={() => void handleLink(activity.id)}
                     className="w-full rounded-lg bg-surface-container-highest px-2.5 py-1.5 text-left text-[11px] text-on-surface hover:bg-surface-container transition-colors"
                   >
                     {activity.name} · {(activity.distance / 1000).toFixed(1)}km
@@ -476,6 +508,8 @@ function TrainingPlanContent() {
   const [page, setPage] = useState(0);
   const [regenOpen, setRegenOpen] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [retryError, setRetryError] = useState("");
   const [showHistory, setShowHistory] = useState(false);
   const [initialized, setInitialized] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -496,6 +530,7 @@ function TrainingPlanContent() {
   const visiblePlans =
     showHistory || !hasFuturePlans ? plans : plans.filter((p) => !isPastWeek(p.weekStart));
   const awaitingBenchmark = currentGoal?.status === "pending_benchmark";
+  const planFailed = currentGoal?.status === "plan_failed";
 
   const totalPages = Math.max(
     1,
@@ -605,11 +640,23 @@ function TrainingPlanContent() {
     planId: string,
     sessionId: string,
     activityId: string | null
-  ) => {
+  ): Promise<SessionLinkResult> => {
     const result = await linkSessionActivity(planId, sessionId, activityId);
-    if (!result) {
-      alert(
-        "Não foi possível atualizar o vínculo. Verifique se o backend está rodando."
+    if (!result.ok) return result;
+    await refresh();
+    return result;
+  };
+
+  const handleRetryGoal = async () => {
+    if (!currentGoal) return;
+    setRetrying(true);
+    setRetryError("");
+    const result = await retryGoal(currentGoal.id);
+    setRetrying(false);
+    if (!result.ok) {
+      setRetryError(
+        result.message ??
+          "Não consegui gerar seu Plano agora. Sua Meta e seu teste estão salvos; tente novamente.",
       );
       return;
     }
@@ -635,6 +682,20 @@ function TrainingPlanContent() {
     const linked = new Set(
       plan.sessions.map((s) => s.activityId).filter((id): id is string => !!id)
     );
+
+    if (plan.kind === "benchmark" && session.type === "benchmark") {
+      const createdAt = plan.createdAt ? new Date(plan.createdAt) : null;
+      if (!createdAt) return [];
+
+      return activities.filter((activity) => {
+        if (linked.has(activity.id) || !activity.startDate) return false;
+        const sport = activity.sportType ?? activity.type;
+        if (!["Run", "TrailRun", "VirtualRun"].includes(sport)) return false;
+        return (
+          new Date(activity.startDate).getTime() >= createdAt.getTime()
+        );
+      });
+    }
 
     const sessionDate = new Date(plan.weekStart);
     sessionDate.setDate(sessionDate.getDate() + (DAY_ORDER[session.day] ?? 0));
@@ -803,7 +864,29 @@ function TrainingPlanContent() {
         </div>
       )}
 
-      {!currentPlan && !awaitingBenchmark && (
+      {planFailed && (
+        <div className="mb-6 rounded-xl border border-error/30 bg-error-container/40 px-5 py-4">
+          <p className="flex items-center gap-2 font-sora text-sm font-semibold text-error">
+            <AlertTriangle size={16} /> Erro ao gerar seu Plano
+          </p>
+          <p className="mt-1 font-geist text-sm text-on-surface">
+            Não consegui gerar seu Plano agora. Sua Meta e seu teste estão salvos; tente novamente.
+          </p>
+          {retryError && (
+            <p className="mt-1 font-geist text-xs text-error">{retryError}</p>
+          )}
+          <Button
+            variant="outline"
+            className="mt-3"
+            onClick={() => void handleRetryGoal()}
+            disabled={retrying}
+          >
+            {retrying ? "Tentando..." : "Tentar novamente"}
+          </Button>
+        </div>
+      )}
+
+      {!currentPlan && !awaitingBenchmark && !planFailed && (
         <PerformanceCard label="Semana sem plano" className="mb-6">
           <div className="space-y-3">
             <p className="font-geist text-sm text-on-surface-variant">

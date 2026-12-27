@@ -122,6 +122,18 @@ export async function updateGoal(
   }
 }
 
+export async function retryGoal(goalId: string): Promise<GoalSaveResult> {
+  try {
+    return { ok: true, goal: await api.post<Goal>(`/goals/${goalId}/retry`) };
+  } catch (err) {
+    console.error("retryGoal error:", err);
+    return goalRequestError(
+      err,
+      "Não foi possível tentar gerar seu Plano novamente. Tente novamente.",
+    );
+  }
+}
+
 export async function deleteGoal(id: string): Promise<boolean> {
   try {
     await api.del<Goal>(`/goals/${id}`);
