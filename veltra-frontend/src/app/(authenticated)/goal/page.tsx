@@ -92,6 +92,54 @@ function normalizeClockField(value: string, max: number): string {
   return String(n);
 }
 
+function formatDateInput(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function parseDateInput(value: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(year, month - 1, day);
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return null;
+  }
+  return date;
+}
+
+function shiftDateInput(value: string, days: number): string {
+  const date = parseDateInput(value);
+  if (!date) return "";
+  date.setDate(date.getDate() + days);
+  return formatDateInput(date);
+}
+
+function validateBenchmarkDate(
+  value: string,
+  targetDate: string,
+  today: string,
+): string {
+  const date = parseDateInput(value);
+  if (!value || !date) {
+    return "Informe um dia válido para a Sessão de benchmark.";
+  }
+  const todayDate = parseDateInput(today);
+  if (todayDate && date.getTime() < todayDate.getTime()) {
+    return "O dia da Sessão de benchmark precisa ser hoje ou uma data futura.";
+  }
+  const target = parseDateInput(targetDate);
+  if (target && date.getTime() >= target.getTime()) {
+    return "O dia da Sessão de benchmark precisa ser anterior à data alvo.";
+  }
+  return "";
+}
+
 const LEVEL_LABELS: Record<string, string> = {
   beginner: "Iniciante",
   novice: "Novice",
@@ -138,6 +186,8 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
   const [assessing, setAssessing] = useState(false);
   const [assessment, setAssessment] = useState<GoalAssessment | null>(null);
   const [assessmentError, setAssessmentError] = useState("");
+  const [saveError, setSaveError] = useState("");
+  const [formError, setFormError] = useState("");
   const [choices, setChoices] = useState<Record<string, AssessmentChoice>>({});
 
   const [title, setTitle] = useState(goal?.title ?? "");
@@ -196,11 +246,8 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
     setLongRunDay(suggestedLong);
   };
 
-  const [threeKmMin, setThreeKmMin] = useState(() =>
-    goal ? String(Math.floor(goal.threeKmTime / 60)) : ""
-  );
-  const [threeKmSeg, setThreeKmSeg] = useState(() =>
-    goal ? String(goal.threeKmTime % 60).padStart(2, "0") : "00"
+  const [benchmarkDate, setBenchmarkDate] = useState(() =>
+    goal?.benchmarkDate ? goal.benchmarkDate.slice(0, 10) : ""
   );
   const [longestKm, setLongestKm] = useState(() =>
     goal?.longestRunDistance ? String(goal.longestRunDistance / 1000) : ""
@@ -213,7 +260,6 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
   );
 
   const targetDistance = distanceOption === 0 ? Number(customDistance) * 1000 : (distanceOption || 0);
-  const threeKmMinValid = Number(threeKmMin) > 0;
 
   useEffect(() => {
     setAgeAck(false);
@@ -235,7 +281,6 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
 
   const ageAssessment = agePolicy?.assessment ?? null;
   const ageBlocked = !!ageAssessment && !ageAssessment.allowed && !ageAck;
-  const threeKmTime = Number(threeKmMin) * 60 + (Number(threeKmSeg) || 0);
   const longestRunDistance = longestKm ? Number(longestKm) * 1000 : undefined;
   const longestRunTime =
     longestHours || longestMin
@@ -264,7 +309,7 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
       ? new Date(`${cycleStart}T12:00:00`).toISOString()
       : null,
     discipline: discipline || title,
-    threeKmTime,
+    benchmarkDate: benchmarkDate || undefined,
     targetTime: targetTime ?? null,
     longestRunDistance,
     longestRunTime,
@@ -274,10 +319,22 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
   });
 
   const handleRequestAssessment = async () => {
-    if (!title || !targetDistance || !targetDate || !threeKmMinValid) return;
+    if (!title || !targetDistance || !targetDate) return;
+    const today = formatDateInput(new Date());
+    const validationError = validateBenchmarkDate(
+      benchmarkDate,
+      targetDate,
+      today,
+    );
+    if (validationError) {
+      setFormError(validationError);
+      return;
+    }
+    setFormError("");
     setStep(4);
     setAssessing(true);
     setAssessmentError("");
+    setSaveError("");
     setAssessment(null);
     setChoices({});
 
@@ -306,7 +363,20 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
   };
 
   const handleSave = async () => {
-    if (!title || !targetDistance || !targetDate || !threeKmMinValid) return;
+    if (!title || !targetDistance || !targetDate) return;
+    const today = formatDateInput(new Date());
+    const validationError = validateBenchmarkDate(
+      benchmarkDate,
+      targetDate,
+      today,
+    );
+    if (validationError) {
+      setFormError(validationError);
+      setSaveError(validationError);
+      return;
+    }
+    setFormError("");
+    setSaveError("");
     setLoading(true);
 
     const assessmentChoices = assessment
@@ -323,15 +393,21 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
     try {
       if (goal) {
         const result = await updateGoal(goal.id, data);
-        if (!result) {
-          alert("Erro ao atualizar meta no servidor. Verifique se o backend está rodando.");
+        if (!result.ok) {
+          setSaveError(
+            result.message ??
+              "Não foi possível atualizar sua Meta agora. Tente novamente.",
+          );
           return;
         }
         onComplete();
       } else {
         const result = await createGoal(data);
-        if (!result) {
-          alert("Erro ao criar meta no servidor. Verifique se o backend está rodando.");
+        if (!result.ok) {
+          setSaveError(
+            result.message ??
+              "Não foi possível criar sua Meta agora. Tente novamente.",
+          );
           return;
         }
         onComplete();
@@ -339,7 +415,7 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
       }
     } catch (err: unknown) {
       console.error("Erro ao salvar meta:", err);
-      alert("Erro ao salvar meta. Verifique se o servidor está rodando.");
+      setSaveError("Não foi possível salvar sua Meta agora. Tente novamente.");
     } finally {
       setLoading(false);
     }
@@ -348,8 +424,8 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
   const minDate = new Date();
   minDate.setDate(minDate.getDate() + 14);
   const minDateStr = minDate.toISOString().split("T")[0];
-  const now = new Date();
-  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const todayStr = formatDateInput(new Date());
+  const maxBenchmarkDate = targetDate ? shiftDateInput(targetDate, -1) : "";
 
   return (
     <div>
@@ -609,46 +685,26 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
         <div className="space-y-5">
           <div>
             <label className="block text-sm font-medium text-on-surface mb-1.5">
-              Teste dos 3km <span className="text-primary">*</span>
+              Dia da Sessão de benchmark <span className="text-primary">*</span>
             </label>
             <p className="text-xs text-on-surface-variant mb-3">
-              Corra 3km o mais rápido possível e informe seu tempo abaixo. O
-              resultado calibra o nível e os ritmos do seu plano.
+              Escolha o dia em que você vai fazer a Sessão de benchmark. O Plano
+              será gerado depois que você concluir e parear essa sessão.
             </p>
-            <div className="flex gap-3 items-center">
-              <div className="flex-1">
-                <label className="block text-xs text-on-surface-variant mb-1">Minutos</label>
-                <input
-                  type="number"
-                  min="8"
-                  max="60"
-                  placeholder="20"
-                  value={threeKmMin}
-                  onChange={(e) => setThreeKmMin(e.target.value)}
-                  className="w-full rounded-xl bg-surface-container-highest border-0 px-4 py-3 text-on-surface placeholder:text-on-surface-variant outline-none focus:ring-2 focus:ring-primary"
-                />
-              </div>
-              <span className="text-lg font-medium text-on-surface mt-6">:</span>
-              <div className="flex-1">
-                <label className="block text-xs text-on-surface-variant mb-1">Segundos</label>
-                <input
-                  type="number"
-                  min="0"
-                  max="59"
-                  placeholder="00"
-                  value={threeKmSeg}
-                  onChange={(e) => setThreeKmSeg(e.target.value)}
-                  onBlur={() =>
-                    setThreeKmSeg((v) => {
-                      if (v === "") return "00";
-                      const n = Math.min(59, Math.max(0, Math.floor(Number(v) || 0)));
-                      return String(n).padStart(2, "0");
-                    })
-                  }
-                  className="w-full rounded-xl bg-surface-container-highest border-0 px-4 py-3 text-on-surface placeholder:text-on-surface-variant outline-none focus:ring-2 focus:ring-primary"
-                />
-              </div>
-            </div>
+            <input
+              type="date"
+              min={todayStr}
+              max={maxBenchmarkDate || undefined}
+              value={benchmarkDate}
+              onChange={(e) => {
+                setBenchmarkDate(e.target.value);
+                setFormError("");
+              }}
+              className="w-full rounded-xl bg-surface-container-highest border-0 px-4 py-3 text-on-surface outline-none focus:ring-2 focus:ring-primary"
+            />
+            {formError && (
+              <p className="mt-2 text-xs text-error">{formError}</p>
+            )}
           </div>
 
           <div className="border-t border-surface-container-highest pt-5">
@@ -763,14 +819,19 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
               </li>
               <li>Dias de treino: {runDays.length}x por semana</li>
               <li>Longão: {ALL_DAYS.find((d) => d.short === longRunDay)?.full}</li>
-              <li>Teste 3km: {threeKmMin || "?"}min {threeKmSeg.padStart(2, "0")}seg</li>
+              <li>
+                Sessão de benchmark:{" "}
+                {benchmarkDate
+                  ? new Date(`${benchmarkDate}T12:00:00`).toLocaleDateString("pt-BR")
+                  : "-"}
+              </li>
               {longestKm && (
                 <li>
                   Maior distância: {longestKm}km
                   {longestRunTime ? ` em ${formatDuration(longestHours, longestMin)}` : ""}
                 </li>
               )}
-              <li>Plano de treino será gerado automaticamente</li>
+              <li>A Sessão de benchmark será criada antes do Plano</li>
             </ul>
           </div>
 
@@ -782,7 +843,7 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
               variant="primary"
               onClick={handleRequestAssessment}
               loading={assessing}
-              disabled={!threeKmMinValid || ageBlocked || assessing}
+              disabled={ageBlocked || assessing}
             >
               {assessing ? "Avaliando..." : "Avaliar Meta"}
             </Button>
@@ -998,10 +1059,19 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
             </>
           )}
 
+          {saveError && (
+            <p className="rounded-xl bg-error-container/60 px-3 py-2 font-geist text-sm text-on-error-container">
+              {saveError}
+            </p>
+          )}
+
           <div className="flex justify-between">
             <Button
               variant="ghost"
-              onClick={() => setStep(3)}
+              onClick={() => {
+                setSaveError("");
+                setStep(3);
+              }}
               disabled={loading || assessing}
             >
               <ChevronLeft size={18} /> Voltar
@@ -1010,7 +1080,7 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
               variant="primary"
               onClick={handleSave}
               loading={loading}
-              disabled={!threeKmMinValid || ageBlocked || assessing}
+              disabled={ageBlocked || assessing}
             >
               {loading
                 ? "Salvando..."
@@ -1178,16 +1248,33 @@ function GoalDisplay({
                 <span className="text-sm font-medium text-on-surface">{goal.longRunDay}</span>
               </div>
             )}
-            <div className="flex justify-between">
-              <span className="text-sm text-on-surface-variant">Benchmark de 3 km</span>
-              <span className="text-sm font-medium text-on-surface">
-                {formatRaceTime(goal.threeKmTime)}
-                {goal.threeKmVerifiedAt
-                  ? ` · verificado em ${new Date(goal.threeKmVerifiedAt).toLocaleDateString("pt-BR")}`
-                  : " · declarado"}
-              </span>
-            </div>
+            {goal.benchmarkDate && (
+              <div className="flex justify-between">
+                <span className="text-sm text-on-surface-variant">Sessão de benchmark</span>
+                <span className="text-sm font-medium text-on-surface">
+                  {new Date(`${goal.benchmarkDate.slice(0, 10)}T12:00:00`).toLocaleDateString("pt-BR")}
+                </span>
+              </div>
+            )}
+            {(goal.threeKmVerifiedAt || goal.threeKmTime > 0) && (
+              <div className="flex justify-between">
+                <span className="text-sm text-on-surface-variant">Benchmark de 3 km</span>
+                <span className="text-sm font-medium text-on-surface">
+                  {formatRaceTime(goal.threeKmTime)}
+                  {goal.threeKmVerifiedAt
+                    ? ` · verificado em ${new Date(goal.threeKmVerifiedAt).toLocaleDateString("pt-BR")}`
+                    : " · declarado"}
+                </span>
+              </div>
+            )}
           </div>
+          {goal.status === "pending_benchmark" && (
+            <div className="mt-4 rounded-xl border border-primary/20 bg-primary/5 p-3">
+              <p className="text-xs text-on-surface">
+                Seu Plano será gerado depois que você concluir e parear a Sessão de benchmark.
+              </p>
+            </div>
+          )}
           {goal.benchmarkRetryAt && (
             <div className="mt-4 rounded-xl border border-outline-variant bg-surface-container-high p-3">
               <p className="flex items-start gap-2 text-xs text-on-surface">
@@ -1231,8 +1318,8 @@ export default function GoalPage() {
 
   const fetchGoal = async () => {
     const goals = await getGoals();
-    if (goals.length > 0) setGoal(goals[0]);
-    else setGoal(null);
+    const current = goals.find((item) => item.status !== "superseded");
+    setGoal(current ?? null);
   };
 
   useEffect(() => {

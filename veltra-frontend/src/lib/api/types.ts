@@ -149,6 +149,8 @@ export interface TrainingPlan {
   volumeAdjustedAt?: string | null;
   frozenAt?: string | null;
   frozenReason?: string | null;
+  kind?: "plan" | "benchmark";
+  supersededAt?: string | null;
   sessions: TrainingSession[];
 }
 
@@ -185,6 +187,14 @@ export interface TrainingPattern {
   longRun?: { km: number; pace: number } | null;
 }
 
+export type GoalStatus =
+  | "active"
+  | "completed"
+  | "pending_benchmark"
+  | "benchmark_failed"
+  | "plan_failed"
+  | "superseded";
+
 export interface Goal {
   id: string;
   title: string;
@@ -193,9 +203,12 @@ export interface Goal {
   startDate?: string | null;
   discipline: string;
   currentProgress: number;
+  status: GoalStatus;
   daysPerWeek: number;
   runDays?: string[];
   longRunDay?: string;
+  benchmarkDate?: string | null;
+  benchmarkBeforePlan?: boolean;
   threeKmTime: number;
   threeKmVerifiedAt?: string | null;
   benchmarkRetryAt?: string | null;
@@ -206,7 +219,6 @@ export interface Goal {
 }
 
 export type AssessmentCode =
-  | "BENCHMARK_INCONSISTENT"
   | "RACE_TARGET_AGGRESSIVE"
   | "RACE_TARGET_IMPROBABLE"
   | "LONGEST_RUN_DECLARED"
@@ -275,7 +287,7 @@ export interface GoalSavePayload {
   targetDate: string;
   startDate?: string | null;
   discipline: string;
-  threeKmTime: number;
+  benchmarkDate?: string;
   targetTime?: number | null;
   longestRunDistance?: number;
   longestRunTime?: number;

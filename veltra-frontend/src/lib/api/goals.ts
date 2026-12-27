@@ -17,6 +17,27 @@ export interface GoalAssessmentResult {
   message?: string;
 }
 
+export interface GoalSaveResult {
+  ok: boolean;
+  goal?: Goal;
+  code?: string;
+  message?: string;
+}
+
+function goalRequestError(err: unknown, fallback: string): GoalSaveResult {
+  const error = (
+    typeof err === "object" && err !== null ? err : {}
+  ) as { code?: unknown; message?: unknown };
+  return {
+    ok: false,
+    code: typeof error.code === "string" ? error.code : undefined,
+    message:
+      typeof error.message === "string" && error.message.length > 0
+        ? error.message
+        : fallback,
+  };
+}
+
 export async function getGoals(): Promise<Goal[]> {
   if (USE_MOCK) return Promise.resolve(mockGoals);
   return api.get<Goal[]>("/goals");
@@ -67,24 +88,31 @@ export async function assessGoal(
   }
 }
 
-export async function createGoal(data: GoalSavePayload): Promise<Goal | null> {
-  if (USE_MOCK) return Promise.resolve(mockGoals[0] ?? null);
+export async function createGoal(data: GoalSavePayload): Promise<GoalSaveResult> {
+  if (USE_MOCK) return { ok: true, goal: mockGoals[0] ?? undefined };
   try {
-    return await api.post<Goal>("/goals", data);
+    return { ok: true, goal: await api.post<Goal>("/goals", data) };
   } catch (err) {
     console.error("createGoal error:", err);
-    return null;
+    return goalRequestError(
+      err,
+      "Não foi possível criar sua Meta agora. Tente novamente.",
+    );
   }
 }
 
 export async function updateGoal(
   id: string,
   data: GoalSavePayload,
-): Promise<Goal | null> {
+): Promise<GoalSaveResult> {
   try {
-    return await api.put<Goal>(`/goals/${id}`, data);
-  } catch {
-    return null;
+    return { ok: true, goal: await api.put<Goal>(`/goals/${id}`, data) };
+  } catch (err) {
+    console.error("updateGoal error:", err);
+    return goalRequestError(
+      err,
+      "Não foi possível atualizar sua Meta agora. Tente novamente.",
+    );
   }
 }
 

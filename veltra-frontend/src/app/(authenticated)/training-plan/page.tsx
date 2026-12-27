@@ -8,6 +8,7 @@ import { DataDisplay } from "@/components/ui/data-display";
 import { Button } from "@/components/ui/button";
 import { getActivities } from "@/lib/api/activities";
 import { getHealthPolicy } from "@/lib/api/health";
+import { getGoals } from "@/lib/api/goals";
 import {
   getAllPlans,
   getAllPlansResult,
@@ -15,7 +16,7 @@ import {
   regeneratePlan,
   updateSession,
 } from "@/lib/api/training";
-import type { Activity, TrainingPlan, TrainingSession } from "@/lib/api/types";
+import type { Activity, Goal, TrainingPlan, TrainingSession } from "@/lib/api/types";
 import {
   ChevronDown, ChevronUp, ChevronLeft, ChevronRight,
   CheckCircle2, Circle, Pencil, Check, X, RefreshCw, History, Link2, Unlink, Sparkles, AlertTriangle, Snowflake,
@@ -306,14 +307,21 @@ function SessionCard({
                 onSave={handleSaveDistance}
               />
             </div>
-            <div>
-              <p className="text-xs text-on-surface-variant">Ritmo</p>
-              <EditableField
-                value={formatPace(session.plannedPace)}
-                label="pace"
-                onSave={handleSavePace}
-              />
-            </div>
+            {session.type === "benchmark" && session.plannedPace <= 0 ? (
+              <div>
+                <p className="text-xs text-on-surface-variant">Ritmo</p>
+                <p className="text-xs text-on-surface">Sem pace prescrito</p>
+              </div>
+            ) : (
+              <div>
+                <p className="text-xs text-on-surface-variant">Ritmo</p>
+                <EditableField
+                  value={formatPace(session.plannedPace)}
+                  label="pace"
+                  onSave={handleSavePace}
+                />
+              </div>
+            )}
           </div>
         )}
 
@@ -474,6 +482,7 @@ function TrainingPlanContent() {
   const [loadError, setLoadError] = useState(false);
   const [healthPolicy, setHealthPolicy] = useState<HealthPolicy | null>(null);
   const [activeReport, setActiveReport] = useState<GuidanceReport | null>(null);
+  const [currentGoal, setCurrentGoal] = useState<Goal | null>(null);
 
   const pastPlans = plans.filter((p) => isPastWeek(p.weekStart));
   const hasFuturePlans = plans.some((p) => !isPastWeek(p.weekStart));
@@ -486,6 +495,7 @@ function TrainingPlanContent() {
     )[0]?.id ?? null;
   const visiblePlans =
     showHistory || !hasFuturePlans ? plans : plans.filter((p) => !isPastWeek(p.weekStart));
+  const awaitingBenchmark = currentGoal?.status === "pending_benchmark";
 
   const totalPages = Math.max(
     1,
@@ -508,11 +518,13 @@ function TrainingPlanContent() {
   const loadPlansData = async () => {
     setLoading(true);
     setLoadError(false);
-    const [result, acts] = await Promise.all([
+    const [result, acts, goals] = await Promise.all([
       getAllPlansResult(),
       getActivities(),
+      getGoals().catch(() => [] as Goal[]),
     ]);
     setActivities(acts);
+    setCurrentGoal(goals.find((item) => item.status !== "superseded") ?? null);
     setLoading(false);
 
     if (result.error) {
@@ -576,9 +588,14 @@ function TrainingPlanContent() {
   };
 
   const refresh = async () => {
-    const [data, acts] = await Promise.all([getAllPlans(), getActivities()]);
+    const [data, acts, goals] = await Promise.all([
+      getAllPlans(),
+      getActivities(),
+      getGoals().catch(() => [] as Goal[]),
+    ]);
     setPlans(data);
     setActivities(acts);
+    setCurrentGoal(goals.find((item) => item.status !== "superseded") ?? null);
   };
 
   const handleLinkActivity = async (
@@ -772,7 +789,18 @@ function TrainingPlanContent() {
         </div>
       )}
 
-      {!currentPlan && (
+      {awaitingBenchmark && (
+        <div className="mb-6 rounded-xl border border-primary/30 bg-primary/5 px-5 py-4">
+          <p className="flex items-center gap-2 font-sora text-sm font-semibold text-primary">
+            <Sparkles size={16} /> Plano aguardando a Sessão de benchmark
+          </p>
+          <p className="mt-1 font-geist text-sm text-on-surface">
+            Seu Plano será gerado depois que você concluir e parear a Sessão de benchmark.
+          </p>
+        </div>
+      )}
+
+      {!currentPlan && !awaitingBenchmark && (
         <PerformanceCard label="Semana sem plano" className="mb-6">
           <div className="space-y-3">
             <p className="font-geist text-sm text-on-surface-variant">
@@ -850,10 +878,12 @@ function TrainingPlanContent() {
 
               {isExpanded && (
                 <div className="px-5 pb-5">
-                  {plan.id === weekOnePlanId && (
+                  {plan.id === weekOnePlanId && plan.kind !== "benchmark" && (
                     <CalibrationCard onApplied={() => void loadPlansData()} />
                   )}
-                  {!isFuture && <WeeklyReviewCard weekStart={plan.weekStart} />}
+                  {!isFuture && plan.kind !== "benchmark" && (
+                    <WeeklyReviewCard weekStart={plan.weekStart} />
+                  )}
                   {plan.frozenAt && (
                     <div className="mb-4 rounded-xl border border-primary/20 bg-primary/5 p-4">
                       <p className="flex items-center gap-1.5 text-xs font-semibold text-primary">
