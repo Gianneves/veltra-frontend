@@ -108,12 +108,12 @@ flowchart LR
 | Login | `/login` | Entrada com Strava. |
 | Dashboard | `/dashboard` | Resumo semanal, progresso, próximo treino, alertas de saúde, últimas corridas, atalho para o balanço semanal mais recente e Calibração do plano enquanto for a mais recente. |
 | Perfil | `/profile` | Data de nascimento, consentimento de saúde e política de idade. |
-| Plano de treino | `/training-plan` | Semanas, sessões, edição, vínculo manual, regeneração, avisos de idade, balanço semanal da semana expandida, alerta de orientação com relato ao coach e Calibração do plano na semana 1; aviso fixo de espera e Sessão de benchmark pendente na lista existente (F08-T01, entregue); candidatos pós-geração por `plan.createdAt`, erro de vínculo e erro/retry do Plano em `plan_failed` (F08-T02, entregue); diálogo de regeneração com `benchmarkDate`, erro e retry da Sessão de benchmark (`benchmark_failed`) e recarga de Meta/planos (F08-T03, entregue). |
+| Plano de treino | `/training-plan` | Semanas, sessões, edição, vínculo manual, regeneração, avisos de idade, balanço semanal da semana expandida, alerta de orientação com relato ao coach e Calibração do plano na semana 1; aviso fixo de espera e Sessão de benchmark pendente na lista existente (F08-T01, entregue); candidatos pós-geração por `plan.createdAt`, erro de vínculo e erro/retry do Plano em `plan_failed` (F08-T02, entregue); diálogo de regeneração com `benchmarkDate`, erro e retry da Sessão de benchmark (`benchmark_failed`) e recarga de Meta/planos (F08-T03, entregue); dia opcional/ignorado no diálogo de regeneração abaixo de 12 anos, composição 4,5 km com "Sem pace prescrito" entre 12 e 13 e texto ajustado da Calibração no plano novo (F08-T04, entregue). |
 | Atividades | `/activities` | Lista paginada, filtros por período/ano e agrupamento por mês. |
 | Detalhe da atividade | `/activities/[id]` | Métricas, voltas, insight do coach, alertas de saúde e alerta de orientação. |
 | Análises | `/analytics` | Cards de distância, ritmo, zonas de FC e elevação. |
 | Comparação | `/comparison` | Comparação lado a lado de duas corridas. |
-| Meta | `/goal` | Criação/edição de meta, Avaliação do coach antes de gerar o plano, benchmark de 3 km legado, dia da Sessão de benchmark no formulário sem o tempo de 3 km declarado (F08-T01, entregue), edição em espera sem revalidar o dia salvo e releitura de metas após exclusão para mostrar a Meta anterior restaurada (F08-T03, entregue), dias de treino e milestones. |
+| Meta | `/goal` | Criação/edição de meta, Avaliação do coach antes de gerar o plano, benchmark de 3 km legado, dia da Sessão de benchmark no formulário sem o tempo de 3 km declarado (F08-T01, entregue), edição em espera sem revalidar o dia salvo e releitura de metas após exclusão para mostrar a Meta anterior restaurada (F08-T03, entregue), dia opcional/ignorado e resumo conservador abaixo de 12 anos (F08-T04, entregue), dias de treino e milestones. |
 | Conquistas | `/achievements` | Troféus, melhores tempos e previsões. |
 | Coach — insights | `/coach/insights` | Feed de insights com filtro de aderência. |
 | Coach — chat | `/coach/chat` | Conversa com streaming, histórico e aplicação de propostas. |
@@ -137,8 +137,8 @@ Componentes transversais:
 | `activities` | Persistência, listagem, filtros, detalhe e upsert de corridas. | Insights, AI |
 | `strava` | Cliente da API do Strava e subscriptions de webhook. | Strava |
 | `strava-webhook` | Fila Redis, processamento de eventos, resync manual e rotação de token. | Redis, Strava, Activities, Training Plans, Insights |
-| `training-plans` | Geração e edição de planos, pareamento de atividades, ajuste de volume, Sessão de benchmark e Calibração do plano (F07); plano pendente de benchmark, leitura filtrada da espera e trava de início do ciclo (F08-T01, entregue); pareamento por `plan.createdAt`, geração pós-benchmark sem benchmark na semana 1, histórico `superseded`, remoção do pendente, `plan_failed`/retry de `plan_failed` e trava na geração/retry (F08-T02, entregue); remarcação do pendente, edição/regeneração com novo ciclo e histórico, exclusão com restauração, retry de `benchmark_failed` e trava do ciclo (F08-T03, entregue); composição por idade (F08-T04, planejado). | Activities, Goals, AI |
-| `goals` | CRUD de metas, milestones, regeneração do plano, Avaliação do coach (F07); dia da Sessão de benchmark, estados do ciclo, criação em `pending_benchmark`/`benchmark_failed` e validação do dia (F08-T01, entregue); `POST /goals/:id/retry` de `plan_failed` (F08-T02, entregue); retry de `benchmark_failed`, remarcação/novo ciclo na edição e restauração da Meta anterior ao excluir a Meta nova em espera (F08-T03, entregue). | Training Plans, AI |
+| `training-plans` | Geração e edição de planos, pareamento de atividades, ajuste de volume, Sessão de benchmark e Calibração do plano (F07); plano pendente de benchmark, leitura filtrada da espera e trava de início do ciclo (F08-T01, entregue); pareamento por `plan.createdAt`, geração pós-benchmark sem benchmark na semana 1, histórico `superseded`, remoção do pendente, `plan_failed`/retry de `plan_failed` e trava na geração/retry (F08-T02, entregue); remarcação do pendente, edição/regeneração com novo ciclo e histórico, exclusão com restauração, retry de `benchmark_failed` e trava do ciclo (F08-T03, entregue); exceção abaixo de 12 anos com Plano conservador direto, composição por idade (4,5 km para 12–13) e evidência da Calibração de plano novo exigindo duas sessões do plano (F08-T04, entregue). | Activities, Goals, AI |
+| `goals` | CRUD de metas, milestones, regeneração do plano, Avaliação do coach (F07); dia da Sessão de benchmark, estados do ciclo, criação em `pending_benchmark`/`benchmark_failed` e validação do dia (F08-T01, entregue); `POST /goals/:id/retry` de `plan_failed` (F08-T02, entregue); retry de `benchmark_failed`, remarcação/novo ciclo na edição e restauração da Meta anterior ao excluir a Meta nova em espera (F08-T03, entregue); exceção abaixo de 12 anos com `benchmarkDate` opcional/ignorado e Plano conservador direto (F08-T04, entregue). | Training Plans, AI |
 | `insights` | Insight por atividade, feed e aderência. | AI, Training Plans, Goals |
 | `coach` | Conversas, contexto do atleta, streaming e validação de propostas. | AI, Training Plans, Health |
 | `weekly-reviews` | Balanço semanal por semana do plano: estados, contexto, geração na leitura e métricas. | Training Plans, Activities, Goals, Achievements, Health, AI, Redis |
@@ -221,8 +221,11 @@ espera sem duplicar, o novo ciclo por edição de Meta `active`/`benchmark_faile
 `POST /training-plans/regenerate` com `{ benchmarkDate }` (planos `plan` da mesma Meta marcados
 `supersededAt`, falha `benchmark_failed` sem parcial) e a restauração da Meta/Plano anteriores ao
 excluir a Meta nova em espera; o retry e o teste verificados anteriores ficam no histórico até o novo
-teste sobrescrever. Ficam planejados para a F08-T04 a exceção abaixo de 12 anos, a composição de 4,5
-km e a regra nova da Calibração. Planos já existentes não mudam (LLD §8.17).
+teste sobrescrever. A F08-T04 entregou a exceção abaixo de 12 anos (`benchmarkDate` opcional/ignorado,
+Plano conservador direto sem Melhores tempos recentes nem Benchmark verificado, `plan_failed`/retry),
+a composição de 4,5 km entre 12 e 13 anos no plano pendente e a Calibração de plano novo exigindo
+duas sessões não-descanso concluídas na semana 1, sem contar o teste pré-Plano e com texto ajustado.
+Planos já existentes não mudam (LLD §8.17).
 
 ### 6.4 Insight por corrida
 
@@ -405,7 +408,7 @@ na T05.
    `POST` sem nova consulta. Não há cron, push nem notificação fora do produto, e o atalho não
    altera plano, propostas, Balanço ou Insight.
 
-### 6.13 Sessão de benchmark antes do Plano (F08 — T01/T02/T03 entregues; T04 planejada)
+### 6.13 Sessão de benchmark antes do Plano (F08 — T01/T02/T03/T04 entregues)
 
 1. O formulário de Meta nova/edição informa o dia da Sessão de benchmark e não pede tempo de 3 km
    declarado (F08-T01, entregue); o diálogo de regeneração explícita também pede o dia (`benchmarkDate`)
@@ -421,7 +424,7 @@ na T05.
    anterior sozinho; excluir a Meta nova antes do teste remove só ela e o pendente, devolvendo a
    Meta/Plano anteriores como correntes/vigentes (F08-T03, entregue).
 3. A Sessão de benchmark usa a composição da F07 (6,5 km na F08-T01, entregue; 4,5 km entre 12 e 13
-   anos na F08-T04, planejado), sem pace prescrito, com orientação por esforço em pt-BR, e pode ser
+   anos na F08-T04, entregue), sem pace prescrito, com orientação por esforço em pt-BR, e pode ser
    editada e pareada como as demais. O pareamento manual aceita qualquer Atividade de corrida a
    partir do momento em que a sessão foi gerada e recusa as anteriores com
    `ACTIVITY_BEFORE_BENCHMARK`; o automático segue o matcher sem aceitar anteriores (F08-T02,
@@ -436,9 +439,9 @@ na T05.
    e volta a `pending_benchmark`, mantendo `benchmark_failed` em nova falha (F08-T03, entregue).
 5. Abaixo de 12 anos a Sessão de benchmark não é criada: a Meta gera direto o Plano conservador,
    sem Benchmark verificado; entre 12 e 13 anos a sessão usa a composição reduzida (F08-T04,
-   planejado).
+   entregue).
 6. A **Calibração do plano** de um Plano novo exige pelo menos duas sessões não-descanso concluídas
-   na primeira semana; o teste feito antes do Plano não conta (F08-T04, planejado). Planos já
+   na primeira semana; o teste feito antes do Plano não conta (F08-T04, entregue). Planos já
    existentes não mudam e não recebem benchmark retroativo.
 
 ---
@@ -470,9 +473,9 @@ erDiagram
 | `users` | Atleta, tokens Strava, nascimento, consentimento e corte do primeiro acesso ao atalho do coach (F09). | `id` UUID v7; `stravaId` único |
 | `activities` | Corrida importada do Strava, incluindo voltas e embedding. | `id` UUID v7; `activityStravaId` único |
 | `insights` | Insight da IA por atividade (1:1). | `activityId` único |
-| `goals` | Meta ativa com distância, data, benchmark, preferências e, na F08-T01/T02 (entregues), dia da Sessão de benchmark (`benchmarkDate`), `benchmarkBeforePlan`, estado do ciclo e retry de `plan_failed`. | `id` UUID v7 |
+| `goals` | Meta ativa com distância, data, benchmark, preferências e, na F08-T01/T02/T03/T04 (entregues), dia da Sessão de benchmark (`benchmarkDate`), `benchmarkBeforePlan`, estado do ciclo e retry de `plan_failed`/`benchmark_failed`. | `id` UUID v7 |
 | `milestones` | Marcos de 25%, 50% e 75% da meta. | `id` UUID v7 |
-| `training_plans` | Plano de uma semana; na F08-T01/T02 (entregues), também o plano pendente de uma Sessão de benchmark (`kind = "benchmark"`) e a coluna `supersededAt` marcada no histórico no sucesso da geração pós-benchmark. | `id` UUID v7; `userId`, `goalId` |
+| `training_plans` | Plano de uma semana; na F08-T01/T02/T03/T04 (entregues), também o plano pendente de uma Sessão de benchmark (`kind = "benchmark"`) e a coluna `supersededAt` marcada no histórico no sucesso da geração/regeneração. | `id` UUID v7; `userId`, `goalId` |
 | `training_sessions` | Sessão de um dia do plano. | `id` UUID v7; `planId`, `activityId` |
 | `weekly_reviews` | Balanço semanal do coach para uma semana do plano. | `id` UUID v7; `planId` único; `userId`, `weekStart` |
 | `plan_calibrations` | Calibração do plano proposta após a semana 1 (F07). | `id` UUID v7; `planId` único; `userId`, `weekStart` |
@@ -494,8 +497,8 @@ Prefixo global: `/api/v1`. Swagger em `/api-doc` fora de produção. Rate limit 
 | Auth | `GET /auth/strava/connect`, `GET /auth/strava/callback`, `GET /auth/me`, `POST /auth/logout` |
 | Users | `GET /users/me`, `PATCH /users/me` |
 | Activities | `POST /activities`, `GET /activities`, `GET /activities/years`, `GET /activities/:id`, `GET /activities/:id/insight`, `POST /activities/:id/insight` |
-| Training plans | `GET /training-plans/current`, `GET /training-plans`, `GET /training-plans/pattern`, `GET /training-plans/by-week`, `POST /training-plans/regenerate` (F08-T03, entregue: recebe `benchmarkDate` para iniciar plano novo em espera), `PUT /training-plans/:planId/sessions/batch`, `PUT /training-plans/:planId/sessions/:sessionId/activity`, `PUT /training-plans/:planId/sessions/:sessionId` |
-| Goals | `GET /goals`, `GET /goals/:id`, `POST /goals`, `PUT /goals/:id`, `DELETE /goals/:id`, `POST /goals/assessment`, `POST /goals/:id/retry` (F08-T02/T03, entregue para `plan_failed` e `benchmark_failed`) |
+| Training plans | `GET /training-plans/current`, `GET /training-plans`, `GET /training-plans/pattern`, `GET /training-plans/by-week`, `POST /training-plans/regenerate` (F08-T03/T04, entregue: recebe `benchmarkDate` para iniciar plano novo em espera e ignora o dia abaixo de 12 anos), `PUT /training-plans/:planId/sessions/batch`, `PUT /training-plans/:planId/sessions/:sessionId/activity`, `PUT /training-plans/:planId/sessions/:sessionId` |
+| Goals | `GET /goals`, `GET /goals/:id`, `POST /goals`, `PUT /goals/:id`, `DELETE /goals/:id`, `POST /goals/assessment`, `POST /goals/:id/retry` (F08-T02/T03/T04, entregue para `plan_failed` e `benchmark_failed`, inclusive Plano conservador abaixo de 12 anos) |
 | Insights | `GET /insights?limit=` |
 | Analytics | `GET /analytics/weekly` |
 | Achievements | `GET /achievements` |
@@ -598,7 +601,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 | Relato de desconforto (F06) | A classificação de risco (T02) é feita por IA, sem revisão humana; a lista clínica dos sinais ainda será validada por profissional de saúde e a dúvida cai em `professional`. O congelamento (T06) preserva `race` e os pisos podem deixar o volume acima da base. O histórico do relato é apagado junto com a conversa, e não há notificação fora do produto. |
 | Avaliação, benchmark e Calibração (F07) | A Avaliação do coach é uma prévia sem persistência; o resumo usa IA com timeout de 20 s e cai no texto fixo sem bloquear. O resultado do benchmark depende de voltas (`laps`) ou de atividade inteira com ~3 km; abaixo de 12 anos a política de idade impede a Sessão de benchmark. A Calibração nasce/atualiza/finaliza na leitura (sem cron), preserva semanas congeladas do F06 e só altera sessões futuras; planos antigos não mudam e não recebem benchmark retroativo. Novas colunas/entidade seguem sem migration versionada. |
 | Atalho do coach (F09) | O indicador é atualizado na navegação, no foco/visibilidade da janela e pela resposta de marcar visto; não há polling nem push, então conteúdo gerado em background aparece na próxima atualização. A primeira leitura bem-sucedida define o corte do que já existia; recalcular versões dos balanços do plano vigente e insights concluídos custa consultas proporcionais ao histórico do plano a cada verificação. Marcar visto usa a versão vigente no servidor, sem token de versão vindo da tela. A nova entidade/coluna segue sem migration versionada. |
-| Benchmark antes do Plano (F08 — T01/T02/T03 entregues; T04 planejada) | Na F08-T01/T02/T03, a Meta criada em `pending_benchmark` não tem Plano vigente; a sessão vive num plano pendente de uma única sessão e a criação valida o dia, persiste `benchmark_failed` na falha do plano pendente e lê só o pendente sob a trava `plan-cycle:attempt:<goalId>`. O pareamento aceita corrida a partir da criação do plano pendente (recusa anterior com `ACTIVITY_BEFORE_BENCHMARK`), a verificação do trecho de 3 km dispara a geração automática do Plano completo sem benchmark na semana 1, o sucesso remove o pendente e marca planos/Metas anteriores como `superseded`, a falha remove parciais e deixa `plan_failed` para `POST /goals/:id/retry`; a edição/remarcação mantém a mesma sessão sem duplicar, o novo ciclo por edição/regeneração preserva o Plano anterior como histórico e o retry de `benchmark_failed` recria o pendente; excluir a Meta nova em espera restaura a anterior. Segue planejada para a F08-T04 a exceção de idade/composição de 4,5 km/Calibração nova; planos antigos não mudam e não recebem benchmark retroativo. As colunas novas seguem sem migration versionada. |
+| Benchmark antes do Plano (F08 — T01/T02/T03/T04 entregues) | Na F08-T01/T02/T03, a Meta criada em `pending_benchmark` não tem Plano vigente; a sessão vive num plano pendente de uma única sessão e a criação valida o dia, persiste `benchmark_failed` na falha do plano pendente e lê só o pendente sob a trava `plan-cycle:attempt:<goalId>`. O pareamento aceita corrida a partir da criação do plano pendente (recusa anterior com `ACTIVITY_BEFORE_BENCHMARK`), a verificação do trecho de 3 km dispara a geração automática do Plano completo sem benchmark na semana 1, o sucesso remove o pendente e marca planos/Metas anteriores como `superseded`, a falha remove parciais e deixa `plan_failed` para `POST /goals/:id/retry`; a edição/remarcação mantém a mesma sessão sem duplicar, o novo ciclo por edição/regeneração preserva o Plano anterior como histórico e o retry de `benchmark_failed` recria o pendente; excluir a Meta nova em espera restaura a anterior. A F08-T04 entregou a exceção abaixo de 12 anos (`benchmarkDate` opcional/ignorado, Plano conservador direto via fallback do nível e política de idade, sem Melhores tempos recentes nem Benchmark verificado, com `plan_failed`/retry), a composição de 4,5 km entre 12 e 13 anos no plano pendente e a Calibração de plano novo exigindo duas sessões não-descanso concluídas na semana 1, sem contar o teste pré-Plano e com texto ajustado; planos antigos e Metas legadas não mudam e não recebem benchmark retroativo. As colunas novas seguem sem migration versionada. |
 
 ---
 
