@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import {
   formatDateInput,
+  formatNumber,
   formatPace,
   shiftDateInput,
   validateBenchmarkDateInput,
@@ -156,9 +157,12 @@ function EditableField({
     );
   }
 
+  const displayValue =
+    type === "number" ? formatNumber(Number(value), 1) : value;
+
   return (
     <div className="flex items-center gap-1 group">
-      <span>{value}</span>
+      <span>{displayValue}</span>
       <button
         onClick={() => setEditing(true)}
         className="opacity-0 group-hover:opacity-100 text-on-surface-variant hover:text-on-surface transition-opacity"
@@ -521,6 +525,10 @@ function TrainingPlanContent() {
   const awaitingBenchmark = currentGoal?.status === "pending_benchmark";
   const planFailed = currentGoal?.status === "plan_failed";
   const benchmarkFailed = currentGoal?.status === "benchmark_failed";
+  const benchmarkDateOptional =
+    healthPolicy?.age !== null &&
+    healthPolicy?.age !== undefined &&
+    healthPolicy.age < 12;
 
   const totalPages = Math.max(
     1,
@@ -718,18 +726,22 @@ function TrainingPlanContent() {
   };
 
   const handleRegenerate = async () => {
-    const validationError = validateBenchmarkDateInput(
-      regenBenchmarkDate,
-      currentGoal?.targetDate ? currentGoal.targetDate.slice(0, 10) : "",
-      formatDateInput(new Date()),
-    );
-    if (validationError) {
-      setRegenError(validationError);
-      return;
+    if (!benchmarkDateOptional) {
+      const validationError = validateBenchmarkDateInput(
+        regenBenchmarkDate,
+        currentGoal?.targetDate ? currentGoal.targetDate.slice(0, 10) : "",
+        formatDateInput(new Date()),
+      );
+      if (validationError) {
+        setRegenError(validationError);
+        return;
+      }
     }
     setRegenError("");
     setRegenerating(true);
-    const result = await regeneratePlan(regenBenchmarkDate);
+    const result = await regeneratePlan(
+      benchmarkDateOptional ? undefined : regenBenchmarkDate,
+    );
     setRegenerating(false);
 
     if (!result.ok) {
@@ -809,8 +821,9 @@ function TrainingPlanContent() {
             <AlertDialogHeader>
               <AlertDialogTitle>Regerar plano de treino?</AlertDialogTitle>
               <AlertDialogDescription>
-                O plano atual será preservado como histórico e um novo ciclo
-                aguardará a Sessão de benchmark no dia escolhido.
+                {benchmarkDateOptional
+                  ? "O plano atual será preservado como histórico e um novo Plano conservador será gerado direto para a sua faixa de idade."
+                  : "O plano atual será preservado como histórico e um novo ciclo aguardará a Sessão de benchmark no dia escolhido."}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <div className="space-y-2">
@@ -819,10 +832,14 @@ function TrainingPlanContent() {
                 className="block text-sm font-medium text-on-surface"
               >
                 Dia da Sessão de benchmark
+                {!benchmarkDateOptional && (
+                  <span className="text-primary"> *</span>
+                )}
               </label>
               <p className="font-geist text-xs text-on-surface-variant">
-                Escolha o dia em que você vai fazer a Sessão de benchmark. O
-                Plano será gerado depois que você concluir e parear essa sessão.
+                {benchmarkDateOptional
+                  ? "Como sua idade não permite a Sessão de benchmark, seu Plano será gerado com a base conservadora da sua faixa de idade."
+                  : "Escolha o dia em que você vai fazer a Sessão de benchmark. O Plano será gerado depois que você concluir e parear essa sessão."}
               </p>
               <input
                 id="regen-benchmark-date"
