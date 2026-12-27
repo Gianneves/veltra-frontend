@@ -1,6 +1,6 @@
 # 01: Ciclo pendente da Sessão de benchmark
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** criar a Meta nova com o dia da Sessão de benchmark, sem tempo de 3 km declarado, deixá-la em espera com a Sessão de benchmark visível como treino pendente e sem gerar o Plano completo, preservando o Plano anterior fora da leitura de Plano vigente.
 
