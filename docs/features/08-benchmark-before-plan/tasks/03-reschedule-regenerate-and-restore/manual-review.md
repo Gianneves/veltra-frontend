@@ -76,4 +76,14 @@ Status: roteiro registrado; execução manual fica para o ambiente com os servid
   escopo por `id + userId`, `POST /training-plans/regenerate` recebe `RegeneratePlanDto` com corpo
   desconhecido recusado pelo `ValidationPipe`, e `PUT .../sessions/:sessionId` mantém
   `UpdateTrainingSessionDto`.
-- Verificação completa: a registrar após execução.
+- Specs tocados: `npx jest src/goals/goals.service.spec.ts
+  src/goals/goals.controller.spec.ts
+  src/training-plans/training-plans.service.spec.ts --runInBand` — 3 suítes/161 testes
+  verdes, cobrindo remarcação sem duplicar, novo ciclo/histórico `superseded`, exclusão e
+  restauração, `benchmark_failed`/retry, trava `plan-cycle:attempt:<goalId>` (inclusive falha,
+  ocupada e Redis fora), `404 GOAL_NOT_FOUND`, `400 GOAL_NOT_RETRYABLE` e escopo por usuário.
+- Verificação completa: backend com 40 suítes/535 testes verdes ignorando as 3 suítes de DI
+  conhecidas (`auth.service.spec`, `auth.controller.spec`, `users.service.spec`); `npx eslint` nos
+  7 arquivos TS alterados com 0 erros (78 avisos `no-unsafe-argument` dos dublês de spec);
+  `npm run build` verde; frontend com `npx tsc --noEmit` verde e `npm run build` verde em cópia
+  em `/tmp/opencode/veltra-frontend-build` com `node_modules` simbólico.
