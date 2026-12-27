@@ -1,7 +1,7 @@
 # Spec — Goal benchmark clarity
 
 > **Status:** pronto
-> **Funcionalidade:** `F10`
+> **Funcionalidade:** `F16`
 > **PRD:** [prd.md](./prd.md)
 > **Roadmap:** [docs/roadmap.md](../../roadmap.md)
 > **HLD:** [docs/hld.md](../../hld.md)
@@ -198,7 +198,7 @@ ADR-0002, ADR-0003, ADR-0005.
 | `src/components/ui/proposal-card.tsx` | existe | Sem alteração de código; herda o rótulo de `training-display.ts` no diff de propostas | `§17.5` |
 | `src/app/(authenticated)/layout.tsx`, `src/app/(authenticated)/coach/chat/page.tsx` | existe | Sem alteração; chat, notificações e atalho ficam como estão | `§17.1`, `§17.4` |
 
-Documentos atualizados no mesmo delta, marcados `(F10, planejado)` até a implementação:
+Documentos atualizados no mesmo delta, marcados `(F16, planejado)` até a implementação:
 `docs/lld.md` (`§8.15`, `§8.17`, `§17.5`, `§17.6`, `§20`), `docs/hld.md` (`§5.1`, `§5.2`, `§6.13`,
 `§11`) e `docs/design-system.md` (rótulo de `benchmark`).
 
@@ -243,7 +243,7 @@ Nenhuma máquina de estados muda e não há transição nova para diagramar. O c
 `LLD §8.17 — Ciclo de benchmark antes do Plano` e no PRD da F08 continua idêntico; a tabela abaixo
 resume o que permanece de cada dono e onde esta funcionalidade só troca o texto:
 
-| Regra/estado | Dono | Tratamento na F10 |
+| Regra/estado | Dono | Tratamento na F16 |
 |---|---|---|
 | Meta nova/edição/regeneração em espera (`pending_benchmark`) | `LLD §8.17`, `§9` | Textos de espera, campo do dia, botão e diálogo; nenhuma mudança de fluxo |
 | Falha ao gerar o teste (`benchmark_failed`) e retry | `LLD §8.17`, `§9` | Textos de erro e retry; mesmo estado, mesma rota e mesma trava |
@@ -323,7 +323,7 @@ fica sem teste automatizado novo (`LLD §18.3`).
 - `ActivityMatcherService` anexa a nota nova quando a Atividade não tem trecho de 3 km
   identificável, mantém o pareamento e não gera Plano; quando uma Atividade corrigida tem sucesso,
   grava o Benchmark verificado, limpa a nota nova e também a nota anterior (sessões criadas antes
-  da F10), e dispara o Plano; a mensagem de `ACTIVITY_BEFORE_BENCHMARK` usa "teste de 3 km".
+  da F16), e dispara o Plano; a mensagem de `ACTIVITY_BEFORE_BENCHMARK` usa "teste de 3 km".
 - A mensagem de `AGE_POLICY` ao tentar criar plano pendente abaixo de 12 anos usa "teste de 3 km";
   o fluxo normal abaixo de 12 continua gerando o Plano conservador direto.
 - A constante de evidência insuficiente da Calibração usa "teste de 3 km"; a mensagem do Plano novo
@@ -408,7 +408,7 @@ containers sem pedido explícito (`AGENTS.md`).
 ### Riscos
 
 - **Textos antigos e resumo de IA.** Por decisão de escopo, notas/`coachNotes` já gravados antes da
-  F10 e o resumo gerado pela IA quando o coach está disponível não são reescritos; eles podem
+  F16 e o resumo gerado pela IA quando o coach está disponível não são reescritos; eles podem
   continuar usando "Sessão de benchmark"/"Benchmark de 3 km" em dados antigos ou em texto gerado.
   O fallback fixo e os fluxos novos usam a linguagem de teste de 3 km. A limitação fica registrada
   no `LLD §20` e não é uma regressão das regras.
@@ -419,7 +419,7 @@ containers sem pedido explícito (`AGENTS.md`).
   escopo além de texto.
 - **Limpeza da nota de repetição em sessões anteriores.** `ActivityMatcherService` precisa
   reconhecer a nota anterior além da nova ao remover a nota no sucesso; sem isso, uma sessão criada
-  antes da F10 poderia ficar com o texto antigo depois de um pareamento corrigido. Os dois textos
+  antes da F16 poderia ficar com o texto antigo depois de um pareamento corrigido. Os dois textos
   são constantes e o spec existente prova a remoção.
 - **Idade indefinida na Avaliação do coach.** `GoalsService.assess` usa a mesma regra de menor de
   12 anos do serviço; sem data de nascimento/idade disponível, cai no fallback adulto, como o
@@ -449,8 +449,8 @@ como no PRD e no `product brief`:
 
 ### Documentos atualizados antes da spec
 
-O HLD, o LLD e o design system receberam o delta planejado da F10 nesta mesma alteração, marcado
-`(F10, planejado)`: `HLD §5.1`, `§5.2`, `§6.13` e `§11`; `LLD §8.15`, `§8.17`, `§17.5`, `§17.6` e
+O HLD, o LLD e o design system receberam o delta planejado da F16 nesta mesma alteração, marcado
+`(F16, planejado)`: `HLD §5.1`, `§5.2`, `§6.13` e `§11`; `LLD §8.15`, `§8.17`, `§17.5`, `§17.6` e
 `§20`; `docs/design-system.md` (rótulo de `benchmark` em `training-display.ts`). Na implementação,
-remover o marcador `(F10, planejado)` e completar o as-built. Nenhuma ADR nova é necessária; a
+remover o marcador `(F16, planejado)` e completar o as-built. Nenhuma ADR nova é necessária; a
 funcionalidade não muda arquitetura, contrato, dados nem metodologia.

@@ -1,7 +1,7 @@
 # PRD — Goal benchmark clarity
 
 > **Status:** rascunho
-> **Funcionalidade:** `F10`
+> **Funcionalidade:** `F16`
 > **Roadmap:** [docs/roadmap.md](../../roadmap.md)
 > **Product brief:** [docs/product-brief.md](../../product-brief.md)
 > **Glossário:** [GLOSSARY.md](../../../GLOSSARY.md)
