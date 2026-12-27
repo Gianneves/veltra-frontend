@@ -1,6 +1,6 @@
 # 02: Medidas corporais no contexto do coach e do Balanço semanal
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** fazer o chat do coach e o **Balanço semanal** receberem o snapshot das **Medidas corporais** do atleta (atual + últimos 20 registros, só com consentimento) como contexto, com regra de prompt que impede diagnóstico/classificação por peso/IMC e com o snapshot incluído no hash do Balanço, sem criar tarefa de IA, tipo de proposta ou regra automática.
 
