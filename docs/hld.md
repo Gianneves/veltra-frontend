@@ -150,11 +150,11 @@ Componentes transversais:
 | `strava` | Cliente da API do Strava e subscriptions de webhook. | Strava |
 | `strava-webhook` | Fila Redis, processamento de eventos, resync manual e rotação de token. | Redis, Strava, Activities, Training Plans, Insights |
 | `training-plans` | Geração e edição de planos, pareamento de atividades, ajuste de volume, Sessão de benchmark e Calibração do plano (F07); plano pendente de benchmark, leitura filtrada da espera e trava de início do ciclo (F08-T01, entregue); pareamento por `plan.createdAt`, geração pós-benchmark sem benchmark na semana 1, histórico `superseded`, remoção do pendente, `plan_failed`/retry de `plan_failed` e trava na geração/retry (F08-T02, entregue); remarcação do pendente, edição/regeneração com novo ciclo e histórico, exclusão com restauração, retry de `benchmark_failed` e trava do ciclo (F08-T03, entregue); exceção abaixo de 12 anos com Plano conservador direto, composição por idade (4,5 km para 12–13) e evidência da Calibração de plano novo exigindo duas sessões do plano (F08-T04, entregue). | Activities, Goals, AI |
-| `strength-workouts` (F10-T01, backend entregue) | CRUD do Treino de força por data, validação de data/nomes/limites, um treino por data com colisão devolvendo `workoutId`, conclusão manual idempotente, cópia independente, exclusão em cascata, histórico derivado dos três últimos registros concluídos por exercício e leituras `findInDateRange`/`findForCoach` para Balanço e chat; o consumo pelo Balanço/chat e as telas seguem nas tarefas 02–04. | — (banco) |
+| `strength-workouts` (F10-T01, backend entregue) | CRUD do Treino de força por data, validação de data/nomes/limites, um treino por data com colisão devolvendo `workoutId`, conclusão manual idempotente, cópia independente, exclusão em cascata, histórico derivado dos três últimos registros concluídos por exercício e leituras `findInDateRange`/`findForCoach` para Balanço e chat; o consumo pelo Balanço/chat foi entregue na F10-T02 e as telas e o bloco do dia do Plano seguem nas tarefas 03–04. | — (banco) |
 | `goals` | CRUD de metas, milestones, regeneração do plano, Avaliação do coach (F07); dia da Sessão de benchmark, estados do ciclo, criação em `pending_benchmark`/`benchmark_failed` e validação do dia (F08-T01, entregue); `POST /goals/:id/retry` de `plan_failed` (F08-T02, entregue); retry de `benchmark_failed`, remarcação/novo ciclo na edição e restauração da Meta anterior ao excluir a Meta nova em espera (F08-T03, entregue); exceção abaixo de 12 anos com `benchmarkDate` opcional/ignorado e Plano conservador direto (F08-T04, entregue). | Training Plans, AI |
 | `insights` | Insight por atividade, feed e aderência. | AI, Training Plans, Goals |
-| `coach` | Conversas, contexto do atleta, streaming e validação de propostas; o contexto inclui Treinos de força da janela recente (F10, planejado), sem proposta de treino de força. | AI, Training Plans, Strength Workouts, Health |
-| `weekly-reviews` | Balanço semanal por semana do plano: estados, contexto, geração na leitura e métricas; planejado e cumprido incluem os Treinos de força da semana do Plano vigente (F10, planejado). | Training Plans, Strength Workouts, Activities, Goals, Achievements, Health, AI, Redis |
+| `coach` | Conversas, contexto do atleta, streaming e validação de propostas; o contexto inclui Treinos de força da janela recente (F10-T02, entregue), sem proposta de treino de força. | AI, Training Plans, Strength Workouts, Health |
+| `weekly-reviews` | Balanço semanal por semana do plano: estados, contexto, geração na leitura e métricas; planejado e cumprido incluem os Treinos de força da semana do Plano vigente (F10-T02, entregue). | Training Plans, Strength Workouts, Activities, Goals, Achievements, Health, AI, Redis |
 | `coach-updates` (F09) | Novidade do coach: versões vistas de Balanço semanal e Insight, corte do primeiro acesso e rotas do indicador. | — (banco) |
 | `analytics` | Estatísticas da semana atual. | Activities |
 | `achievements` | Troféus, melhores esforços e previsões. | Activities |
@@ -453,15 +453,18 @@ na T05.
    na primeira semana; o teste feito antes do Plano não conta (F08-T04, entregue). Planos já
    existentes não mudam e não recebem benchmark retroativo.
 
-### 6.14 Treino de força (F10 — backend entregue na T01; telas, Plano e contexto nas T02–T04)
+### 6.14 Treino de força (F10 — backend e contexto do coach/Balanço entregues na T01–T02; telas e Plano nas T03–T04)
 
 A F10-T01 entregou o backend do Treino de força: as tabelas `strength_workouts` e
 `strength_workout_exercises`, o módulo `strength-workouts` e as nove rotas autenticadas de
 `/strength-workouts` com validação, unique `(userId, date)`, colisão com `workoutId`, conclusão
 manual, cópia independente, exclusão em cascata, histórico derivado e leituras
-`findInDateRange`/`findForCoach`. As telas, o bloco do dia do Plano, a Aderência semanal e o
-contexto do coach/Balanço continuam planejados nas tarefas 02–04 da F10; os itens abaixo descrevem
-o comportamento completo da funcionalidade.
+`findInDateRange`/`findForCoach`. A F10-T02 entregou a Aderência semanal contando os Treinos de
+força da semana do Plano vigente, o contexto e o hash do Balanço semanal com `treinosDeForca`, o
+contexto do chat com os treinos de 14 dias atrás a 14 dias à frente e os prompts do chat e de
+`weekly_review` restritos a comentário em texto. As telas, o bloco do dia do Plano e o rótulo
+"Aderência" do cartão continuam planejados nas tarefas 03–04 da F10; os itens abaixo descrevem o
+comportamento completo da funcionalidade.
 
 1. O **Treino de força** é uma entidade própria ligada a uma data do atleta (`YYYY-MM-DD` local),
    não à Sessão nem ao Plano (ADR-0007); existe sem Meta ou Plano vigente e cada data tem no máximo
@@ -607,7 +610,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 ### Desempenho
 
 - Paginação de atividades.
-- Limites de contexto: 20 mensagens de histórico, 10 atividades recentes, 3 planos futuros, 5 propostas e, no chat, Treinos de força de 14 dias atrás a 14 dias à frente da data atual (F10-T02, planejado; no máximo 29 pela unicidade por data). O Balanço semanal usa só os Treinos de força da semana avaliada (no máximo 7).
+- Limites de contexto: 20 mensagens de histórico, 10 atividades recentes, 3 planos futuros, 5 propostas e, no chat, Treinos de força de 14 dias atrás a 14 dias à frente da data atual (F10-T02, entregue; no máximo 29 pela unicidade por data). O Balanço semanal usa só os Treinos de força da semana avaliada (no máximo 7).
 - Timeouts de IA: 45 s (plano e balanço semanal), 30 s (insight), 60 s (coach), 20 s (pareamento), 20 s (classificação do relato de desconforto, F06) e 20 s (resumo da Avaliação do coach, F07).
 - A primeira chamada com o fornecedor principal fora paga o timeout antes da troca; dentro do cooldown, as chamadas começam no segundo fornecedor (DeepSeek) e seguem para o OpenAI se ele falhar.
 - Teto de tokens de saída por tarefa: 300 (pareamento e classificação do relato de desconforto, F06), 500 (resumo da Avaliação do coach, F07), 700 (genérico), 900 (insight), 1.400 (coach), 2.000 (análise de plano e balanço semanal).
