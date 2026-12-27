@@ -48,13 +48,10 @@ export async function getTrainingPattern(): Promise<TrainingPattern | null> {
   }
 }
 
-export interface RegeneratePlanResult {
-  ok: boolean;
+export interface RegeneratePlanResult extends ApplySessionResult {
   regenerated?: boolean;
   weeks?: number;
   reason?: string;
-  code?: string;
-  message?: string;
 }
 
 export async function regeneratePlan(
@@ -68,15 +65,10 @@ export async function regeneratePlan(
     }>("/training-plans/regenerate", { benchmarkDate });
     return { ok: true, ...result };
   } catch (err) {
-    const failure = sessionError(
+    return sessionError(
       err,
       "Não foi possível regenerar o plano agora. Verifique se o backend está rodando.",
     );
-    return {
-      ok: false,
-      code: failure.code,
-      message: failure.message,
-    };
   }
 }
 

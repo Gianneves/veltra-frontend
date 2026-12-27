@@ -111,3 +111,51 @@ export function formatDistanceKm(meters: number, fractionDigits = 1): string {
   if (!Number.isFinite(meters)) return "0";
   return (meters / 1000).toFixed(fractionDigits);
 }
+
+export function parseDateInput(value: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(year, month - 1, day);
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return null;
+  }
+  return date;
+}
+
+export function formatDateInput(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+export function shiftDateInput(value: string, days: number): string {
+  const date = parseDateInput(value);
+  if (!date) return "";
+  date.setDate(date.getDate() + days);
+  return formatDateInput(date);
+}
+
+export function validateBenchmarkDateInput(
+  value: string,
+  targetDate: string,
+  today: string,
+): string {
+  const date = parseDateInput(value);
+  if (!value || !date) {
+    return "Informe um dia válido para a Sessão de benchmark.";
+  }
+  const todayDate = parseDateInput(today);
+  if (todayDate && date.getTime() < todayDate.getTime()) {
+    return "O dia da Sessão de benchmark precisa ser hoje ou uma data futura.";
+  }
+  const target = parseDateInput(targetDate);
+  if (target && date.getTime() >= target.getTime()) {
+    return "O dia da Sessão de benchmark precisa ser anterior à data alvo.";
+  }
+  return "";
+}

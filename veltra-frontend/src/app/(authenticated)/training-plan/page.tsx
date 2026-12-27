@@ -22,6 +22,12 @@ import {
   ChevronDown, ChevronUp, ChevronLeft, ChevronRight,
   CheckCircle2, Circle, Pencil, Check, X, RefreshCw, History, Link2, Unlink, Sparkles, AlertTriangle, Snowflake,
 } from "lucide-react";
+import {
+  formatDateInput,
+  formatPace,
+  shiftDateInput,
+  validateBenchmarkDateInput,
+} from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { HealthDisclaimer } from "@/components/ui/health-alerts";
 import { OrientationAlert } from "@/components/ui/orientation-alert";
@@ -50,64 +56,6 @@ import {
   AlertDialogAction,
   AlertDialogCancel,
 } from "@/components/ui/alert-dialog";
-
-function formatPace(secondsPerKm: number): string {
-  if (!secondsPerKm || !Number.isFinite(secondsPerKm) || secondsPerKm <= 0) {
-    return "-";
-  }
-  const total = Math.round(secondsPerKm);
-  const min = Math.floor(total / 60);
-  const sec = total % 60;
-  return `${min}:${sec.toString().padStart(2, "0")}`;
-}
-
-function parseDateInput(value: string): Date | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const date = new Date(year, month - 1, day);
-  if (
-    date.getFullYear() !== year ||
-    date.getMonth() !== month - 1 ||
-    date.getDate() !== day
-  ) {
-    return null;
-  }
-  return date;
-}
-
-function formatDateInput(date: Date): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
-
-function shiftDateInput(value: string, days: number): string {
-  const date = parseDateInput(value);
-  if (!date) return "";
-  date.setDate(date.getDate() + days);
-  return formatDateInput(date);
-}
-
-function validateRegenBenchmarkDate(
-  value: string,
-  targetDate: string,
-  today: string,
-): string {
-  const date = parseDateInput(value);
-  if (!value || !date) {
-    return "Informe um dia válido para a Sessão de benchmark.";
-  }
-  const todayDate = parseDateInput(today);
-  if (todayDate && date.getTime() < todayDate.getTime()) {
-    return "O dia da Sessão de benchmark precisa ser hoje ou uma data futura.";
-  }
-  const target = parseDateInput(targetDate);
-  if (target && date.getTime() >= target.getTime()) {
-    return "O dia da Sessão de benchmark precisa ser anterior à data alvo.";
-  }
-  return "";
-}
 
 function getCurrentWeekStart(): Date {
   const now = new Date();
@@ -699,7 +647,9 @@ function TrainingPlanContent() {
     if (!result.ok) {
       setRetryError(
         result.message ??
-          "Não foi possível tentar novamente agora. Tente novamente.",
+          (benchmarkFailed
+            ? "Não consegui gerar sua Sessão de benchmark agora. Sua Meta está salva; tente novamente."
+            : "Não consegui gerar seu Plano agora. Sua Meta e seu teste estão salvos; tente novamente."),
       );
       return;
     }
@@ -768,7 +718,7 @@ function TrainingPlanContent() {
   };
 
   const handleRegenerate = async () => {
-    const validationError = validateRegenBenchmarkDate(
+    const validationError = validateBenchmarkDateInput(
       regenBenchmarkDate,
       currentGoal?.targetDate ? currentGoal.targetDate.slice(0, 10) : "",
       formatDateInput(new Date()),
