@@ -1,6 +1,6 @@
 # 02: Treino de força no Balanço semanal e no chat
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** fazer a Aderência semanal do Balanço contar os Treinos de força da semana do Plano vigente e fazer o chat e o Balanço semanal receberem os Treinos de força no contexto do coach — só para comentário em texto, sem criar, alterar ou propor Treino de força.
 
