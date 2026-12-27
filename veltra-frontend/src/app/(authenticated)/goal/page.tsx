@@ -260,6 +260,11 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
     );
   };
 
+  const benchmarkDateOptional =
+    agePolicy?.age !== null &&
+    agePolicy?.age !== undefined &&
+    agePolicy.age < 12;
+
   const buildGoalData = (): GoalSavePayload => ({
     title,
     targetDistance,
@@ -268,7 +273,9 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
       ? new Date(`${cycleStart}T12:00:00`).toISOString()
       : null,
     discipline: discipline || title,
-    benchmarkDate: benchmarkDate || undefined,
+    ...(benchmarkDateOptional
+      ? {}
+      : { benchmarkDate: benchmarkDate || undefined }),
     targetTime: targetTime ?? null,
     longestRunDistance,
     longestRunTime,
@@ -277,13 +284,8 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
     daysPerWeek: runDays.length,
   });
 
-  const benchmarkDateOptional =
-    agePolicy?.age !== null &&
-    agePolicy?.age !== undefined &&
-    agePolicy.age < 12;
-
   const validateBenchmarkForm = () => {
-    if (benchmarkDateOptional && !benchmarkDate) return "";
+    if (benchmarkDateOptional) return "";
     if (
       goal?.status === "pending_benchmark" &&
       goal.benchmarkDate &&
@@ -792,19 +794,28 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
               </li>
               <li>Dias de treino: {runDays.length}x por semana</li>
               <li>Longão: {ALL_DAYS.find((d) => d.short === longRunDay)?.full}</li>
-              <li>
-                Sessão de benchmark:{" "}
-                {benchmarkDate
-                  ? new Date(`${benchmarkDate}T12:00:00`).toLocaleDateString("pt-BR")
-                  : "-"}
-              </li>
+              {!benchmarkDateOptional && (
+                <li>
+                  Sessão de benchmark:{" "}
+                  {benchmarkDate
+                    ? new Date(`${benchmarkDate}T12:00:00`).toLocaleDateString("pt-BR")
+                    : "-"}
+                </li>
+              )}
               {longestKm && (
                 <li>
                   Maior distância: {longestKm}km
                   {longestRunTime ? ` em ${formatDuration(longestHours, longestMin)}` : ""}
                 </li>
               )}
-              <li>A Sessão de benchmark será criada antes do Plano</li>
+              {benchmarkDateOptional ? (
+                <li>
+                  Como sua idade não permite a Sessão de benchmark, seu Plano
+                  será gerado com a base conservadora da sua faixa de idade.
+                </li>
+              ) : (
+                <li>A Sessão de benchmark será criada antes do Plano</li>
+              )}
             </ul>
           </div>
 
