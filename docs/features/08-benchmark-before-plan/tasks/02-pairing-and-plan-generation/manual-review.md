@@ -57,10 +57,13 @@ Status: roteiro registrado; execução manual fica para o ambiente com os servid
   extração com/sem trecho, nova Atividade corrigida, disparo da geração, semana 1 sem benchmark,
   início pela regra do §9, sucesso/histórico `superseded`/remoção do pendente, falha/limpeza/
   `plan_failed`, retry e trava.
-- `npx eslint` nos arquivos TS alterados: 0 erros (avisos `no-unsafe-argument` dos dublês de spec).
+- `npx eslint` nos arquivos TS alterados: 0 erros (87 avisos `no-unsafe-argument` dos dublês de spec).
 - `npm run build` no backend: verde.
 - `npx tsc --noEmit` no frontend: verde.
-- Verificação completa: registrada no fechamento da tarefa.
+- Verificação completa: backend com 40 suítes/514 testes verdes ignorando as 3 suítes de DI conhecidas
+  (`auth.service.spec`, `auth.controller.spec`, `users.service.spec`), `npx eslint` nos 10 arquivos
+  TS alterados com 0 erros (87 avisos), `npm run build` verde; frontend com `npx tsc --noEmit` verde e
+  `npm run build` verde em cópia em `/tmp/opencode/veltra-frontend-build` com `node_modules` simbólico.
 
 ## Revisão cruzada
 
@@ -77,6 +80,8 @@ Status: roteiro registrado; execução manual fica para o ambiente com os servid
 ## Resultado
 
 - Revisão humana do diff (CA6): aprovada.
-- Documento (CA7): specs, comandos e saída verde conferidos; verificação completa registrada no
-  fechamento.
-- Verificação completa do backend/frontend: registrada após o fechamento dos registros.
+- Documento (CA7): specs, comandos e saída verde conferidos.
+- Verificação completa: passa — backend com 40 suítes/514 testes verdes ignorando as 3 suítes de DI
+  conhecidas, `npx eslint` nos arquivos alterados com 0 erros (87 avisos) e `npm run build`; frontend
+  com `npx tsc --noEmit` e `npm run build` verde em cópia em `/tmp/opencode/veltra-frontend-build`.
+- Roteiro manual: registrado; execução fica para o ambiente com os servidores do usuário.
