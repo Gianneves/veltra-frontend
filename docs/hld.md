@@ -56,7 +56,7 @@ O produto é dividido em duas aplicações:
 |---|---|
 | **Atleta** | Autentica com Strava, configura meta/perfil, consulta plano, atividades, análises, conquistas e conversa com o coach. |
 | **Strava** | Provedor de OAuth, origem das atividades e emissor de webhooks. |
-| **Coach IA (OpenAI)** | Gera insights, análises de plano e respostas do chat. Não persiste dados por conta própria. |
+| **Coach IA (OpenCode Go, DeepSeek, OpenAI)** | Gera insights, análises de plano, respostas do chat e embeddings. Não persiste dados por conta própria. |
 | **Operador/dev** | Mantém os serviços, containers e documentação. |
 
 ---
@@ -71,8 +71,9 @@ flowchart LR
   B -->|sessão, cache, fila| R[(Redis)]
   B -->|OAuth / REST| S[Strava]
   S -->|Webhook| B
-  B -->|LangChain| O[OpenAI<br/>principal: roteamento cheap/premium + embeddings]
-  B -->|LangChain| O2[DeepSeek<br/>alternativo de texto, sem embeddings]
+  B -->|LangChain| O[OpenCode Go<br/>principal: DeepSeek V4.1 Flash + embeddings]
+  B -->|LangChain| O2[DeepSeek<br/>segundo: texto, sem embeddings]
+  B -->|LangChain| O3[OpenAI<br/>último: texto cheap/premium + embeddings]
   B -->|Swagger /api-doc| D[Documentação da API]
 ```
 
@@ -84,7 +85,7 @@ flowchart LR
 | **Borda HTTP** | Controllers NestJS, DTOs com `class-validator`, `ValidationPipe`, CORS, cookies e rate limiting. |
 | **Domínio** | Services por módulo (planos, metas, insights, coach, saúde, conquistas, analytics). |
 | **Persistência** | Entidades TypeORM, repositórios e transações. |
-| **Integrações** | Strava (OAuth, API, webhook), OpenAI/LangChain (fornecedor principal de IA), DeepSeek (alternativo de texto), Redis. |
+| **Integrações** | Strava (OAuth, API, webhook), OpenCode Go/LangChain (fornecedor principal de IA e embeddings), DeepSeek (segundo fornecedor de texto), OpenAI (último fornecedor de texto e embeddings), Redis. |
 | **Assíncrono** | Worker interno do webhook Strava consumindo fila Redis. |
 
 ### Princípios arquiteturais
@@ -108,12 +109,12 @@ flowchart LR
 | Login | `/login` | Entrada com Strava. |
 | Dashboard | `/dashboard` | Resumo semanal, progresso, próximo treino, alertas de saúde, últimas corridas, atalho para o balanço semanal mais recente e Calibração do plano enquanto for a mais recente. |
 | Perfil | `/profile` | Data de nascimento, consentimento de saúde e política de idade. |
-| Plano de treino | `/training-plan` | Semanas, sessões, edição, vínculo manual, regeneração, avisos de idade, balanço semanal da semana expandida, alerta de orientação com relato ao coach e Calibração do plano na semana 1; aviso fixo de espera e Sessão de benchmark pendente na lista existente (F08-T01, entregue); candidatos pós-geração por `plan.createdAt`, erro de vínculo e erro/retry do Plano em `plan_failed` (F08-T02, entregue); diálogo de regeneração com `benchmarkDate`, erro e retry da Sessão de benchmark (`benchmark_failed`) e recarga de Meta/planos (F08-T03, entregue). |
+| Plano de treino | `/training-plan` | Semanas, sessões, edição, vínculo manual, regeneração, avisos de idade, balanço semanal da semana expandida, alerta de orientação com relato ao coach e Calibração do plano na semana 1; aviso fixo de espera e Sessão de benchmark pendente na lista existente (F08-T01, entregue); candidatos pós-geração por `plan.createdAt`, erro de vínculo e erro/retry do Plano em `plan_failed` (F08-T02, entregue); diálogo de regeneração com `benchmarkDate`, erro e retry da Sessão de benchmark (`benchmark_failed`) e recarga de Meta/planos (F08-T03, entregue); dia opcional/ignorado no diálogo de regeneração abaixo de 12 anos, composição 4,5 km com "Sem pace prescrito" entre 12 e 13 e texto ajustado da Calibração no plano novo (F08-T04, entregue). |
 | Atividades | `/activities` | Lista paginada, filtros por período/ano e agrupamento por mês. |
 | Detalhe da atividade | `/activities/[id]` | Métricas, voltas, insight do coach, alertas de saúde e alerta de orientação. |
 | Análises | `/analytics` | Cards de distância, ritmo, zonas de FC e elevação. |
 | Comparação | `/comparison` | Comparação lado a lado de duas corridas. |
-| Meta | `/goal` | Criação/edição de meta, Avaliação do coach antes de gerar o plano, benchmark de 3 km legado, dia da Sessão de benchmark no formulário sem o tempo de 3 km declarado (F08-T01, entregue), edição em espera sem revalidar o dia salvo e releitura de metas após exclusão para mostrar a Meta anterior restaurada (F08-T03, entregue), dias de treino e milestones. |
+| Meta | `/goal` | Criação/edição de meta, Avaliação do coach antes de gerar o plano, benchmark de 3 km legado, dia da Sessão de benchmark no formulário sem o tempo de 3 km declarado (F08-T01, entregue), edição em espera sem revalidar o dia salvo e releitura de metas após exclusão para mostrar a Meta anterior restaurada (F08-T03, entregue), dia opcional/ignorado e resumo conservador abaixo de 12 anos (F08-T04, entregue), dias de treino e milestones. |
 | Conquistas | `/achievements` | Troféus, melhores tempos e previsões. |
 | Coach — insights | `/coach/insights` | Feed de insights com filtro de aderência. |
 | Coach — chat | `/coach/chat` | Conversa com streaming, histórico e aplicação de propostas. |
@@ -137,8 +138,8 @@ Componentes transversais:
 | `activities` | Persistência, listagem, filtros, detalhe e upsert de corridas. | Insights, AI |
 | `strava` | Cliente da API do Strava e subscriptions de webhook. | Strava |
 | `strava-webhook` | Fila Redis, processamento de eventos, resync manual e rotação de token. | Redis, Strava, Activities, Training Plans, Insights |
-| `training-plans` | Geração e edição de planos, pareamento de atividades, ajuste de volume, Sessão de benchmark e Calibração do plano (F07); plano pendente de benchmark, leitura filtrada da espera e trava de início do ciclo (F08-T01, entregue); pareamento por `plan.createdAt`, geração pós-benchmark sem benchmark na semana 1, histórico `superseded`, remoção do pendente, `plan_failed`/retry de `plan_failed` e trava na geração/retry (F08-T02, entregue); remarcação do pendente, edição/regeneração com novo ciclo e histórico, exclusão com restauração, retry de `benchmark_failed` e trava do ciclo (F08-T03, entregue); composição por idade (F08-T04, planejado). | Activities, Goals, AI |
-| `goals` | CRUD de metas, milestones, regeneração do plano, Avaliação do coach (F07); dia da Sessão de benchmark, estados do ciclo, criação em `pending_benchmark`/`benchmark_failed` e validação do dia (F08-T01, entregue); `POST /goals/:id/retry` de `plan_failed` (F08-T02, entregue); retry de `benchmark_failed`, remarcação/novo ciclo na edição e restauração da Meta anterior ao excluir a Meta nova em espera (F08-T03, entregue). | Training Plans, AI |
+| `training-plans` | Geração e edição de planos, pareamento de atividades, ajuste de volume, Sessão de benchmark e Calibração do plano (F07); plano pendente de benchmark, leitura filtrada da espera e trava de início do ciclo (F08-T01, entregue); pareamento por `plan.createdAt`, geração pós-benchmark sem benchmark na semana 1, histórico `superseded`, remoção do pendente, `plan_failed`/retry de `plan_failed` e trava na geração/retry (F08-T02, entregue); remarcação do pendente, edição/regeneração com novo ciclo e histórico, exclusão com restauração, retry de `benchmark_failed` e trava do ciclo (F08-T03, entregue); exceção abaixo de 12 anos com Plano conservador direto, composição por idade (4,5 km para 12–13) e evidência da Calibração de plano novo exigindo duas sessões do plano (F08-T04, entregue). | Activities, Goals, AI |
+| `goals` | CRUD de metas, milestones, regeneração do plano, Avaliação do coach (F07); dia da Sessão de benchmark, estados do ciclo, criação em `pending_benchmark`/`benchmark_failed` e validação do dia (F08-T01, entregue); `POST /goals/:id/retry` de `plan_failed` (F08-T02, entregue); retry de `benchmark_failed`, remarcação/novo ciclo na edição e restauração da Meta anterior ao excluir a Meta nova em espera (F08-T03, entregue); exceção abaixo de 12 anos com `benchmarkDate` opcional/ignorado e Plano conservador direto (F08-T04, entregue). | Training Plans, AI |
 | `insights` | Insight por atividade, feed e aderência. | AI, Training Plans, Goals |
 | `coach` | Conversas, contexto do atleta, streaming e validação de propostas. | AI, Training Plans, Health |
 | `weekly-reviews` | Balanço semanal por semana do plano: estados, contexto, geração na leitura e métricas. | Training Plans, Activities, Goals, Achievements, Health, AI, Redis |
@@ -147,7 +148,7 @@ Componentes transversais:
 | `achievements` | Troféus, melhores esforços e previsões. | Activities |
 | `health` | Alertas e políticas de segurança por idade. | Activities, Users |
 | `health-guidance` (F06) | Relato de desconforto, classificação de risco, orientação de segurança, propostas de ajuste com decisão, congelamento da progressão, sessão de retorno e acompanhamento da sessão concluída entregues. | Coach, Training Plans, AI, Redis |
-| `ai` | Prompts, porta de fornecedor, roteamento de modelos, chamada do OpenAI com o DeepSeek como alternativa, estado do failover, limites de tokens e parsing. | OpenAI, DeepSeek, Redis |
+| `ai` | Prompts, porta de fornecedor, roteamento de modelos, cadeia OpenCode Go → DeepSeek → OpenAI, porta de embeddings, estado do failover, limites de tokens e parsing. | OpenCode Go, DeepSeek, OpenAI, Redis |
 | `redis` | Wrapper de cache, locks e filas. | Redis |
 
 ---
@@ -221,8 +222,11 @@ espera sem duplicar, o novo ciclo por edição de Meta `active`/`benchmark_faile
 `POST /training-plans/regenerate` com `{ benchmarkDate }` (planos `plan` da mesma Meta marcados
 `supersededAt`, falha `benchmark_failed` sem parcial) e a restauração da Meta/Plano anteriores ao
 excluir a Meta nova em espera; o retry e o teste verificados anteriores ficam no histórico até o novo
-teste sobrescrever. Ficam planejados para a F08-T04 a exceção abaixo de 12 anos, a composição de 4,5
-km e a regra nova da Calibração. Planos já existentes não mudam (LLD §8.17).
+teste sobrescrever. A F08-T04 entregou a exceção abaixo de 12 anos (`benchmarkDate` opcional/ignorado,
+Plano conservador direto sem Melhores tempos recentes nem Benchmark verificado, `plan_failed`/retry),
+a composição de 4,5 km entre 12 e 13 anos no plano pendente e a Calibração de plano novo exigindo
+duas sessões não-descanso concluídas na semana 1, sem contar o teste pré-Plano e com texto ajustado.
+Planos já existentes não mudam (LLD §8.17).
 
 ### 6.4 Insight por corrida
 
@@ -254,21 +258,17 @@ km e a regra nova da Calibração. Planos já existentes não mudam (LLD §8.17)
 
 ### 6.7 Roteamento de modelos de IA
 
-- Cada chamada declara uma tarefa (`activity_match`, `activity_insight`, `plan_review`, `weekly_review`, `coach_reply`, `generic`).
-- O `AiModelRouter` decide entre tier **cheap** (`gpt-4o-mini` por padrão) e **premium** (`gpt-4o` por padrão) por heurísticas determinísticas, sem chamada extra à IA.
-- Regras:
-  - pareamento de atividade e prompts genéricos → cheap;
-  - análise de plano → premium (JSON multi-semana persistido no plano);
-  - balanço semanal → premium (leitura sobre a semana do plano e o histórico);
-  - insight de corrida → premium quando há sinal de saúde ou contexto > 6.000 caracteres;
-  - chat do coach → premium quando há sinal de saúde, intenção de mudar o plano, contexto > 8.000 caracteres ou histórico > 12 mensagens.
-- Se o tier cheap devolver conteúdo que não passa no parsing, a chamada é repetida uma vez no premium (`OPENAI_MODEL_ESCALATION`, padrão ligado) — só no fornecedor principal, que é o único com tier.
-- Fornecedor: toda chamada de texto começa no OpenAI (principal) e troca para o DeepSeek (alternativo) quando a falha é de transporte, timeout, HTTP `401`, `402`, `403`, `429` ou `5xx`, ou resposta vazia em chamada sem streaming. Falha de parsing e HTTP fora dessa lista não trocam de fornecedor.
-- Indisponibilidade: depois da falha que troca, o principal fica marcado por `AI_FAILOVER_COOLDOWN_SECONDS` (padrão 60 s) e as chamadas seguintes vão direto ao alternativo; vencido o prazo, a chamada seguinte sonda o OpenAI e, se ele responder, a marca é apagada e o atendimento volta sozinho. Se o alternativo também falhar, a chamada devolve o erro que o fluxo já trata e a marca é apagada.
-- Degradação: com o Redis fora, a marca é ignorada e o OpenAI é tentado a cada chamada; sem `OPENAI_API_KEY`, o DeepSeek atende desde a primeira chamada; sem nenhuma das duas, o fluxo segue sem IA.
-- O DeepSeek usa um modelo único (`DEEPSEEK_MODEL`, padrão `deepseek-chat`) em `https://api.deepseek.com`, sem tier, sem metadado de uso no streaming e sem embeddings — o vetor da corrida continua só no OpenAI.
-- Cada tarefa tem teto de tokens de saída; o uso retornado pelo fornecedor é registrado em log com quem atendeu (`[ai] task=... tier=... model=... provider=... usage=...`).
-- Modos: `OPENAI_MODEL_ROUTING=auto|cheap|premium` (padrão `auto`). Nomes dos modelos vêm de `OPENAI_MODEL_CHEAP` e `OPENAI_MODEL_PREMIUM`.
+- Cada chamada declara uma tarefa (`activity_match`, `activity_insight`, `plan_review`, `weekly_review`, `coach_reply`, `goal_assessment`, `health_guidance`, `generic`).
+- A chamada de texto começa pelo **OpenCode Go** (principal), com um modelo único configurável (`OPENCODE_GO_MODEL`, padrão `deepseek-v4.1-flash`) em `https://opencode.ai/inference/go/openai/v1`. O `AiModelRouter` continua decidindo o tier **cheap** (`gpt-4o-mini`) ou **premium** (`gpt-4o`) por heurísticas determinísticas; esse tier vale para o OpenAI e para o log, e o OpenCode Go não tem escalonamento.
+- Cadeia de fallback: **OpenCode Go → DeepSeek → OpenAI**. O DeepSeek usa um modelo único (`DEEPSEEK_MODEL`, padrão `deepseek-chat`) em `https://api.deepseek.com`, sem tier e sem metadado de uso no streaming. O OpenAI usa o roteamento cheap/premium (`OPENAI_MODEL_ROUTING=auto|cheap|premium`, `OPENAI_MODEL_CHEAP`, `OPENAI_MODEL_PREMIUM`).
+- Regras de roteamento do tier: pareamento de atividade e prompts genéricos → cheap; análise de plano, balanço semanal, `health_guidance` e `goal_assessment` → premium; insight de corrida → premium quando há sinal de saúde ou contexto > 6.000 caracteres; chat do coach → premium quando há sinal de saúde, intenção de mudar o plano, contexto > 8.000 caracteres ou histórico > 12 mensagens.
+- Se o tier cheap devolver conteúdo que não passa no parsing, a chamada é repetida uma vez no premium (`OPENAI_MODEL_ESCALATION`, padrão ligado) — só quando o OpenAI atende e `canEscalate` responde verdadeiro; o OpenCode Go e o DeepSeek têm modelo único e não escalam.
+- Fornecedor: a chamada começa no primeiro fornecedor configurado e só passa para o próximo quando a falha é de transporte, timeout, HTTP `401`, `402`, `403`, `429` ou `5xx`, ou resposta vazia em chamada sem streaming. Falha de parsing e HTTP fora dessa lista não trocam de fornecedor. Se o principal (OpenCode Go) falhar e houver alternativo configurado, ele é marcado como indisponível; o DeepSeek é tentado em seguida e o OpenAI é o último, inclusive quando o OpenCode Go ou o DeepSeek estão sem chave ou saldo.
+- Indisponibilidade: depois da falha que troca, o principal fica marcado em `ai:provider:primary:down` por `AI_FAILOVER_COOLDOWN_SECONDS` (padrão 60 s) e as chamadas seguintes começam pelo DeepSeek; se o DeepSeek também falhar, tentam o OpenAI. Vencido o prazo, a chamada seguinte sonda o OpenCode Go e, se ele responder, a marca é apagada e o atendimento volta sozinho. Se todos os fornecedores falharem, a chamada devolve o erro que o fluxo já trata e a marca é apagada para a próxima tentativa começar pelo principal.
+- Degradação: com o Redis fora, a marca é ignorada e o OpenCode Go é tentado a cada chamada; sem `OPENCODE_GO_API_KEY`, o DeepSeek atende desde a primeira chamada; sem DeepSeek, o OpenAI; sem nenhum dos três, o fluxo segue sem IA.
+- Embeddings: há uma porta própria (`EmbeddingProvider`) com adaptadores; o OpenCode Go usa `https://opencode.ai/inference/go/openai/v1` e o modelo `OPENCODE_GO_EMBEDDING_MODEL` (padrão `text-embedding-3-small`), caindo para o OpenAI com o mesmo `text-embedding-3-small` se ele falhar. O DeepSeek não oferece embedding. Falha dos dois não interrompe o fluxo da corrida; o embedding não é gerado e o erro vai para log.
+- Cada tarefa tem teto de tokens de saída; o uso retornado pelo fornecedor é registrado em log com quem atendeu (`[ai] task=... tier=... model=... provider=... usage=...`), e o aviso único do chat aparece quando a resposta vem de um fornecedor que não o principal.
+- Modos: `OPENAI_MODEL_ROUTING=auto|cheap|premium` (padrão `auto`). Nomes dos modelos vêm de `OPENCODE_GO_MODEL`, `DEEPSEEK_MODEL`, `OPENAI_MODEL_CHEAP` e `OPENAI_MODEL_PREMIUM`. O `OPENCODE_GO_EMBEDDING_MODEL` deve permanecer compatível com `text-embedding-3-small` para o fallback do OpenAI não misturar espaços vetoriais.
 
 ### 6.8 Saúde e segurança
 
@@ -405,7 +405,7 @@ na T05.
    `POST` sem nova consulta. Não há cron, push nem notificação fora do produto, e o atalho não
    altera plano, propostas, Balanço ou Insight.
 
-### 6.13 Sessão de benchmark antes do Plano (F08 — T01/T02/T03 entregues; T04 planejada)
+### 6.13 Sessão de benchmark antes do Plano (F08 — T01/T02/T03/T04 entregues)
 
 1. O formulário de Meta nova/edição informa o dia da Sessão de benchmark e não pede tempo de 3 km
    declarado (F08-T01, entregue); o diálogo de regeneração explícita também pede o dia (`benchmarkDate`)
@@ -421,7 +421,7 @@ na T05.
    anterior sozinho; excluir a Meta nova antes do teste remove só ela e o pendente, devolvendo a
    Meta/Plano anteriores como correntes/vigentes (F08-T03, entregue).
 3. A Sessão de benchmark usa a composição da F07 (6,5 km na F08-T01, entregue; 4,5 km entre 12 e 13
-   anos na F08-T04, planejado), sem pace prescrito, com orientação por esforço em pt-BR, e pode ser
+   anos na F08-T04, entregue), sem pace prescrito, com orientação por esforço em pt-BR, e pode ser
    editada e pareada como as demais. O pareamento manual aceita qualquer Atividade de corrida a
    partir do momento em que a sessão foi gerada e recusa as anteriores com
    `ACTIVITY_BEFORE_BENCHMARK`; o automático segue o matcher sem aceitar anteriores (F08-T02,
@@ -436,9 +436,9 @@ na T05.
    e volta a `pending_benchmark`, mantendo `benchmark_failed` em nova falha (F08-T03, entregue).
 5. Abaixo de 12 anos a Sessão de benchmark não é criada: a Meta gera direto o Plano conservador,
    sem Benchmark verificado; entre 12 e 13 anos a sessão usa a composição reduzida (F08-T04,
-   planejado).
+   entregue).
 6. A **Calibração do plano** de um Plano novo exige pelo menos duas sessões não-descanso concluídas
-   na primeira semana; o teste feito antes do Plano não conta (F08-T04, planejado). Planos já
+   na primeira semana; o teste feito antes do Plano não conta (F08-T04, entregue). Planos já
    existentes não mudam e não recebem benchmark retroativo.
 
 ---
@@ -470,9 +470,9 @@ erDiagram
 | `users` | Atleta, tokens Strava, nascimento, consentimento e corte do primeiro acesso ao atalho do coach (F09). | `id` UUID v7; `stravaId` único |
 | `activities` | Corrida importada do Strava, incluindo voltas e embedding. | `id` UUID v7; `activityStravaId` único |
 | `insights` | Insight da IA por atividade (1:1). | `activityId` único |
-| `goals` | Meta ativa com distância, data, benchmark, preferências e, na F08-T01/T02 (entregues), dia da Sessão de benchmark (`benchmarkDate`), `benchmarkBeforePlan`, estado do ciclo e retry de `plan_failed`. | `id` UUID v7 |
+| `goals` | Meta ativa com distância, data, benchmark, preferências e, na F08-T01/T02/T03/T04 (entregues), dia da Sessão de benchmark (`benchmarkDate`), `benchmarkBeforePlan`, estado do ciclo e retry de `plan_failed`/`benchmark_failed`. | `id` UUID v7 |
 | `milestones` | Marcos de 25%, 50% e 75% da meta. | `id` UUID v7 |
-| `training_plans` | Plano de uma semana; na F08-T01/T02 (entregues), também o plano pendente de uma Sessão de benchmark (`kind = "benchmark"`) e a coluna `supersededAt` marcada no histórico no sucesso da geração pós-benchmark. | `id` UUID v7; `userId`, `goalId` |
+| `training_plans` | Plano de uma semana; na F08-T01/T02/T03/T04 (entregues), também o plano pendente de uma Sessão de benchmark (`kind = "benchmark"`) e a coluna `supersededAt` marcada no histórico no sucesso da geração/regeneração. | `id` UUID v7; `userId`, `goalId` |
 | `training_sessions` | Sessão de um dia do plano. | `id` UUID v7; `planId`, `activityId` |
 | `weekly_reviews` | Balanço semanal do coach para uma semana do plano. | `id` UUID v7; `planId` único; `userId`, `weekStart` |
 | `plan_calibrations` | Calibração do plano proposta após a semana 1 (F07). | `id` UUID v7; `planId` único; `userId`, `weekStart` |
@@ -494,8 +494,8 @@ Prefixo global: `/api/v1`. Swagger em `/api-doc` fora de produção. Rate limit 
 | Auth | `GET /auth/strava/connect`, `GET /auth/strava/callback`, `GET /auth/me`, `POST /auth/logout` |
 | Users | `GET /users/me`, `PATCH /users/me` |
 | Activities | `POST /activities`, `GET /activities`, `GET /activities/years`, `GET /activities/:id`, `GET /activities/:id/insight`, `POST /activities/:id/insight` |
-| Training plans | `GET /training-plans/current`, `GET /training-plans`, `GET /training-plans/pattern`, `GET /training-plans/by-week`, `POST /training-plans/regenerate` (F08-T03, entregue: recebe `benchmarkDate` para iniciar plano novo em espera), `PUT /training-plans/:planId/sessions/batch`, `PUT /training-plans/:planId/sessions/:sessionId/activity`, `PUT /training-plans/:planId/sessions/:sessionId` |
-| Goals | `GET /goals`, `GET /goals/:id`, `POST /goals`, `PUT /goals/:id`, `DELETE /goals/:id`, `POST /goals/assessment`, `POST /goals/:id/retry` (F08-T02/T03, entregue para `plan_failed` e `benchmark_failed`) |
+| Training plans | `GET /training-plans/current`, `GET /training-plans`, `GET /training-plans/pattern`, `GET /training-plans/by-week`, `POST /training-plans/regenerate` (F08-T03/T04, entregue: recebe `benchmarkDate` para iniciar plano novo em espera e ignora o dia abaixo de 12 anos), `PUT /training-plans/:planId/sessions/batch`, `PUT /training-plans/:planId/sessions/:sessionId/activity`, `PUT /training-plans/:planId/sessions/:sessionId` |
+| Goals | `GET /goals`, `GET /goals/:id`, `POST /goals`, `PUT /goals/:id`, `DELETE /goals/:id`, `POST /goals/assessment`, `POST /goals/:id/retry` (F08-T02/T03/T04, entregue para `plan_failed` e `benchmark_failed`, inclusive Plano conservador abaixo de 12 anos) |
 | Insights | `GET /insights?limit=` |
 | Analytics | `GET /analytics/weekly` |
 | Achievements | `GET /achievements` |
@@ -544,7 +544,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 - Paginação de atividades.
 - Limites de contexto: 20 mensagens de histórico, 10 atividades recentes, 3 planos futuros, 5 propostas.
 - Timeouts de IA: 45 s (plano e balanço semanal), 30 s (insight), 60 s (coach), 20 s (pareamento), 20 s (classificação do relato de desconforto, F06) e 20 s (resumo da Avaliação do coach, F07).
-- A primeira chamada com o fornecedor principal fora paga o timeout antes da troca; dentro do cooldown, as chamadas vão direto ao alternativo.
+- A primeira chamada com o fornecedor principal fora paga o timeout antes da troca; dentro do cooldown, as chamadas começam no segundo fornecedor (DeepSeek) e seguem para o OpenAI se ele falhar.
 - Teto de tokens de saída por tarefa: 300 (pareamento e classificação do relato de desconforto, F06), 500 (resumo da Avaliação do coach, F07), 700 (genérico), 900 (insight), 1.400 (coach), 2.000 (análise de plano e balanço semanal).
 - O relato de desconforto (F06) faz duas chamadas por mensagem de saúde: a classificação de risco (`premium`, 300 tokens) e a resposta do coach; não há orçamento por atleta.
 - Índices únicos em `activities.activityStravaId`, `users.stravaId` e `insights.activityId`.
@@ -554,7 +554,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 - Fila Redis com deduplicação, retentativas e lista de falhas.
 - Worker interno do webhook com lock de processamento por instância.
 - Operações em lote de sessões usando transação.
-- IA com fornecedor alternativo automático e volta ao principal depois do cooldown; o estado vive no Redis e a leitura/escrita dele degrada sem derrubar a IA.
+- IA com cadeia de fornecedores automática (OpenCode Go → DeepSeek → OpenAI) e volta ao principal depois do cooldown; o estado vive no Redis e a leitura/escrita dele degrada sem derrubar a IA. Embeddings seguem a mesma ideia em porta própria: OpenCode Go primeiro, OpenAI de fallback.
 
 ### Observabilidade
 
@@ -585,7 +585,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 | Gráficos de Análises | Distância semanal, evolução de ritmo e zonas de FC usam dados estáticos de demonstração; apenas a elevação total é calculada das atividades. |
 | Busca semântica | O embedding só é gerado no cadastro manual da atividade (`POST /activities`); importações via webhook/resync usam `upsert` e não geram embedding. Não há endpoint de busca por similaridade. |
 | Dimensão do embedding | O modelo `text-embedding-3-small` gera 1536 dimensões; a entidade declara `vector` com `length: 1563` (inconsistência a revisar). |
-| Fornecedor alternativo de IA | O DeepSeek atende texto quando o OpenAI está fora ou sem saldo, com volta automática ao principal; embeddings e busca semântica continuam só no OpenAI, e a qualidade do texto alternativo é melhor-esforço, sem métrica. |
+| Fornecedor alternativo de IA | O OpenCode Go atende texto e embeddings como principal; o DeepSeek atende texto como segundo quando o OpenCode Go está fora ou sem saldo, e o OpenAI é o último fornecedor de texto (com roteamento cheap/premium) e de embeddings (mesmo `text-embedding-3-small`); a volta ao principal é automática depois do cooldown. A qualidade dos fornecedores alternativos é melhor-esforço, sem métrica. |
 | Testes do backend | Três suítes têm falha pré-existente de DI: `auth.service.spec`, `auth.controller.spec`, `users.service.spec`. `insights.service.spec` já passa. |
 | Lint do frontend | Não há configuração de ESLint; `npm run lint` (`next lint`) fica interativo. |
 | Lint do backend | O baseline tem erros pré-existentes; o CI faz lint apenas dos arquivos TS alterados. |
@@ -598,7 +598,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 | Relato de desconforto (F06) | A classificação de risco (T02) é feita por IA, sem revisão humana; a lista clínica dos sinais ainda será validada por profissional de saúde e a dúvida cai em `professional`. O congelamento (T06) preserva `race` e os pisos podem deixar o volume acima da base. O histórico do relato é apagado junto com a conversa, e não há notificação fora do produto. |
 | Avaliação, benchmark e Calibração (F07) | A Avaliação do coach é uma prévia sem persistência; o resumo usa IA com timeout de 20 s e cai no texto fixo sem bloquear. O resultado do benchmark depende de voltas (`laps`) ou de atividade inteira com ~3 km; abaixo de 12 anos a política de idade impede a Sessão de benchmark. A Calibração nasce/atualiza/finaliza na leitura (sem cron), preserva semanas congeladas do F06 e só altera sessões futuras; planos antigos não mudam e não recebem benchmark retroativo. Novas colunas/entidade seguem sem migration versionada. |
 | Atalho do coach (F09) | O indicador é atualizado na navegação, no foco/visibilidade da janela e pela resposta de marcar visto; não há polling nem push, então conteúdo gerado em background aparece na próxima atualização. A primeira leitura bem-sucedida define o corte do que já existia; recalcular versões dos balanços do plano vigente e insights concluídos custa consultas proporcionais ao histórico do plano a cada verificação. Marcar visto usa a versão vigente no servidor, sem token de versão vindo da tela. A nova entidade/coluna segue sem migration versionada. |
-| Benchmark antes do Plano (F08 — T01/T02/T03 entregues; T04 planejada) | Na F08-T01/T02/T03, a Meta criada em `pending_benchmark` não tem Plano vigente; a sessão vive num plano pendente de uma única sessão e a criação valida o dia, persiste `benchmark_failed` na falha do plano pendente e lê só o pendente sob a trava `plan-cycle:attempt:<goalId>`. O pareamento aceita corrida a partir da criação do plano pendente (recusa anterior com `ACTIVITY_BEFORE_BENCHMARK`), a verificação do trecho de 3 km dispara a geração automática do Plano completo sem benchmark na semana 1, o sucesso remove o pendente e marca planos/Metas anteriores como `superseded`, a falha remove parciais e deixa `plan_failed` para `POST /goals/:id/retry`; a edição/remarcação mantém a mesma sessão sem duplicar, o novo ciclo por edição/regeneração preserva o Plano anterior como histórico e o retry de `benchmark_failed` recria o pendente; excluir a Meta nova em espera restaura a anterior. Segue planejada para a F08-T04 a exceção de idade/composição de 4,5 km/Calibração nova; planos antigos não mudam e não recebem benchmark retroativo. As colunas novas seguem sem migration versionada. |
+| Benchmark antes do Plano (F08 — T01/T02/T03/T04 entregues) | Na F08-T01/T02/T03, a Meta criada em `pending_benchmark` não tem Plano vigente; a sessão vive num plano pendente de uma única sessão e a criação valida o dia, persiste `benchmark_failed` na falha do plano pendente e lê só o pendente sob a trava `plan-cycle:attempt:<goalId>`. O pareamento aceita corrida a partir da criação do plano pendente (recusa anterior com `ACTIVITY_BEFORE_BENCHMARK`), a verificação do trecho de 3 km dispara a geração automática do Plano completo sem benchmark na semana 1, o sucesso remove o pendente e marca planos/Metas anteriores como `superseded`, a falha remove parciais e deixa `plan_failed` para `POST /goals/:id/retry`; a edição/remarcação mantém a mesma sessão sem duplicar, o novo ciclo por edição/regeneração preserva o Plano anterior como histórico e o retry de `benchmark_failed` recria o pendente; excluir a Meta nova em espera restaura a anterior. A F08-T04 entregou a exceção abaixo de 12 anos (`benchmarkDate` opcional/ignorado, Plano conservador direto via fallback do nível e política de idade, sem Melhores tempos recentes nem Benchmark verificado, com `plan_failed`/retry), a composição de 4,5 km entre 12 e 13 anos no plano pendente e a Calibração de plano novo exigindo duas sessões não-descanso concluídas na semana 1, sem contar o teste pré-Plano e com texto ajustado; planos antigos e Metas legadas não mudam e não recebem benchmark retroativo. As colunas novas seguem sem migration versionada. |
 
 ---
 
