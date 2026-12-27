@@ -18,7 +18,13 @@ import { getHealthPolicy } from "@/lib/api/health";
 import { getTrainingPattern } from "@/lib/api/training";
 import { AlertTriangle, CheckCircle2, Circle, ChevronRight, ChevronLeft, Pencil, Trash2, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { formatNumber } from "@/lib/format";
+import {
+  formatDateInput,
+  formatNumber,
+  parseDateInput,
+  shiftDateInput,
+  validateBenchmarkDateInput,
+} from "@/lib/format";
 import type {
   AssessmentChoice,
   Goal,
@@ -91,54 +97,6 @@ function normalizeClockField(value: string, max: number): string {
   if (value === "") return value;
   const n = Math.min(max, Math.max(0, Math.floor(Number(value) || 0)));
   return String(n);
-}
-
-function formatDateInput(date: Date): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
-
-function parseDateInput(value: string): Date | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const date = new Date(year, month - 1, day);
-  if (
-    date.getFullYear() !== year ||
-    date.getMonth() !== month - 1 ||
-    date.getDate() !== day
-  ) {
-    return null;
-  }
-  return date;
-}
-
-function shiftDateInput(value: string, days: number): string {
-  const date = parseDateInput(value);
-  if (!date) return "";
-  date.setDate(date.getDate() + days);
-  return formatDateInput(date);
-}
-
-function validateBenchmarkDate(
-  value: string,
-  targetDate: string,
-  today: string,
-): string {
-  const date = parseDateInput(value);
-  if (!value || !date) {
-    return "Informe um dia válido para a Sessão de benchmark.";
-  }
-  const todayDate = parseDateInput(today);
-  if (todayDate && date.getTime() < todayDate.getTime()) {
-    return "O dia da Sessão de benchmark precisa ser hoje ou uma data futura.";
-  }
-  const target = parseDateInput(targetDate);
-  if (target && date.getTime() >= target.getTime()) {
-    return "O dia da Sessão de benchmark precisa ser anterior à data alvo.";
-  }
-  return "";
 }
 
 const LEVEL_LABELS: Record<string, string> = {
@@ -326,7 +284,14 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
 
   const validateBenchmarkForm = () => {
     if (benchmarkDateOptional && !benchmarkDate) return "";
-    return validateBenchmarkDate(
+    if (
+      goal?.status === "pending_benchmark" &&
+      goal.benchmarkDate &&
+      benchmarkDate === goal.benchmarkDate.slice(0, 10)
+    ) {
+      return "";
+    }
+    return validateBenchmarkDateInput(
       benchmarkDate,
       targetDate,
       formatDateInput(new Date()),
@@ -1339,9 +1304,9 @@ export default function GoalPage() {
   };
 
   const handleDeleted = () => {
-    setGoal(null);
     setEditingGoal(null);
     setShowForm(false);
+    void fetchGoal();
   };
 
   if (showForm || !goal) {

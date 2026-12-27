@@ -48,34 +48,50 @@ export async function getTrainingPattern(): Promise<TrainingPattern | null> {
   }
 }
 
-export async function regeneratePlan(): Promise<{
-  regenerated: boolean;
+export interface RegeneratePlanResult extends ApplySessionResult {
+  regenerated?: boolean;
   weeks?: number;
   reason?: string;
-} | null> {
+}
+
+export async function regeneratePlan(
+  benchmarkDate: string,
+): Promise<RegeneratePlanResult> {
   try {
-    return await api.post<{
+    const result = await api.post<{
       regenerated: boolean;
       weeks?: number;
       reason?: string;
-    }>("/training-plans/regenerate");
-  } catch {
-    return null;
+    }>("/training-plans/regenerate", { benchmarkDate });
+    return { ok: true, ...result };
+  } catch (err) {
+    return sessionError(
+      err,
+      "Não foi possível regenerar o plano agora. Verifique se o backend está rodando.",
+    );
   }
+}
+
+export interface SessionLinkResult extends ApplySessionResult {
+  session?: TrainingSession;
 }
 
 export async function linkSessionActivity(
   planId: string,
   sessionId: string,
   activityId: string | null,
-): Promise<TrainingSession | null> {
+): Promise<SessionLinkResult> {
   try {
-    return await api.put<TrainingSession>(
+    const session = await api.put<TrainingSession>(
       `/training-plans/${planId}/sessions/${sessionId}/activity`,
       { activityId },
     );
-  } catch {
-    return null;
+    return { ok: true, session };
+  } catch (err) {
+    return sessionError(
+      err,
+      "Não foi possível atualizar o vínculo. Verifique se o backend está rodando.",
+    );
   }
 }
 
