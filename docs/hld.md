@@ -1,6 +1,6 @@
 # HLD — Veltra (High-Level Design)
 
-> **Última atualização:** 27/12/2026
+> **Última atualização:** 28/12/2026
 > **Escopo:** frontend `veltra-frontend` + backend `veltra-backend`
 > **Documento detalhado:** [LLD](./lld.md)
 > **Fonte de verdade:** este documento descreve o estado **as-built** do projeto. Se o código divergir, a divergência deve ser corrigida no código ou registrada aqui e no LLD.
@@ -17,7 +17,7 @@ O Veltra é uma plataforma de treinamento de corrida que:
 4. permite que o coach **proponha mudanças** no plano, sempre validadas antes de aplicar;
 5. aplica regras de segurança por idade, volume e intensidade;
 6. registra **Treinos de força** por data, com exercícios, séries, repetições, carga e conclusão
-   manual (F10, planejado).
+   manual (F10).
 
 O produto é dividido em duas aplicações:
 
@@ -38,7 +38,7 @@ O produto é dividido em duas aplicações:
 - Sincronização de corridas (webhook e resync manual).
 - CRUD de meta, plano de treino e sessões.
 - Treinos de força por data, com exercícios, séries, repetições, carga, conclusão manual, cópia,
-  exclusão e histórico dos três últimos registros por exercício (F10, planejado).
+  exclusão e histórico dos três últimos registros por exercício (F10).
 - Insights por atividade e feed de insights.
 - Chat com o coach (streaming SSE) e negociação de mudanças no plano.
 - Analytics semanal, conquistas, melhores tempos e previsões.
@@ -61,7 +61,7 @@ O produto é dividido em duas aplicações:
 
 | Ator | Interação |
 |---|---|
-| **Atleta** | Autentica com Strava, configura meta/perfil, consulta plano, atividades, análises, conquistas, registra Treinos de força (F10, planejado) e conversa com o coach. |
+| **Atleta** | Autentica com Strava, configura meta/perfil, consulta plano, atividades, análises, conquistas, registra Treinos de força (F10) e conversa com o coach. |
 | **Strava** | Provedor de OAuth, origem das atividades e emissor de webhooks. |
 | **Coach IA (OpenCode Go, DeepSeek, OpenAI)** | Gera insights, análises de plano, respostas do chat e embeddings. Não persiste dados por conta própria. |
 | **Operador/dev** | Mantém os serviços, containers e documentação. |
@@ -116,10 +116,10 @@ flowchart LR
 | Login | `/login` | Entrada com Strava. |
 | Dashboard | `/dashboard` | Resumo semanal, progresso, próximo treino, alertas de saúde, últimas corridas, atalho para o balanço semanal mais recente e Calibração do plano enquanto for a mais recente. |
 | Perfil | `/profile` | Data de nascimento, consentimento de saúde e política de idade. |
-| Plano de treino | `/training-plan` | Semanas, sessões, edição, vínculo manual, regeneração, avisos de idade, balanço semanal da semana expandida, alerta de orientação com relato ao coach e Calibração do plano na semana 1; aviso fixo de espera e Sessão de benchmark pendente na lista existente (F08-T01, entregue); candidatos pós-geração por `plan.createdAt`, erro de vínculo e erro/retry do Plano em `plan_failed` (F08-T02, entregue); diálogo de regeneração com `benchmarkDate`, erro e retry da Sessão de benchmark (`benchmark_failed`) e recarga de Meta/planos (F08-T03, entregue); dia opcional/ignorado no diálogo de regeneração abaixo de 12 anos, composição 4,5 km com "Sem pace prescrito" entre 12 e 13 e texto ajustado da Calibração no plano novo (F08-T04, entregue); exibe o Treino de força da data ao lado da Sessão, inclusive em dia de descanso, com a ação "Ver treino" e o rótulo de aderência do balanço contando Treino de força (F10, planejado). |
-| Treinos de força (F10, planejado) | `/strength-workouts` | Lista dos Treinos de força do atleta organizados por data, com criação, vazio, carregamento e erro em pt-BR; acessível sem Plano vigente. |
-| Novo treino de força (F10, planejado) | `/strength-workouts/new` | Formulário de data, nome e exercícios (nome, séries, repetições e carga); data com treino existente leva ao treino existente. |
-| Detalhe do treino de força (F10, planejado) | `/strength-workouts/[id]` | Nome, data, situação, exercícios, histórico "Últimos registros" por exercício, edição, concluir/desfazer, copiar para outra data e excluir com confirmação. |
+| Plano de treino | `/training-plan` | Semanas, sessões, edição, vínculo manual, regeneração, avisos de idade, balanço semanal da semana expandida, alerta de orientação com relato ao coach e Calibração do plano na semana 1; aviso fixo de espera e Sessão de benchmark pendente na lista existente (F08-T01, entregue); candidatos pós-geração por `plan.createdAt`, erro de vínculo e erro/retry do Plano em `plan_failed` (F08-T02, entregue); diálogo de regeneração com `benchmarkDate`, erro e retry da Sessão de benchmark (`benchmark_failed`) e recarga de Meta/planos (F08-T03, entregue); dia opcional/ignorado no diálogo de regeneração abaixo de 12 anos, composição 4,5 km com "Sem pace prescrito" entre 12 e 13 e texto ajustado da Calibração no plano novo (F08-T04, entregue); exibe o Treino de força da data ao lado da Sessão, inclusive em dia de descanso, com a ação "Ver treino" e o rótulo de aderência do balanço contando Treino de força (F10-T04, planejado). |
+| Treinos de força (F10-T03, entregue) | `/strength-workouts` | Lista dos Treinos de força do atleta organizados por data, com criação, vazio, carregamento e erro em pt-BR; acessível sem Plano vigente. |
+| Novo treino de força (F10-T03, entregue) | `/strength-workouts/new` | Formulário de data, nome e exercícios (nome, séries, repetições e carga); data com treino existente leva ao treino existente. |
+| Detalhe do treino de força (F10-T03, entregue) | `/strength-workouts/[id]` | Nome, data, situação, exercícios, histórico "Últimos registros" por exercício, edição, concluir/desfazer, copiar para outra data e excluir com confirmação. |
 | Atividades | `/activities` | Lista paginada, filtros por período/ano e agrupamento por mês. |
 | Detalhe da atividade | `/activities/[id]` | Métricas, voltas, insight do coach, alertas de saúde e alerta de orientação. |
 | Análises | `/analytics` | Cards de distância, ritmo, zonas de FC e elevação. |
@@ -132,8 +132,8 @@ flowchart LR
 Componentes transversais:
 
 - `(authenticated)/layout.tsx` protege rotas com `AuthProvider` + `AuthGuard` e monta o provedor de novidade e o atalho do coach (F09).
-- `components/sidebar.tsx` e `components/header.tsx` compõem a navegação; a sidebar ganha o item
-  "Treinos de força" para `/strength-workouts` (F10, planejado).
+- `components/sidebar.tsx` e `components/header.tsx` compõem a navegação; a sidebar tem o item
+  "Treinos de força" para `/strength-workouts` (F10-T03, entregue).
 - `components/ui/coach-shortcut.tsx` (F09) é o avatar flutuante nas páginas autenticadas, exceto a tela do chat, com indicador único de novidade.
 - `hooks/use-coach-updates.tsx` (F09) consulta a novidade do atleta, reage a navegação/foco/visibilidade e registra conteúdo visto.
 - `components/ui/*` concentra o design system.
@@ -453,7 +453,7 @@ na T05.
    na primeira semana; o teste feito antes do Plano não conta (F08-T04, entregue). Planos já
    existentes não mudam e não recebem benchmark retroativo.
 
-### 6.14 Treino de força (F10 — backend e contexto do coach/Balanço entregues na T01–T02; telas e Plano nas T03–T04)
+### 6.14 Treino de força (F10 — backend, contexto e telas entregues na T01–T03; bloco do Plano e rótulo na T04)
 
 A F10-T01 entregou o backend do Treino de força: as tabelas `strength_workouts` e
 `strength_workout_exercises`, o módulo `strength-workouts` e as nove rotas autenticadas de
@@ -462,9 +462,12 @@ manual, cópia independente, exclusão em cascata, histórico derivado e leitura
 `findInDateRange`/`findForCoach`. A F10-T02 entregou a Aderência semanal contando os Treinos de
 força da semana do Plano vigente, o contexto e o hash do Balanço semanal com `treinosDeForca`, o
 contexto do chat com os treinos de 14 dias atrás a 14 dias à frente e os prompts do chat e de
-`weekly_review` restritos a comentário em texto. As telas, o bloco do dia do Plano e o rótulo
-"Aderência" do cartão continuam planejados nas tarefas 03–04 da F10; os itens abaixo descrevem o
-comportamento completo da funcionalidade.
+`weekly_review` restritos a comentário em texto. A F10-T03 entregou o client HTTP, os tipos, a
+preservação de `workoutId` no `ApiError`, a validação local em pt-BR, o item "Treinos de força" na
+sidebar e as telas de lista, criação e detalhe com histórico, edição, conclusão, cópia e exclusão,
+acessíveis sem Meta ou Plano vigente. O bloco do dia do Plano e o rótulo "Aderência" do cartão
+continuam planejados na tarefa 04 da F10; os itens abaixo descrevem o comportamento completo da
+funcionalidade.
 
 1. O **Treino de força** é uma entidade própria ligada a uma data do atleta (`YYYY-MM-DD` local),
    não à Sessão nem ao Plano (ADR-0007); existe sem Meta ou Plano vigente e cada data tem no máximo
@@ -667,7 +670,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 | Relato de desconforto (F06) | A classificação de risco (T02) é feita por IA, sem revisão humana; a lista clínica dos sinais ainda será validada por profissional de saúde e a dúvida cai em `professional`. O congelamento (T06) preserva `race` e os pisos podem deixar o volume acima da base. O histórico do relato é apagado junto com a conversa, e não há notificação fora do produto. |
 | Avaliação, benchmark e Calibração (F07) | A Avaliação do coach é uma prévia sem persistência; o resumo usa IA com timeout de 20 s e cai no texto fixo sem bloquear. O resultado do benchmark depende de voltas (`laps`) ou de atividade inteira com ~3 km; abaixo de 12 anos a política de idade impede a Sessão de benchmark. A Calibração nasce/atualiza/finaliza na leitura (sem cron), preserva semanas congeladas do F06 e só altera sessões futuras; planos antigos não mudam e não recebem benchmark retroativo. Novas colunas/entidade seguem sem migration versionada. |
 | Atalho do coach (F09) | O indicador é atualizado na navegação, no foco/visibilidade da janela e pela resposta de marcar visto; não há polling nem push, então conteúdo gerado em background aparece na próxima atualização. A primeira leitura bem-sucedida define o corte do que já existia; recalcular versões dos balanços do plano vigente e insights concluídos custa consultas proporcionais ao histórico do plano a cada verificação. Marcar visto usa a versão vigente no servidor, sem token de versão vindo da tela. A nova entidade/coluna segue sem migration versionada. |
-| Treino de força (F10-T01, backend entregue) | O Treino de força tem data local em `YYYY-MM-DD`, um por data/atleta e existe sem Plano vigente; nome do exercício é livre (o catálogo fica na F11) e a Carga é uniforme por exercício (sem séries distintas, RPE/RIR, 1RM ou gráfico). O histórico mostra até três registros concluídos de mesmo nome exato, excluindo o treino aberto, e usa os valores atuais. A F10-T01 entregou as tabelas `strength_workouts`/`strength_workout_exercises`, o módulo `strength-workouts` e as nove rotas autenticadas com validação, colisão com `workoutId`, conclusão manual, cópia independente, exclusão em cascata, histórico derivado e leituras para Balanço/chat; as telas, o bloco no Plano, a Aderência semanal (só semanas do Plano vigente, `final` sem regerar texto) e o contexto do coach (janela de 14 dias atrás/depois, só comentário em texto) seguem planejados nas tarefas 02–04. Volume cruzado e alerta de excesso ficam na F12. Entidade e tabelas novas seguem sem migration versionada. |
+| Treino de força (F10-T01/T02/T03, entregues) | O Treino de força tem data local em `YYYY-MM-DD`, um por data/atleta e existe sem Plano vigente; nome do exercício é livre (o catálogo fica na F11) e a Carga é uniforme por exercício (sem séries distintas, RPE/RIR, 1RM ou gráfico). O histórico mostra até três registros concluídos de mesmo nome exato, excluindo o treino aberto, e usa os valores atuais. A F10-T01 entregou as tabelas `strength_workouts`/`strength_workout_exercises`, o módulo `strength-workouts` e as nove rotas autenticadas com validação, colisão com `workoutId`, conclusão manual, cópia independente, exclusão em cascata, histórico derivado e leituras para Balanço/chat; a F10-T02 entregou a Aderência semanal (só semanas do Plano vigente, `final` sem regerar texto) e o contexto do coach (janela de 14 dias atrás/depois, só comentário em texto); a F10-T03 entregou o client, os tipos, a validação local em pt-BR e as telas de lista, criação e detalhe com item na sidebar. O bloco no Plano e o rótulo "Aderência" do cartão seguem planejados na tarefa 04. Volume cruzado e alerta de excesso ficam na F12. Entidade e tabelas novas seguem sem migration versionada. |
 | Benchmark antes do Plano (F08 — T01/T02/T03/T04 entregues) | Na F08-T01/T02/T03, a Meta criada em `pending_benchmark` não tem Plano vigente; a sessão vive num plano pendente de uma única sessão e a criação valida o dia, persiste `benchmark_failed` na falha do plano pendente e lê só o pendente sob a trava `plan-cycle:attempt:<goalId>`. O pareamento aceita corrida a partir da criação do plano pendente (recusa anterior com `ACTIVITY_BEFORE_BENCHMARK`), a verificação do trecho de 3 km dispara a geração automática do Plano completo sem benchmark na semana 1, o sucesso remove o pendente e marca planos/Metas anteriores como `superseded`, a falha remove parciais e deixa `plan_failed` para `POST /goals/:id/retry`; a edição/remarcação mantém a mesma sessão sem duplicar, o novo ciclo por edição/regeneração preserva o Plano anterior como histórico e o retry de `benchmark_failed` recria o pendente; excluir a Meta nova em espera restaura a anterior. A F08-T04 entregou a exceção abaixo de 12 anos (`benchmarkDate` opcional/ignorado, Plano conservador direto via fallback do nível e política de idade, sem Melhores tempos recentes nem Benchmark verificado, com `plan_failed`/retry), a composição de 4,5 km entre 12 e 13 anos no plano pendente e a Calibração de plano novo exigindo duas sessões não-descanso concluídas na semana 1, sem contar o teste pré-Plano e com texto ajustado; planos antigos e Metas legadas não mudam e não recebem benchmark retroativo. As colunas novas seguem sem migration versionada. |
 
 ---

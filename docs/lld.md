@@ -1,6 +1,6 @@
 # LLD — Veltra (Low-Level Design)
 
-> **Última atualização:** 27/12/2026
+> **Última atualização:** 28/12/2026
 > **Escopo:** frontend `veltra-frontend` + backend `veltra-backend`
 > **Documento de contexto:** [HLD](./hld.md)
 > **Fonte de verdade:** este documento descreve a implementação **as-built**. Divergências entre código e documento devem ser resolvidas na mesma tarefa.
@@ -58,7 +58,7 @@ Convenções de caminho:
 | IDs | UUID v7 gerado em `@BeforeInsert`. |
 | Datas | `timestamptz` no banco; strings ISO na API. |
 | Semana | Segunda a domingo, calculada em horário local do servidor. |
-| Erros de regra | `BadRequestException({ code, message, ... })` no backend. O client lê o corpo JSON do erro uma vez e propaga `{ status, message, code }` — e, na F10 (planejado), também `workoutId` quando o corpo o traz; sem corpo JSON, mantém `status` e `statusText`. |
+| Erros de regra | `BadRequestException({ code, message, ... })` no backend. O client lê o corpo JSON do erro uma vez e propaga `{ status, message, code }` — e, na F10-T03, também `workoutId` quando o corpo o traz; sem corpo JSON, mantém `status` e `statusText`. |
 | Autenticação | `AuthSessionService.resolveUserId(req)` em toda rota autenticada. |
 | Escopo | Toda query de dados do atleta filtra por `user`/`userId`. |
 | Comentários | Evitar comentários supérfluos; código existente usa comentários apenas para regras não óbvias. |
@@ -1498,7 +1498,7 @@ pareamento.
 `benchmarkBeforePlan` falso e sua Calibração seguem as regras da F07: não recebem benchmark
 retroativo, não mudam sozinhos e mantêm a evidência original da Calibração.
 
-### 8.18 Treino de força (F10-T01, backend entregue)
+### 8.18 Treino de força (F10 — T01 backend, T02 contexto e T03 telas entregues; T04 pendente)
 
 Arquivo principal: `src/strength-workouts/strength-workouts.service.ts`; controller
 `src/strength-workouts/strength-workouts.controller.ts`; entidades `strength-workout.entity.ts` e
@@ -1506,8 +1506,9 @@ Arquivo principal: `src/strength-workouts/strength-workouts.service.ts`; control
 `StrengthWorkoutsModule` registra as duas entidades, controller e service, importa `SessionModule`
 (não `AuthModule`), exporta `StrengthWorkoutsService` para `WeeklyReviewsModule` e `CoachModule` e
 não depende de `AiModule`. A F10-T02 entregou a Aderência semanal, o contexto/hash do Balanço e o
-contexto do chat; as telas, o bloco do dia do Plano e o rótulo "Aderência" do cartão continuam nas
-tarefas 03–04 da F10.
+contexto do chat; a F10-T03 entregou o client, os tipos, a validação local em pt-BR e as telas de
+lista, criação e detalhe (`§17.3`, `§17.6`, `§19.3`). O bloco do dia do Plano e o rótulo
+"Aderência" do cartão continuam na tarefa 04 da F10.
 
 O Treino de força é entidade própria ligada a uma data local (`YYYY-MM-DD`) do atleta, não à Sessão
 nem ao Plano (ADR-0007): pode dividir o dia com qualquer Sessão, inclusive `rest`, existe sem Meta
@@ -2493,7 +2494,7 @@ de 4,5 km da `§8.15` vale no plano pendente antes do Plano (`§8.17`).
 A janela usa `start_date` (instante UTC) comparado aos limites locais do servidor; `start_date_local`
 não é usado porque é o horário local do Strava e a sincronização de login não o grava de forma
 confiável. Uma corrida exatamente no limite superior pertence à semana seguinte, porque o limite é
-exclusivo. Não considera Treinos de força (ADR-0007; F10, planejado).
+exclusivo. Não considera Treinos de força (ADR-0007; F10).
 
 ---
 
@@ -2566,11 +2567,11 @@ Arquivo: `src/achievements/achievement-rules.ts`.
   - Sidebar fixa + `<main>` com scroll e folga inferior (`pb-24`); o `CoachUpdatesProvider` fica
     dentro do `AuthGuard` e monta o `CoachShortcut` (F09) após o `<main>`, fora de `/coach/chat`.
 - Todas as páginas autenticadas são client components com `useEffect`.
-- Na F10 (planejado), `(authenticated)/strength-workouts/page.tsx` (lista e estado vazio),
+- Na F10-T03 (entregue), `(authenticated)/strength-workouts/page.tsx` (lista e estado vazio),
   `strength-workouts/new/page.tsx` (criação) e `strength-workouts/[id]/page.tsx` (detalhe, edição,
   histórico, conclusão, cópia e exclusão) seguem o `§19.3` e ficam acessíveis sem Plano vigente; o
   item "Treinos de força" entra na sidebar (`components/sidebar.tsx`) para `/strength-workouts`.
-- `(authenticated)/training-plan/page.tsx` (F10, planejado) carrega `getStrengthWorkouts()` e exibe
+- `(authenticated)/training-plan/page.tsx` (F10-T04, planejado) carrega `getStrengthWorkouts()` e exibe
   no dia do Plano, ao lado da Sessão (inclusive `rest`), o Treino de força daquela data com a ação
   "Ver treino" quando existe.
 
@@ -2600,7 +2601,7 @@ Arquivo: `src/achievements/achievement-rules.ts`.
 
 Módulos por domínio:
 
-- `activities.ts`, `training.ts`, `insights.ts`, `coach.ts`, `achievements.ts`, `analytics.ts`, `goals.ts`, `health.ts`, `health-guidance.ts`, `users.ts`, `auth.ts`, `weekly-reviews.ts`, `calibrations.ts` (F07-T05), `coach-updates.ts` (F09), `strength-workouts.ts` (F10, planejado).
+- `activities.ts`, `training.ts`, `insights.ts`, `coach.ts`, `achievements.ts`, `analytics.ts`, `goals.ts`, `health.ts`, `health-guidance.ts`, `users.ts`, `auth.ts`, `weekly-reviews.ts`, `calibrations.ts` (F07-T05), `coach-updates.ts` (F09), `strength-workouts.ts` (F10-T03, entregue).
 - Muitos métodos capturam erro e retornam `null`/`[]` para simplificar estados de página.
 - `training.ts`: `updateSession`, `applySessionChange` e `applySessionsBatch` devolvem `{ ok, status?, code?, message? }`, com a mensagem do servidor quando o corpo do erro traz `code` (erro de regra); o fallback por status vale quando o corpo não é JSON ou não traz `code`. `getAllPlansResult` devolve `{ plans, error }` para a página do plano distinguir falha de lista vazia; `getAllPlans` continua devolvendo só a lista.
 - `weekly-reviews.ts`: `getWeeklyReview`, `getLatestWeeklyReview`, `generateWeeklyReview` e `decideWeeklyReviewProposal`; `getLatestWeeklyReview` devolve a revisão mais recente e o estado da semana atual para o dashboard, e a decisão devolve a visão atualizada ou `{ ok, status?, code?, message? }`, com a mensagem do servidor para `PROPOSAL_NOT_FOUND`, `PROPOSAL_DECIDED` e `404`.
@@ -2611,7 +2612,7 @@ Módulos por domínio:
 - F08-T01 (entregue): `goals.ts` troca `threeKmTime` por `benchmarkDate?` em `GoalSavePayload`, faz `assessGoal`/`createGoal`/`updateGoal` devolverem `{ ok, goal?/assessment?, code?, message? }` com a mensagem do servidor em pt-BR, expõe `findCurrentGoal` (primeira Meta não `superseded`) e mantém o helper de erro; `types.ts` ganha `GoalStatus`, `benchmarkDate`/`benchmarkBeforePlan`/`status` em `Goal` (mantendo o Benchmark legado) e `kind`/`supersededAt` em `TrainingPlan`.
 - F08-T02 (entregue): `goals.ts` ganha `retryGoal(goalId)` chamando `POST /goals/:id/retry` e propagando `{ ok, goal?, code?, message? }`; `training.ts` `linkSessionActivity` devolve `SessionLinkResult` (`{ ok, session?, status?, code?, message? }`, com a mensagem do servidor para erro de regra como `ACTIVITY_BEFORE_BENCHMARK`); `types.ts` adiciona `TrainingPlan.createdAt`.
 - F08-T03 (entregue): `training.ts` `regeneratePlan(benchmarkDate)` envia `{ benchmarkDate }` no corpo de `POST /training-plans/regenerate` e devolve `RegeneratePlanResult` (`{ ok, regenerated?, weeks?, reason?, code?, message? }`) com a mensagem do servidor em pt-BR para `INVALID_BENCHMARK_DATE`/erros de regra; `retryGoal` passa a atender também `benchmark_failed`.
-- F10 (planejado): `strength-workouts.ts` expõe `getStrengthWorkouts`, `getStrengthWorkoutByDate(date)`, `getStrengthWorkout(id)`, `createStrengthWorkout(payload)`, `updateStrengthWorkout(id, payload)`, `deleteStrengthWorkout(id)`, `completeStrengthWorkout(id)`, `uncompleteStrengthWorkout(id)` e `copyStrengthWorkout(id, date)`, usando `api.get/post/put/del`; mutações seguem o padrão `{ ok, workout?, code?, message?, workoutId? }` do projeto, com a mensagem do servidor em pt-BR para `INVALID_STRENGTH_DATE`, `INVALID_STRENGTH_WORKOUT`, `STRENGTH_WORKOUT_DATE_TAKEN`, `STRENGTH_WORKOUT_NOT_FOUND` e `404`. `client.ts` passa a preservar `workoutId` do corpo JSON do erro em `ApiError`; `types.ts` ganha `StrengthWorkout`, `StrengthWorkoutExercise`, `StrengthWorkoutHistoryEntry`, `StrengthWorkoutDetail`, `StrengthWorkoutSavePayload`, `StrengthWorkoutExercisePayload`.
+- F10-T03 (entregue): `strength-workouts.ts` expõe `getStrengthWorkouts`, `getStrengthWorkoutByDate(date)`, `getStrengthWorkout(id)`, `createStrengthWorkout(payload)`, `updateStrengthWorkout(id, payload)`, `deleteStrengthWorkout(id)`, `completeStrengthWorkout(id)`, `uncompleteStrengthWorkout(id)` e `copyStrengthWorkout(id, date)`, usando `api.get/post/put/del`. As leituras propagam `ApiError` para a página distinguir vazio/`null` de falha; as mutações devolvem `{ ok, workout?, code?, message?, workoutId? }`, com a mensagem do servidor em pt-BR quando há `code` e fallback por código/status (`400`, `404` e falha de rede). `client.ts` preserva `workoutId` do corpo JSON do erro em `ApiError` e trata resposta `200` sem corpo como `null` (caso de `GET /strength-workouts/by-date` sem treino). `types.ts` ganha `StrengthWorkout`, `StrengthWorkoutExercise`, `StrengthWorkoutHistoryEntry`, `StrengthWorkoutDetail`, `StrengthWorkoutSavePayload`, `StrengthWorkoutExercisePayload`, `StrengthWorkoutUpdatePayload` e `StrengthWorkoutMutationResult`; a validação local pt-BR e a conversão de rascunho em payload ficam em `src/lib/strength-workout-form.ts`.
 
 ### 17.4 Chat do coach
 
@@ -2656,17 +2657,18 @@ Componentes em `src/components/ui`:
 
 - `button`, `performance-card`, `data-display`, `stat-item`, `metric-chip`, `progress-bar`, `alert-dialog`, `insight-sections`, `health-alerts`, `orientation-alert`, `return-session-card`, `weekly-review-card`, `proposal-card`, `calibration-card` (F07-T05), `coach-shortcut` (F09).
 - `calibration-card` (F07-T05/T06): cartão da Calibração do plano na semana 1 e no dashboard, que busca a visão e trata carregamento/erro em pt-BR; estados `not_enough_evidence` (texto fixo do PRD e o que falta de `missingEvidence`), `failed` (erro em pt-BR + "Tentar novamente"), proposta (`summary`, diff de paces/semanas/sessões), ações "Calibrar plano" (com confirmação no cartão; envia `applied`, desabilita durante o envio, exibe o erro do servidor em pt-BR e chama `onApplied` no sucesso) e "Rejeitar" com campo de motivo opcional, e estados `applied`/`rejected` com a decisão registrada; não renderiza em `no_plan`/`not_started`.
-- `weekly-review-card`: cartão do balanço na semana expandida do plano, com métricas, leitura, conquista, a nota de atividade atrasada, as propostas das semanas seguintes com aplicar/rejeitar e o histórico de decisões, além dos estados de carregamento, `waiting_anchor`, `pending`, `partial`, `final` e `failed`, com as ações de pedir o balanço, atualizar e tentar de novo; consulta uma semana por vez e volta a consultar enquanto o estado for `pending`. Na F10 (planejado), o rótulo da métrica de aderência deixa de ser "Sessões" e passa a ser "Aderência", porque o valor `completedSessions / plannedSessions` passa a somar Sessões e Treinos de força.
+- `weekly-review-card`: cartão do balanço na semana expandida do plano, com métricas, leitura, conquista, a nota de atividade atrasada, as propostas das semanas seguintes com aplicar/rejeitar e o histórico de decisões, além dos estados de carregamento, `waiting_anchor`, `pending`, `partial`, `final` e `failed`, com as ações de pedir o balanço, atualizar e tentar de novo; consulta uma semana por vez e volta a consultar enquanto o estado for `pending`. Na F10-T04 (planejado), o rótulo da métrica de aderência deixa de ser "Sessões" e passa a ser "Aderência", porque o valor `completedSessions / plannedSessions` passa a somar Sessões e Treinos de força.
 - `proposal-card`: diff de uma proposta (`before` e `changes`), motivo, estados `applied`, `discarded`, `rejected` e `error`; recebe só os campos de exibição, `kind` e callbacks, e o motivo opcional de rejeição aparece quando a tela habilita. Na F06, o chat usa o card para as propostas do relato, com aplicar/rejeitar persistidos e a rejeição exibindo o motivo do atleta (ou o da proposta, quando ele não escreveu). Em `return_session` (T04), também mostra o dia do descanso, a cópia de que o descanso vira sessão de retorno, o diff de tipo/distância/pace e as notas; em `progression_freeze` (T06), mostra o título do congelamento, a cópia de que as duas semanas seguintes ficam limitadas ao volume da semana do relato sem apagar sessões, uma linha por semana com `weekStart` em pt-BR e o volume antes `→` depois já com os pisos, e o motivo, com os mesmos estados e ações.
 - `orientation-alert` (F06): cartão estático do alerta de orientação, com a ação para abrir o relato no coach; usado na sessão do plano e no detalhe da atividade.
 - `return-session-card` (F06): pergunta fixa no ponto da sessão de retorno concluída, com o texto recebido em `question` e o link para `/coach/chat?conversationId=<conversationId>`.
 - `coach-shortcut` (F09): avatar flutuante fixo no canto inferior direito das páginas autenticadas (exceto `/coach/chat`), com o avatar do coach, link para `/coach/chat`, rótulo "Falar com o coach" (`aria-label`/`title`) e indicador único de novidade sem contagem ("O coach tem uma novidade para você.") como ponto `primary` com texto acessível e `title`; usa tokens `surface*`/`primary*` e o `<main>` ganha folga inferior (`pb-24`) para o conteúdo poder rolar acima do avatar. Erro na verificação ou ausência de novidade mantém o avatar sem indicador e sem bloquear a página.
 
-Na F10 (planejado), as telas de Treino de força não introduzem componente novo em `ui` nem token
-novo: reutilizam `Header`, `PerformanceCard`, `DataDisplay`, `Button`, `AlertDialog`, `StatItem`,
-tokens `surface*`/`on-surface*`/`primary*` e os helpers de `lib/format.ts` (`parseDateInput`,
-`formatDateInput`). O bloco compacto do treino no dia do Plano pode viver na própria página do
-Plano.
+Na F10-T03 (entregue), as telas de Treino de força não introduzem componente novo em `ui` nem
+token novo: reutilizam `Header`, `PerformanceCard`, `DataDisplay`, `Button`, `AlertDialog`,
+`StatItem`, tokens `surface*`/`on-surface*`/`primary*`/`error*` e os helpers de `lib/format.ts`
+(`parseDateInput`, `formatDateInput`, `formatLocalDateLabel`). A criação e a edição do detalhe
+compartilham o editor local `components/strength-workout-exercises-editor.tsx`. O bloco compacto do
+treino no dia do Plano pode viver na própria página do Plano (F10-T04, planejado).
 
 Constantes visuais:
 
@@ -2679,10 +2681,10 @@ Constantes visuais:
 | Página | Fontes de dados |
 | --- | --- |
 | Dashboard | `getActivities`, `getTrainingPlan`, `getPlanByWeek`, `getWeeklyStats`, `getHealthOverview`, `getLatestWeeklyReview`. |
-| Plano | `getAllPlans`, `getGoals` (F08-T01), `retryGoal` (F08-T02), `regeneratePlan`, `updateSession`, `linkSessionActivity`, `getHealthPolicy`, `getWeeklyReview`, `generateWeeklyReview`, `decideWeeklyReviewProposal`, `applySessionChange`, `getActiveGuidanceReport` (F06), `getCurrentCalibration`, `retryCalibration`, `decideCalibration` (F07-T05), `getStrengthWorkouts` (F10, planejado). |
-| Treinos de força (F10, planejado) | `getStrengthWorkouts`. |
-| Novo treino de força (F10, planejado) | `getStrengthWorkoutByDate`, `createStrengthWorkout`. |
-| Detalhe do treino de força (F10, planejado) | `getStrengthWorkout`, `updateStrengthWorkout`, `completeStrengthWorkout`, `uncompleteStrengthWorkout`, `copyStrengthWorkout`, `deleteStrengthWorkout`, `getStrengthWorkoutByDate`. |
+| Plano | `getAllPlans`, `getGoals` (F08-T01), `retryGoal` (F08-T02), `regeneratePlan`, `updateSession`, `linkSessionActivity`, `getHealthPolicy`, `getWeeklyReview`, `generateWeeklyReview`, `decideWeeklyReviewProposal`, `applySessionChange`, `getActiveGuidanceReport` (F06), `getCurrentCalibration`, `retryCalibration`, `decideCalibration` (F07-T05), `getStrengthWorkouts` (F10-T04, planejado). |
+| Treinos de força (F10-T03, entregue) | `getStrengthWorkouts`. |
+| Novo treino de força (F10-T03, entregue) | `getStrengthWorkoutByDate`, `createStrengthWorkout`. |
+| Detalhe do treino de força (F10-T03, entregue) | `getStrengthWorkout`, `updateStrengthWorkout`, `completeStrengthWorkout`, `uncompleteStrengthWorkout`, `copyStrengthWorkout`, `deleteStrengthWorkout`. |
 | Atividades | `getActivitiesPaginated`, `getActivityYears`. |
 | Detalhe | `getActivity`, `getActivityInsight`, `generateActivityInsight`, `getHealthOverview`. |
 | Análises | `getAllActivities` (apenas elevação total); gráficos usam constantes estáticas. |
@@ -2782,7 +2784,7 @@ abaixo de 12 anos (`regeneratePlan(undefined)`), a sessão pendente de 12–13 a
 `missingEvidence.benchmarkCompleted` é verdadeiro (plano novo), mantendo o texto legado quando falso.
 Nenhuma página, componente ou item de sidebar novo para F08.
 
-**F10 (planejado):** a área **Treinos de força** (`/strength-workouts`) tem carregamento, vazio com
+**F10-T03 (entregue):** a área **Treinos de força** (`/strength-workouts`) tem carregamento, vazio com
 "Você ainda não tem treinos de força.", erro com tentar novamente e lista por data com nome,
 situação (feito/planejado), quantidade de exercícios e "Ver treino"; funciona sem Meta ou Plano
 vigente. Criar (`/strength-workouts/new`) pede data (passada, hoje ou futura), nome e pelo menos um
@@ -2795,11 +2797,15 @@ três, vazio em pt-BR), edição de nome e exercícios antes ou depois de conclu
 ou validação local impede remover todos), "Marcar como feito"/"Desfazer conclusão", diálogo
 "Copiar para outra data" (data de destino ocupada leva ao treino existente), "Excluir treino de
 força" com confirmação "Excluir este treino de força? Ele sai do dia do Plano, da Aderência semanal
-e do histórico dos exercícios." e erro de salvar exibido em pt-BR mantendo o formulário. No Plano, o
-dia cuja data tem Treino de força (calculada pelo `weekStart` + `dayOrder`, inclusive `rest`) mostra
-o treino ao lado da Sessão com "Ver treino" para o detalhe; falha ao carregar os Treinos de força
-mostra aviso não bloqueante com tentar novamente e não impede o Plano de corrida de carregar. O
-Dashboard, Analytics, Próximo treino, Volume planejado e alertas não mudam.
+e do histórico dos exercícios." e erro de salvar exibido em pt-BR mantendo o formulário. A validação
+local pt-BR fica em `src/lib/strength-workout-form.ts` e é compartilhada pela criação e pela edição;
+a lista e o detalhe formatam datas locais por `formatLocalDateLabel` de `lib/format.ts`, e criação
+e edição compartilham o editor local `components/strength-workout-exercises-editor.tsx`. No Plano
+(F10-T04, planejado), o dia cuja data tem Treino de força (calculada pelo `weekStart` + `dayOrder`,
+inclusive `rest`) mostra o treino ao lado da Sessão com "Ver treino" para o detalhe; falha ao
+carregar os Treinos de força mostra aviso não bloqueante com tentar novamente e não impede o Plano
+de corrida de carregar. O Dashboard, Analytics, Próximo treino, Volume planejado e alertas não
+mudam.
 
 ---
 
@@ -2843,8 +2849,8 @@ corrigir sem pedido explícito.
 ### 18.3 Testes existentes
 
 - Backend: specs unitários por módulo, com destaque para `training-plans`, `coach`, `activity-matcher`, `health`, `achievements`, `adherence`, `activity-features`, `health-guidance`, `weekly-reviews` e `strength-workouts.service.spec.ts` (F10-T01, entregue; repositórios, transação e relógio dublados, sem Postgres/Redis/OpenAI); os casos de contexto do Balanço semanal e do chat foram entregues na F10-T02 e acrescentados aos specs puros existentes (`weekly-review-context.spec.ts`, `weekly-reviews.service.spec.ts`, `coach.service.spec.ts`, além do caso de prompt em `ai.service.spec.ts`), sem banco, Redis, OpenAI ou runner de frontend.
-- Frontend: não há suíte de testes automatizados no repositório; a F09-T02 mantém a prova de frontend
-  por `npx tsc --noEmit` e pelo roteiro manual da spec §8.3.
+- Frontend: não há suíte de testes automatizados no repositório; a F09-T02 e a F10-T03 mantêm a prova
+  de frontend por `npx tsc --noEmit` e pelo roteiro manual da spec §8.3.
 
 ### 18.4 Pipelines GitHub Actions
 
@@ -2939,7 +2945,7 @@ O relato de desconforto (F06) também segue: a classificação é uma tarefa pr�
 (`health_guidance`, §12), o prompt e o parser ficam no `AiService`, e nenhuma proposta de sessão é
 escrita pela IA — só o endpoint acionado pelo atleta aplica.
 
-A F10 (planejado) segue a receita de página no frontend nas rotas `/strength-workouts`,
+A F10-T03 (entregue) seguiu a receita de página no frontend nas rotas `/strength-workouts`,
 `/strength-workouts/new` e `/strength-workouts/[id]`, com item "Treinos de força" na sidebar; não há
 regra de IA nem endpoint novo nessa receita além dos de `§8.18`.
 
@@ -3021,7 +3027,7 @@ nova é criada.
 - **Avaliação do coach (F07, planejado)**: a prévia não é persistida e o resumo de IA é a única parte opcional; o timeout de 20 s pode adiar a resposta quando o fornecedor está lento, caindo no texto fixo e no plano conservador. Não há orçamento por atleta para essa chamada premium.
 - **Novidade do coach (F09, backend entregue)**: o primeiro acesso bem-sucedido define o baseline, inclusive o que foi gerado enquanto a rota de novidade estava indisponível. `GET /coach/updates` recalcula métricas e versões dos balanços do plano vigente e dos insights concluídos a cada chamada, sem cache, e consulta as atividades da semana por revisão. `POST /coach/updates/seen` marca a versão vigente no servidor: uma geração concorrente entre a tela e a marcação pode marcar como visto um conteúdo que o atleta ainda não viu. A nova entidade/coluna segue sem migration versionada.
 - **Atalho do coach (F09, entregue)**: o indicador só atualiza na montagem/troca de rota/foco/visibilidade e pela resposta de marcar visto, sem polling nem push; conteúdo gerado em background aparece na próxima atualização. Falha ao consultar mantém o indicador oculto e o avatar navegável; falha ao marcar não apaga o conteúdo exibido nem bloqueia a tela.
-- **Treino de força (F10-T01/T02, backend e contexto entregues)**: o treino tem data local `YYYY-MM-DD` e um por data/atleta (`unique (userId, date)`); não é Sessão nem Atividade e não altera Analytics, Próximo treino, Dashboard, Volume planejado, alertas nem Política de idade. O nome do exercício é livre (catálogo na F11) e séries/repetições/carga são uniformes por exercício. O histórico de "Últimos registros" é derivado (até três treinos concluídos do mesmo atleta com nome exato após trim, excluindo o treino aberto) e usa os valores atuais; editar um concluído atualiza o histórico e excluir remove das consultas. A F10-T01 entregou as tabelas `strength_workouts`/`strength_workout_exercises`, o módulo `strength-workouts`, as nove rotas e o spec `strength-workouts.service.spec.ts`; a F10-T02 entregou a Aderência semanal somando Treinos de força de semanas do Plano vigente (texto `final` mantido, só métricas recalculadas), o contexto/hash do Balanço com `treinosDeForca` (janela local da semana) e o contexto do chat com os treinos de 14 dias atrás a 14 dias à frente (no máximo 29), com os prompts do chat e de `weekly_review` só para comentário em texto, sem criar, alterar ou propor Treino de força e com Propostas restritas a Sessões de corrida. As telas, o bloco no Plano e o rótulo "Aderência" do cartão seguem planejados nas tarefas 03–04. As tabelas novas seguem sem migration versionada e não há limite de 20 porque a unicidade por data limita a janela do chat a 29. O fuso continua sendo o local do servidor e o custo de contexto cresce com os exercícios dentro da janela limitada, sem chamada ou teto novos.
+- **Treino de força (F10-T01/T02/T03, backend, contexto e telas entregues)**: o treino tem data local `YYYY-MM-DD` e um por data/atleta (`unique (userId, date)`); não é Sessão nem Atividade e não altera Analytics, Próximo treino, Dashboard, Volume planejado, alertas nem Política de idade. O nome do exercício é livre (catálogo na F11) e séries/repetições/carga são uniformes por exercício. O histórico de "Últimos registros" é derivado (até três treinos concluídos do mesmo atleta com nome exato após trim, excluindo o treino aberto) e usa os valores atuais; editar um concluído atualiza o histórico e excluir remove das consultas. A F10-T01 entregou as tabelas `strength_workouts`/`strength_workout_exercises`, o módulo `strength-workouts`, as nove rotas e o spec `strength-workouts.service.spec.ts`; a F10-T02 entregou a Aderência semanal somando Treinos de força de semanas do Plano vigente (texto `final` mantido, só métricas recalculadas), o contexto/hash do Balanço com `treinosDeForca` (janela local da semana) e o contexto do chat com os treinos de 14 dias atrás a 14 dias à frente (no máximo 29), com os prompts do chat e de `weekly_review` só para comentário em texto, sem criar, alterar ou propor Treino de força e com Propostas restritas a Sessões de corrida. A F10-T03 entregou o client (`strength-workouts.ts`), os tipos, o `workoutId` no `ApiError`, a validação local pt-BR (`strength-workout-form.ts`), o item "Treinos de força" na sidebar e as páginas `/strength-workouts`, `/strength-workouts/new` e `/strength-workouts/[id]`, com prova por `npx tsc --noEmit` e roteiro manual. O bloco no Plano e o rótulo "Aderência" do cartão seguem planejados na tarefa 04. As tabelas novas seguem sem migration versionada e não há limite de 20 porque a unicidade por data limita a janela do chat a 29. O fuso continua sendo o local do servidor e o custo de contexto cresce com os exercícios dentro da janela limitada, sem chamada ou teto novos.
 - **Benchmark antes do Plano (F08 — T01/T02/T03/T04 entregues)**: a F08-T01 entregou as colunas `goals.benchmarkDate`/`goals.benchmarkBeforePlan` e `training_plans.kind`/`supersededAt`, os estados do ciclo, a validação do dia (`INVALID_BENCHMARK_DATE`), a criação da Meta em `pending_benchmark`/`benchmark_failed` com o plano pendente de uma única Sessão de benchmark de 6,5 km e `plannedPace = 0`, a leitura filtrada da espera com `findActiveGoal` nulo, `update` aceitando `benchmarkDate` sem `status` e a trava `plan-cycle:attempt:<goalId>` no início do ciclo (tolerante a Redis fora). A F08-T02 entregou o pareamento manual/automático por `plan.createdAt` com `400 ACTIVITY_BEFORE_BENCHMARK`, extração do trecho de 3 km que grava o Benchmark verificado e dispara a geração automática do Plano com a metodologia F07 sem Sessão de benchmark na semana 1, início pela regra de `§8.17`, remoção do pendente, `superseded` de planos/Metas anteriores no sucesso, limpeza transacional de planos parciais e `plan_failed` na falha, retry explícito de `plan_failed` em `POST /goals/:id/retry` (sem cron nem job automático), `plan-cycle:attempt:<goalId>` na geração/retry e no frontend os candidatos por `plan.createdAt`, erro do vínculo e erro/retry de `plan_failed`. A F08-T03 entregou a remarcação do mesmo plano/sessão pendente sem duplicar (edição da Meta e da sessão, com validação do novo dia), o novo ciclo por edição de Meta `active`/`benchmark_failed`/`plan_failed` e por `POST /training-plans/regenerate` com `{ benchmarkDate }` marcando os planos `plan` da mesma Meta com `supersededAt`, a restauração da Meta/Plano anteriores ao excluir a Meta nova em espera, o retry de `benchmark_failed` recriando o único pendente removendo restos sob a mesma trava, a falha `benchmark_failed` sem parcial e o frontend com diálogo de regeneração, erro/retry da Sessão de benchmark e recarga de Meta/planos. A F08-T04 entregou a exceção abaixo de 12 anos (`benchmarkDate` opcional/ignorado, Plano conservador direto via `generateConservativePlanForMinor` sem Melhores tempos recentes nem Benchmark verificado, `plan_failed`/retry), a composição de 4,5 km entre 12 e 13 anos no plano pendente e a Calibração de plano novo exigindo duas sessões não-descanso concluídas na semana 1 (`missingEvidence.benchmarkCompleted = true`, texto ajustado, teste pré-Plano fora, legado preservado). A geração continua sem transação única entre perfil e planos e os nascimentos de ciclo são transacionais para não deixar pendente parcial; planos legados não mudam e não recebem benchmark retroativo. As novas colunas seguem sem migration versionada, dependendo de `synchronize` em desenvolvimento.
 
 ---

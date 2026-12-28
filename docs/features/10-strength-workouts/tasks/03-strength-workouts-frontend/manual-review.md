@@ -55,7 +55,8 @@ Resultado: aprovado.
 ## CA4 — detalhe `/strength-workouts/[id]`
 
 - `getStrengthWorkout` em `useEffect` com flag `active` e cleanup; nome, data formatada por
-  `parseDateInput` (calendário local, sem UTC), situação "Feito"/"Planejado", exercícios com
+  `formatLocalDateLabel` (`lib/format.ts`, calendário local via `parseDateInput`, sem UTC), situação
+  "Feito"/"Planejado", exercícios com
   séries, repetições e carga em kg, e "Últimos registros" por exercício com até três registros e
   vazio "Nenhum registro anterior para este exercício.".
 - Edição inline de nome e exercícios antes e depois de concluído com a validação local, sem
