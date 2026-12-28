@@ -121,8 +121,8 @@ flowchart LR
 | Perfil | `/profile` | Data de nascimento, consentimento de saúde e política de idade. |
 | Plano de treino | `/training-plan` | Semanas, sessões, edição, vínculo manual, regeneração, avisos de idade, balanço semanal da semana expandida, alerta de orientação com relato ao coach e Calibração do plano na semana 1; aviso fixo de espera e Sessão de benchmark pendente na lista existente (F08-T01, entregue); candidatos pós-geração por `plan.createdAt`, erro de vínculo e erro/retry do Plano em `plan_failed` (F08-T02, entregue); diálogo de regeneração com `benchmarkDate`, erro e retry da Sessão de benchmark (`benchmark_failed`) e recarga de Meta/planos (F08-T03, entregue); dia opcional/ignorado no diálogo de regeneração abaixo de 12 anos, composição 4,5 km com "Sem pace prescrito" entre 12 e 13 e texto ajustado da Calibração no plano novo (F08-T04, entregue); exibe o Treino de força da data ao lado da Sessão, inclusive em dia de descanso, com a ação "Ver treino" e o rótulo de aderência do balanço contando Treino de força (F10-T04, planejado). |
 | Treinos de força (F10-T03, entregue) | `/strength-workouts` | Lista dos Treinos de força do atleta organizados por data, com criação, vazio, carregamento e erro em pt-BR; acessível sem Plano vigente. |
-| Novo treino de força (F10-T03, entregue; F11-T03, planejado) | `/strength-workouts/new` | Formulário de data, nome e exercícios (nome, séries, repetições e carga); data com treino existente leva ao treino existente. Na F11-T03 (planejado), o editor compartilhado ganha, em cada Exercício, a ação "Buscar no catálogo" com o seletor na própria linha (busca, cards com imagem/atribuição/licença e "Usar nome livre"), que preenche só o nome. |
-| Detalhe do treino de força (F10-T03, entregue; F11-T03, planejado) | `/strength-workouts/[id]` | Nome, data, situação, exercícios, histórico "Últimos registros" por exercício, edição, concluir/desfazer, copiar para outra data e excluir com confirmação. Na edição, o mesmo editor compartilhado oferece o seletor do Catálogo de exercícios por Exercício (F11-T03, planejado); o detalhe aberto, o histórico e a cópia continuam sem imagem nem atribuição do catálogo. |
+| Novo treino de força (F10-T03, entregue; F11-T03, entregue) | `/strength-workouts/new` | Formulário de data, nome e exercícios (nome, séries, repetições e carga); data com treino existente leva ao treino existente. Na F11-T03 (entregue), o editor compartilhado ganha, em cada Exercício, a ação "Buscar no catálogo" com o seletor na própria linha (busca, cards com imagem/atribuição/licença e "Usar nome livre"), que preenche só o nome. |
+| Detalhe do treino de força (F10-T03, entregue; F11-T03, entregue) | `/strength-workouts/[id]` | Nome, data, situação, exercícios, histórico "Últimos registros" por exercício, edição, concluir/desfazer, copiar para outra data e excluir com confirmação. Na edição, o mesmo editor compartilhado oferece o seletor do Catálogo de exercícios por Exercício (F11-T03, entregue); o detalhe aberto, o histórico e a cópia continuam sem imagem nem atribuição do catálogo. |
 | Atividades | `/activities` | Lista paginada, filtros por período/ano e agrupamento por mês. |
 | Detalhe da atividade | `/activities/[id]` | Métricas, voltas, insight do coach, alertas de saúde e alerta de orientação. |
 | Análises | `/analytics` | Cards de distância, ritmo, zonas de FC e elevação. |
@@ -465,7 +465,7 @@ na T05.
    na primeira semana; o teste feito antes do Plano não conta (F08-T04, entregue). Planos já
    existentes não mudam e não recebem benchmark retroativo.
 
-### 6.14 Treino de força (F10 — backend, contexto e telas entregues na T01–T03; bloco do Plano e rótulo na T04)
+### 6.14 Treino de força (F10 — backend, contexto e telas entregues na T01–T03; catálogo F11-T03 entregue; bloco do Plano e rótulo na T04)
 
 A F10-T01 entregou o backend do Treino de força: as tabelas `strength_workouts` e
 `strength_workout_exercises`, o módulo `strength-workouts` e as nove rotas autenticadas de
@@ -514,7 +514,7 @@ funcionalidade.
    saúde**, **Alerta de orientação** e **Política de idade** não mudam e não consideram Treino de
    força.
 
-**Catálogo de exercícios no editor (F11-T03, planejado):** o editor compartilhado por criar
+**Catálogo de exercícios no editor (F11-T03, entregue):** o editor compartilhado por criar
 (`/strength-workouts/new`) e editar (`/strength-workouts/[id]`) passa a ter, em cada Exercício, a
 ação "Buscar no catálogo" com o seletor na própria linha: campo "Buscar exercício", busca pelo
 nome em pt-BR com debounce de 300 ms e descarte de resposta antiga, cards com imagem estática,
