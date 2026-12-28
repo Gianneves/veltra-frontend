@@ -121,8 +121,8 @@ flowchart LR
 | Perfil | `/profile` | Data de nascimento, consentimento de saúde e política de idade. |
 | Plano de treino | `/training-plan` | Semanas, sessões, edição, vínculo manual, regeneração, avisos de idade, balanço semanal da semana expandida, alerta de orientação com relato ao coach e Calibração do plano na semana 1; aviso fixo de espera e Sessão de benchmark pendente na lista existente (F08-T01, entregue); candidatos pós-geração por `plan.createdAt`, erro de vínculo e erro/retry do Plano em `plan_failed` (F08-T02, entregue); diálogo de regeneração com `benchmarkDate`, erro e retry da Sessão de benchmark (`benchmark_failed`) e recarga de Meta/planos (F08-T03, entregue); dia opcional/ignorado no diálogo de regeneração abaixo de 12 anos, composição 4,5 km com "Sem pace prescrito" entre 12 e 13 e texto ajustado da Calibração no plano novo (F08-T04, entregue); exibe o Treino de força da data ao lado da Sessão, inclusive em dia de descanso, com a ação "Ver treino" e o rótulo de aderência do balanço contando Treino de força (F10-T04, planejado). |
 | Treinos de força (F10-T03, entregue) | `/strength-workouts` | Lista dos Treinos de força do atleta organizados por data, com criação, vazio, carregamento e erro em pt-BR; acessível sem Plano vigente. |
-| Novo treino de força (F10-T03, entregue) | `/strength-workouts/new` | Formulário de data, nome e exercícios (nome, séries, repetições e carga); data com treino existente leva ao treino existente. |
-| Detalhe do treino de força (F10-T03, entregue) | `/strength-workouts/[id]` | Nome, data, situação, exercícios, histórico "Últimos registros" por exercício, edição, concluir/desfazer, copiar para outra data e excluir com confirmação. |
+| Novo treino de força (F10-T03, entregue; F11-T03, planejado) | `/strength-workouts/new` | Formulário de data, nome e exercícios (nome, séries, repetições e carga); data com treino existente leva ao treino existente. Na F11-T03 (planejado), o editor compartilhado ganha, em cada Exercício, a ação "Buscar no catálogo" com o seletor na própria linha (busca, cards com imagem/atribuição/licença e "Usar nome livre"), que preenche só o nome. |
+| Detalhe do treino de força (F10-T03, entregue; F11-T03, planejado) | `/strength-workouts/[id]` | Nome, data, situação, exercícios, histórico "Últimos registros" por exercício, edição, concluir/desfazer, copiar para outra data e excluir com confirmação. Na edição, o mesmo editor compartilhado oferece o seletor do Catálogo de exercícios por Exercício (F11-T03, planejado); o detalhe aberto, o histórico e a cópia continuam sem imagem nem atribuição do catálogo. |
 | Atividades | `/activities` | Lista paginada, filtros por período/ano e agrupamento por mês. |
 | Detalhe da atividade | `/activities/[id]` | Métricas, voltas, insight do coach, alertas de saúde e alerta de orientação. |
 | Análises | `/analytics` | Cards de distância, ritmo, zonas de FC e elevação. |
@@ -513,6 +513,18 @@ funcionalidade.
 9. **Analytics semanal**, **Próximo treino**, **Dashboard**, **Volume planejado**, **Alerta de
    saúde**, **Alerta de orientação** e **Política de idade** não mudam e não consideram Treino de
    força.
+
+**Catálogo de exercícios no editor (F11-T03, planejado):** o editor compartilhado por criar
+(`/strength-workouts/new`) e editar (`/strength-workouts/[id]`) passa a ter, em cada Exercício, a
+ação "Buscar no catálogo" com o seletor na própria linha: campo "Buscar exercício", busca pelo
+nome em pt-BR com debounce de 300 ms e descarte de resposta antiga, cards com imagem estática,
+nome, atribuição, crédito do autor e licença do exercício e da imagem, estados de carregamento,
+vazio e erro com "Tentar novamente", e "Usar nome livre". Escolher um card preenche apenas o nome
+do Exercício e fecha o seletor, preservando séries, repetições, carga e o nome editável; o treino
+salvo continua guardando só o nome, sem imagem ou atribuição no treino aberto, no detalhe, no
+histórico ou na cópia, e falha do catálogo não bloqueia o formulário nem o salvamento. Não há
+página de catálogo, item de sidebar, componente novo em `components/ui`, token novo, Server
+Action, WebSocket ou SSE, e nenhuma regra do Treino de força ou das demais áreas muda.
 
 ---
 
