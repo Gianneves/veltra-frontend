@@ -94,7 +94,7 @@ Ordem de configuração:
 - `TypeOrmModule.forRootAsync` lendo `DB_*`:
   - `autoLoadEntities` quando `DB_AUTOLOADENTITIES === "1"`.
   - `synchronize` quando `DB_SYNCHRONIZE === "1"`.
-- Módulos importados: `Users`, `Redis`, `Auth`, `Strava`, `Activities`, `Insights`, `Ai`, `Goals`, `TrainingPlans`, `Coach`, `CoachUpdates`, `Analytics`, `Achievements`, `StravaWebhook`, `Health`, `WeeklyReviews`, `HealthGuidance`, `BodyMeasurements`.
+- Módulos importados: `Users`, `Redis`, `Auth`, `Strava`, `Activities`, `Insights`, `Ai`, `Goals`, `TrainingPlans`, `Coach`, `CoachUpdates`, `Analytics`, `Achievements`, `StravaWebhook`, `Health`, `WeeklyReviews`, `HealthGuidance`, `BodyMeasurements`, `ExerciseCatalog` (F11-T01, entregue).
 
 ### 3.3 Variáveis de ambiente do backend
 
@@ -381,6 +381,29 @@ atleta já visto ou capturado no baseline do primeiro acesso; conteúdo ainda n�
 
 Índices: `workoutId` e `name` (busca do histórico). Sem `CHECK`: limites validados no serviço/DTO.
 
+#### `exercise_catalog_items` (F11-T01, entregue)
+
+| Coluna | Tipo | Observação |
+| --- | --- | --- |
+| `id` | uuid PK | UUID v7 gerado no `@BeforeInsert`. |
+| `sourceId` | varchar | Identificador estável da entrada na curadoria (ex.: ID do exercício no wger); índice único; é a chave do upsert do script, então renomear ou trocar imagem preserva o `id`. |
+| `name` | varchar | Nome em pt-BR exibido na busca e gravado no Exercício ao escolher; não vazio após trim, único no manifesto. |
+| `attribution` | varchar | Atribuição do exercício (fonte); não vazia. |
+| `author` | varchar | Crédito do autor do exercício; não vazio. |
+| `license` | varchar | Licença do exercício (ex.: CC-BY-SA 3.0); não vazia. |
+| `imageAttribution` | varchar | Atribuição da imagem estática; não vazia. |
+| `imageAuthor` | varchar | Crédito do autor da imagem; não vazio. |
+| `imageLicense` | varchar | Licença da imagem; não vazia. |
+| `imageData` | bytea | Conteúdo binário da imagem estática; não nulo; `select: false` para não ser carregado na busca. |
+| `imageContentType` | varchar | `image/png`, `image/jpeg` ou `image/webp`; não nulo. |
+| `createdAt`, `updatedAt` | timestamptz | Auditoria. |
+
+Índices: único `UQ_exercise_catalog_items_source_id` em `sourceId`. Sem `userId`, sem FK para
+`users`, `strength_workouts` ou `strength_workout_exercises` e sem coluna de grupo muscular,
+equipamento ou categoria: o catálogo é referência global sem relação persistente com o Exercício
+salvo (ADR-0009). Sem `CHECK`: campos não vazios, licenças, cobertura e imagem estática são
+validados no serviço/script. Sem migration versionada (`§20`).
+
 #### `plan_calibrations` (F07-T05)
 
 | Coluna | Tipo | Observação |
@@ -420,6 +443,7 @@ atleta já visto ou capturado no baseline do primeiro acesso; conteúdo ainda n�
 - `training_sessions.type` aceita `benchmark` sem coluna nova; ao vincular a atividade, a extração do trecho de 3 km atualiza `goals.threeKmTime`, `threeKmVerifiedAt` e limpa `benchmarkRetryAt`, ou grava `benchmarkRetryAt` e a nota fixa nas notas da sessão (`§8.15`).
 - `goals.threeKmVerifiedAt` distingue Benchmark verificado pela Sessão de benchmark do declarado; `benchmarkRetryAt` registra a última tentativa concluída sem trecho de 3 km identificável e é limpo no sucesso (`§8.15`). As colunas já existem na entidade `Goal` e são preenchidas/limpas pela extração da Sessão de benchmark no vínculo da atividade (`F07-T03`).
 - `strength_workouts` (F10-T01, entregue) é uma entidade própria ligada a uma data local e ao atleta, sem relação com Sessão, Plano, Meta ou Atividade (ADR-0007); existe sem Plano vigente e cada data tem no máximo um treino por atleta (`unique (userId, date)`). `strength_workout_exercises` guarda os exercícios ordenados por `position` e as linhas são substituídas na edição do treino; o histórico "Últimos registros" é derivado, nunca persistido: consulta os exercícios de treinos `completed` do mesmo atleta, com o nome exato após trim, ordenados por `date DESC`, limitados a três e excluindo o próprio treino aberto; por isso editar um treino concluído atualiza o histórico e excluir remove o treino do histórico e da Aderência semanal. `loadKg` é uniforme por exercício e zero representa peso corporal. Entidades `StrengthWorkout`/`StrengthWorkoutExercise` com UUID v7 no `@BeforeInsert`, índices `UQ_strength_workouts_user_date`, `IDX_strength_workout_exercises_workout` e `IDX_strength_workout_exercises_name`, e FK `workoutId` em `ON DELETE CASCADE`; sem migration versionada (`§20`).
+- `exercise_catalog_items` (F11-T01, entregue) é referência global sem `userId` e sem FK para `users`, `strength_workouts` ou `strength_workout_exercises` (ADR-0009): a única chave estável é `sourceId` (`UQ_exercise_catalog_items_source_id`), que o script de importação usa para inserir, atualizar preservando `id` e remover ausências em transação. O Exercício salvo continua guardando só o nome em `strength_workout_exercises`, sem coluna, FK ou cópia de imagem/atribuição; renomear, remover ou trocar imagem na curadoria vale só para buscas e seleções futuras. `imageData` é `bytea` com `select: false` e a busca seleciona apenas os campos de atribuição/licença, sem trafegar bytes nem `imageContentType`; a imagem é lida em rota própria. Sem `CHECK` e sem migration versionada (`§20`).
 - **F08-T01/T02/T03/T04 (entregues) — ciclo pendente e histórico:** a Meta em `pending_benchmark`/`benchmark_failed`/`plan_failed` não é Plano vigente; `training_plans.kind = "benchmark"` representa o plano pendente de uma única sessão, visível como treino pendente, e `supersededAt` marca planos do ciclo anterior preservados como histórico (`§8.17`). `goals.benchmarkBeforePlan` distingue Meta do fluxo F08 (inclusive abaixo de 12 anos) da Meta legada para a regra da Calibração e da geração. Na T01, a criação da Meta grava `benchmarkBeforePlan`/`benchmarkDate` e o plano pendente sem marcar nem remover os planos anteriores; a Meta anterior continua `active` e o Plano anterior preservado, apenas ocultos porque a Meta corrente é a pendente. Na T02, a geração pós-benchmark marca os planos `plan` da mesma Meta com `supersededAt`, marca as Metas `active` anteriores como `superseded`, remove o pendente e deixa a Meta `active`; a falha remove os planos parciais e grava `plan_failed`. Na T03, editar/regenerar a Meta `active`, `benchmark_failed` ou `plan_failed` marca os planos `plan` da mesma Meta com `supersededAt`, substitui qualquer pendente e grava `pending_benchmark` (falha transacional deixa `benchmark_failed` sem parcial); editar Meta `pending_benchmark` remarca o mesmo plano/sessão; o retry de `benchmark_failed` recria o único pendente removendo restos; excluir a Meta nova em espera remove só ela e o pendente e as leituras voltam a resolver a Meta/Plano anteriores. Excluir qualquer Meta continua removendo em transação todos os planos com aquele `goalId`; `kind` e `supersededAt` saem pela cascade/delete existente, sem FK nova e sem migration versionada. Na T04 (entregue), abaixo de 12 anos `benchmarkDate` é opcional/ignorado e o ciclo conservador direto grava `benchmarkBeforePlan = true` sem plano pendente; entre 12 e 13 anos o plano pendente usa a composição de 4,5 km e a Calibração de plano novo exige duas sessões não-descanso concluídas na semana 1.
 
 ---
@@ -1758,6 +1782,94 @@ Integração com o Balanço semanal (`§11.9`) e o chat (`§11.3`–`§11.4`) (F
 - A exibição no dia do Plano (`§17.6`) é do frontend a partir de `GET /strength-workouts`; o backend
   de Plano não passa a ler nem gravar Treino de força.
 
+### 8.19 Catálogo de exercícios (F11-T01, entregue)
+
+Arquivo principal: `src/exercise-catalog/exercise-catalog.service.ts`; controller
+`src/exercise-catalog/exercise-catalog.controller.ts`; entidade
+`src/exercise-catalog/entities/exercise-catalog-item.entity.ts` (`§4.1`); DTO em
+`src/exercise-catalog/dto/`; módulo `src/exercise-catalog/exercise-catalog.module.ts`. O
+`ExerciseCatalogModule` registra a entidade, controller e service em
+`TypeOrmModule.forFeature`, importa `SessionModule` (não `AuthModule`), exporta
+`ExerciseCatalogService` e é importado pelo `AppModule`; não depende de `AiModule` nem Redis. O
+script `scripts/import-exercise-catalog.ts` (npm `exercise-catalog:import`) roda como ferramenta de
+operação fora do runtime da API, não é rota, worker nem bootstrap.
+
+O catálogo é uma referência global no banco (`exercise_catalog_items`) sem `userId` e sem FK para
+Treino de força ou Exercício salvo (ADR-0009); a curadoria e a atualização vêm do manifesto
+versionado e do script de importação, não de rota do atleta. O backend não chama wger nem outro
+serviço externo em tempo de execução; a API serve o que está no banco (ADR-0008).
+
+Endpoints (autenticados por `AuthSessionService.resolveUserId(req)` nas duas rotas; a query do
+catálogo não filtra por `userId` e o código comenta que a tabela é referência global sem dado
+pessoal; `§19.1`):
+
+| Rota | Corpo/query | Resposta | Regras |
+| --- | --- | --- | --- |
+| `GET /exercise-catalog?q=` | `q` (string, obrigatório) | Lista de itens em `snake_case`; `[]` se não houver correspondência. | Sessão obrigatória; `q` ausente, vazio ou só espaços após trim → `400 INVALID_CATALOG_QUERY`; busca por trecho sem diferenciar caixa/acentos, ordenada por nome em pt-BR, todos os correspondentes; sem paginação nem filtros; não filtra por `userId`. |
+| `GET /exercise-catalog/:id/image` | — | Binário da imagem estática com `Content-Type` (`image/png`, `image/jpeg` ou `image/webp`). | Sessão obrigatória; `id` malformado, inexistente ou entrada sem imagem → `404 EXERCISE_CATALOG_NOT_FOUND`; não filtra por `userId`. |
+
+Forma lógica do item (`snake_case` na API, `camelCase` no client em `§17.3`):
+
+```
+ExerciseCatalogItem = {
+  id,
+  name,
+  attribution,
+  author,
+  license,
+  image_attribution,
+  image_author,
+  image_license
+}
+```
+
+Validação e regras comuns:
+
+- `SearchExerciseCatalogDto` declara `q` opcional como string; query desconhecida ou tipo inválido é
+  recusada pelo `ValidationPipe` global com `400`. O service valida presença/trim de `q` e emite
+  `BadRequestException({ code: 'INVALID_CATALOG_QUERY', message: pt-BR })` para ausente, vazio ou só
+  espaços. A mensagem de erro é em pt-BR.
+- A busca trim a o termo, normaliza caixa e acentos (`normalize("NFD")` removendo diacríticos +
+  minúsculas) e compara o trecho em qualquer parte do nome; os resultados são ordenados por nome em
+  pt-BR (`localeCompare("pt-BR")`) e todos os correspondentes são devolvidos (`[]` quando nenhum).
+  O repositório é consultado com seleção explícita apenas dos campos de resposta — sem `imageData`
+  nem `imageContentType` — e o mapeamento devolve os nove campos em `snake_case`.
+- A rota de imagem valida o `id` como UUID antes da consulta (malformado não chega ao Postgres),
+  seleciona explicitamente `id`, `imageData` e `imageContentType` e devolve `NotFoundException({
+  code: 'EXERCISE_CATALOG_NOT_FOUND', message: pt-BR })` para id malformado, inexistente ou sem
+  imagem; o controller devolve `StreamableFile` com `type` igual ao `imageContentType` do banco. Toda
+  entrada importada tem imagem estática PNG/JPEG/WebP; GIF, vídeo e animação são recusados na
+  importação.
+- Não há rota de criar, editar, excluir, enviar imagem, listar grupos, filtrar ou paginar; o atleta
+  não escreve no catálogo e não há painel administrativo. As rotas resolvem a sessão mas não
+  recebem `userId` no service; a ausência de filtro por usuário é a exceção justificada à regra de
+  escopo do backend (tabela de referência global sem dado pessoal).
+
+Script de importação e manifesto:
+
+- `veltra-backend/data/exercise-catalog/manifest.json` (curadoria real entregue na F11-T02) lista
+  entradas com `sourceId`, `name`, `muscleGroup`, `attribution`, `author`, `license`, `imageFile`,
+  `imageAttribution`, `imageAuthor` e `imageLicense`; a raiz do arquivo é uma lista JSON de entradas,
+  as imagens ficam em `veltra-backend/data/exercise-catalog/images/` e `imageFile` é relativo ao
+  diretório do manifesto. `muscleGroup` aceita `chest`, `back`, `legs`, `shoulders`, `biceps`,
+  `triceps` e `core`.
+- `scripts/import-exercise-catalog.ts` carrega e valida o manifesto e as imagens antes de qualquer
+  escrita: todos os campos obrigatórios não vazios; `sourceId` e `name` únicos; `muscleGroup` válido;
+  imagem existente e estática em PNG/JPEG/WebP reconhecida pelos bytes (sem GIF, vídeo ou animação —
+  PNG com chunk `acTL`, WebP animado ou assinatura de vídeo são recusados), com
+  `imageContentType` derivado do formato real; no mínimo 21 entradas e pelo menos três por grupo nos
+  sete grupos. Manifesto inválido encerra o script com erro e sem alterar o banco.
+- Com o manifesto válido, o script conecta em um `DataSource` TypeORM isolado usando as variáveis
+  `DB_*` do `.env` (mesmo padrão do `scripts/strava-subscribe.ts`), registra apenas
+  `ExerciseCatalogItem` e `synchronize: false`, e sincroniza tudo em uma transação por `sourceId`:
+  insere entradas novas (UUID v7 no `@BeforeInsert`), atualiza as existentes preservando `id`
+  (nome, atribuições, licenças, imagem e `imageContentType`) e remove as ausentes do banco. Erro no
+  meio da transação não deixa catálogo parcial. Renomear, remover ou trocar imagem afeta só buscas e
+  seleções futuras, nunca Treinos de força já salvos nem o histórico (ADR-0009).
+- O script não chama serviço externo em tempo de execução da API nem no import; `exercise-catalog:import`
+  é o script npm que executa o arquivo via `ts-node -r tsconfig-paths/register` e não adiciona
+  biblioteca nova. A tabela nova convive com a ausência de migrations versionadas (`§20`).
+
 ---
 
 ## 9. Goals
@@ -2762,6 +2874,10 @@ Arquivo: `src/achievements/achievement-rules.ts`.
   `strength-workouts/new/page.tsx` (criação) e `strength-workouts/[id]/page.tsx` (detalhe, edição,
   histórico, conclusão, cópia e exclusão) seguem o `§19.3` e ficam acessíveis sem Plano vigente; o
   item "Treinos de força" entra na sidebar (`components/sidebar.tsx`) para `/strength-workouts`.
+- Na F11-T03 (entregue), o seletor do Catálogo de exercícios (`components/exercise-catalog-picker.tsx`)
+  vive dentro do editor compartilhado `components/strength-workout-exercises-editor.tsx`, renderizado
+  por `/strength-workouts/new` e `/strength-workouts/[id]`; não há página nova, rota nova, item de
+  sidebar, Server Action, WebSocket ou SSE.
 - `(authenticated)/training-plan/page.tsx` (F10-T04, planejado) carrega `getStrengthWorkouts()` e exibe
   no dia do Plano, ao lado da Sessão (inclusive `rest`), o Treino de força daquela data com a ação
   "Ver treino" quando existe.
@@ -2801,6 +2917,7 @@ Módulos por domínio:
 - `health-guidance.ts` (F06): `getGuidanceReports(conversationId)` devolve os relatos da conversa e `decideGuidanceProposal(reportId, proposalKey, decision, reason?)` devolve o relato atualizado ou `{ ok, status?, code?, message? }`, com a mensagem do servidor para `PROPOSAL_NOT_FOUND`, `PROPOSAL_DECIDED` e `404`.
 - `coach-updates.ts` (F09): `getCoachUpdates()` lê `GET /coach/updates` e `markCoachUpdatesSeen(items)` envia `items: { kind, contentId }[]` a `POST /coach/updates/seen`, devolvendo os dois `{ hasUnread }` sem capturar erro; tipos em `types.ts` (`CoachUpdateKind`, `CoachUpdateItem`, `CoachUpdatesStatus`).
 - `body-measurements.ts` (F13-T03, entregue): `getBodyMeasurements` (`GET /body-measurements`), `saveBodyMeasurement(date, values)` (`PUT /body-measurements/:date` com o conjunto completo dos seis campos, vazio = `null`), `deleteBodyMeasurement(date)` (`DELETE /body-measurements/:date`), `acceptBodyMeasurementsConsent` (`POST /body-measurements/consent`) e `revokeBodyMeasurementsConsent` (`DELETE /body-measurements/consent`) chamam o `api` existente, codificam `date` no caminho, devolvem `BodyMeasurementsView` e propagam `ApiError` sem capturar erro; `types.ts` ganha os tipos da visão (`consent`, `latest`, `measurements`), do último valor (`BodyMeasurementLatestEntry`), do registro por data e do payload `PUT` (`BodyMeasurementInput`).
+- `exercise-catalog.ts` (F11-T03, entregue): `searchExerciseCatalog(query)` chama `GET /exercise-catalog?q=` pelo `api` existente com `encodeURIComponent` e devolve `ExerciseCatalogItem[]`, propagando `ApiError` sem capturar; `exerciseCatalogImageUrl(id)` monta a URL absoluta `${BASE_URL}/exercise-catalog/${encodeURIComponent(id)}/image` a partir da base exportada por `client.ts`. `client.ts` passa a exportar `BASE_URL` (constante existente), sem mudar requisição, `errorFromResponse` nem a conversão `snake_case` → `camelCase`; `types.ts` ganha `ExerciseCatalogItem` (`id`, `name`, `attribution`, `author`, `license`, `imageAttribution`, `imageAuthor`, `imageLicense`).
 - F08-T01 (entregue): `goals.ts` troca `threeKmTime` por `benchmarkDate?` em `GoalSavePayload`, faz `assessGoal`/`createGoal`/`updateGoal` devolverem `{ ok, goal?/assessment?, code?, message? }` com a mensagem do servidor em pt-BR, expõe `findCurrentGoal` (primeira Meta não `superseded`) e mantém o helper de erro; `types.ts` ganha `GoalStatus`, `benchmarkDate`/`benchmarkBeforePlan`/`status` em `Goal` (mantendo o Benchmark legado) e `kind`/`supersededAt` em `TrainingPlan`.
 - F08-T02 (entregue): `goals.ts` ganha `retryGoal(goalId)` chamando `POST /goals/:id/retry` e propagando `{ ok, goal?, code?, message? }`; `training.ts` `linkSessionActivity` devolve `SessionLinkResult` (`{ ok, session?, status?, code?, message? }`, com a mensagem do servidor para erro de regra como `ACTIVITY_BEFORE_BENCHMARK`); `types.ts` adiciona `TrainingPlan.createdAt`.
 - F08-T03 (entregue): `training.ts` `regeneratePlan(benchmarkDate)` envia `{ benchmarkDate }` no corpo de `POST /training-plans/regenerate` e devolve `RegeneratePlanResult` (`{ ok, regenerated?, weeks?, reason?, code?, message? }`) com a mensagem do servidor em pt-BR para `INVALID_BENCHMARK_DATE`/erros de regra; `retryGoal` passa a atender também `benchmark_failed`.
@@ -2863,6 +2980,11 @@ token novo: reutilizam `Header`, `PerformanceCard`, `DataDisplay`, `Button`, `Al
 compartilham o editor local `components/strength-workout-exercises-editor.tsx`. O bloco compacto do
 treino no dia do Plano pode viver na própria página do Plano (F10-T04, planejado).
 
+Na F11-T03 (entregue), o seletor do Catálogo de exercícios fica em
+`components/exercise-catalog-picker.tsx`, fora de `components/ui`, ao lado do editor compartilhado
+do Treino de força, e não cria componente em `ui` nem token novo: reutiliza `Button` e os demais
+componentes e tokens existentes (`surface*`/`on-surface*`/`primary*`/`error*`), sem cor literal.
+
 Constantes visuais:
 
 - `training-display.ts`: `typeColors`, `typeLabels`, `typeIcons`, `DAY_ORDER`; inclui `benchmark` com rótulo exibido "Teste de 3 km" (F16-T02, entregue), propagado a Plano, Dashboard, Balanço e demais telas que o reutilizam.
@@ -2876,8 +2998,8 @@ Constantes visuais:
 | Dashboard | `getActivities`, `getTrainingPlan`, `getPlanByWeek`, `getWeeklyStats`, `getHealthOverview`, `getLatestWeeklyReview`. |
 | Plano | `getAllPlans`, `getGoals` (F08-T01), `retryGoal` (F08-T02), `regeneratePlan`, `updateSession`, `linkSessionActivity`, `getHealthPolicy`, `getWeeklyReview`, `generateWeeklyReview`, `decideWeeklyReviewProposal`, `applySessionChange`, `getActiveGuidanceReport` (F06), `getCurrentCalibration`, `retryCalibration`, `decideCalibration` (F07-T05), `getStrengthWorkouts` (F10-T04, planejado). |
 | Treinos de força (F10-T03, entregue) | `getStrengthWorkouts`. |
-| Novo treino de força (F10-T03, entregue) | `getStrengthWorkoutByDate`, `createStrengthWorkout`. |
-| Detalhe do treino de força (F10-T03, entregue) | `getStrengthWorkout`, `updateStrengthWorkout`, `completeStrengthWorkout`, `uncompleteStrengthWorkout`, `copyStrengthWorkout`, `deleteStrengthWorkout`. |
+| Novo treino de força (F10-T03, entregue) | `getStrengthWorkoutByDate`, `createStrengthWorkout`; no editor, `searchExerciseCatalog` e `exerciseCatalogImageUrl` pelo seletor do Catálogo de exercícios (F11-T03, entregue). |
+| Detalhe do treino de força (F10-T03, entregue) | `getStrengthWorkout`, `updateStrengthWorkout`, `completeStrengthWorkout`, `uncompleteStrengthWorkout`, `copyStrengthWorkout`, `deleteStrengthWorkout`; na edição, `searchExerciseCatalog` e `exerciseCatalogImageUrl` pelo seletor do Catálogo de exercícios (F11-T03, entregue). |
 | Atividades | `getActivitiesPaginated`, `getActivityYears`. |
 | Detalhe | `getActivity`, `getActivityInsight`, `generateActivityInsight`, `getHealthOverview`. |
 | Análises | `getAllActivities` (apenas elevação total); gráficos usam constantes estáticas. |
@@ -3000,6 +3122,24 @@ carregar os Treinos de força mostra aviso não bloqueante com tentar novamente 
 de corrida de carregar. O Dashboard, Analytics, Próximo treino, Volume planejado e alertas não
 mudam.
 
+**F11-T03 (entregue):** o editor compartilhado por `/strength-workouts/new` e
+`/strength-workouts/[id]` ganha, em cada linha de Exercício, a ação "Buscar no catálogo", que abre
+na própria linha o seletor `exercise-catalog-picker` com o campo "Buscar exercício" e nenhuma busca
+até o atleta digitar um termo não vazio. A busca usa `searchExerciseCatalog` após debounce de
+300 ms, descarta respostas antigas e mostra "Carregando catálogo de exercícios…", cards com imagem
+estática (`exerciseCatalogImageUrl`, com falha de imagem que não impede o card de mostrar nome e
+atribuição nem de selecionar), nome, atribuição, crédito do autor e licença do exercício e da
+imagem, "Nenhum exercício encontrado no catálogo." quando a lista vem vazia, e "Não foi possível
+carregar o catálogo de exercícios. Tente novamente." com "Tentar novamente" (repete a busca do
+último termo) e "Usar nome livre" disponível em todos os estados (inclusive no erro e no vazio).
+Escolher um card preenche apenas o nome do
+Exercício da linha via `onChange(index, "name", name)` e fecha o seletor, preservando séries,
+repetições e carga; "Usar nome livre" fecha o seletor mantendo o nome livre digitado; o seletor
+não altera data, nome do treino, validação nem o contrato de salvar, e a falha da busca não
+bloqueia o formulário nem o salvamento. Apenas um seletor fica aberto por vez, remover a linha
+fecha o seletor aberto, e a tela não importa imagem nem atribuição no treino aberto, no detalhe,
+no histórico ou na cópia.
+
 **F16-T01 (entregue) — Linguagem de teste de 3 km em `/goal` e na Avaliação:** os textos exibidos
 ao atleta nessa fatia usam "teste de 3 km" no lugar de "Sessão de benchmark" e "Benchmark de 3 km";
 termos canônicos permanecem em documentos, código, contrato de API e identificadores, e a exceção
@@ -3103,8 +3243,13 @@ corrigir sem pedido explícito.
   por `npx tsc --noEmit` e pelo roteiro manual da spec §8.3 (estados, consentimento, validação,
   edição, exclusão, revogação, erro de salvar, privacidade entre contas, chat e Balanço semanal).
 - Backend: specs unitários por módulo, com destaque para `training-plans`, `coach`, `activity-matcher`, `health`, `achievements`, `adherence`, `activity-features`, `health-guidance`, `weekly-reviews` e `strength-workouts.service.spec.ts` (F10-T01, entregue; repositórios, transação e relógio dublados, sem Postgres/Redis/OpenAI); os casos de contexto do Balanço semanal e do chat foram entregues na F10-T02 e acrescentados aos specs puros existentes (`weekly-review-context.spec.ts`, `weekly-reviews.service.spec.ts`, `coach.service.spec.ts`, além do caso de prompt em `ai.service.spec.ts`), sem banco, Redis, OpenAI ou runner de frontend.
+- Backend (F11-T01, entregue): o único spec novo é `src/exercise-catalog/exercise-catalog.service.spec.ts`, com repositório dublado e sem Postgres/Redis/OpenAI, cobrindo busca, ordenação, validação de `q`, campos sem binário, imagem por id, `404` e ausência de filtro por usuário; o controller é fino e não tem spec próprio. O script de importação e as rotas são conferidos por revisão do diff e roteiro manual; `npx jest src/exercise-catalog/exercise-catalog.service.spec.ts`, `npx eslint` nos arquivos TS alterados e `npm run build` são a verificação do backend.
 - Frontend: não há suíte de testes automatizados no repositório; a F09-T02 e a F10-T03 mantêm a prova
   de frontend por `npx tsc --noEmit` e pelo roteiro manual da spec §8.3.
+- Frontend (F11-T03, entregue): sem runner novo; o seletor do Catálogo de exercícios e a integração
+  no editor compartilhado são provados por `npx tsc --noEmit` e pelo roteiro manual da F11 §8.3
+  (passos 1–6 e 8) com o catálogo inicial da F11-T02, sem spec de frontend nem alteração dos specs
+  do backend.
 
 ### 18.4 Pipelines GitHub Actions
 
@@ -3156,7 +3301,10 @@ corrigir sem pedido explícito.
 A F06 segue esta receita nas rotas de Health guidance: leitura por conversa e decisão desde a T03;
 relato ativo e follow-up desde a T05. A F10-T01 (entregue) segue esta receita nas nove rotas de
 `/strength-workouts` (`§8.18`), com DTOs, `AuthSessionService.resolveUserId(req)`, escopo por
-`userId` e registro no HLD §8.
+`userId` e registro no HLD §8. A F11-T01 (entregue) segue a receita nas duas rotas de
+`/exercise-catalog` (`§8.19`), autenticadas por `resolveUserId(req)` e com a exceção justificada de
+não filtrar por `userId` porque a tabela `exercise_catalog_items` é referência global sem dado
+pessoal; controller fino sem spec próprio.
 
 ### 19.2 Nova entidade
 
@@ -3170,7 +3318,9 @@ A F06 segue esta receita em `discomfort_reports` (entregue na T01); as colunas d
 são preenchidas pelas tarefas seguintes. A Calibração (F07-T05) segue a receita em
 `plan_calibrations`, com `planId` único e FK em cascata para `training_plans`. A F10-T01 (entregue)
 segue a receita em `strength_workouts` (UUID v7, único `(userId, date)`) e
-`strength_workout_exercises` (FK em cascata para o treino).
+`strength_workout_exercises` (FK em cascata para o treino). A F11-T01 (entregue) segue a receita em
+`exercise_catalog_items` (UUID v7, único `sourceId`, sem `userId` nem FK, referência global sem dado
+pessoal).
 
 ### 19.3 Nova página no frontend
 
@@ -3285,6 +3435,8 @@ nova é criada.
 - **Novidade do coach (F09, backend entregue)**: o primeiro acesso bem-sucedido define o baseline, inclusive o que foi gerado enquanto a rota de novidade estava indisponível. `GET /coach/updates` recalcula métricas e versões dos balanços do plano vigente e dos insights concluídos a cada chamada, sem cache, e consulta as atividades da semana por revisão. `POST /coach/updates/seen` marca a versão vigente no servidor: uma geração concorrente entre a tela e a marcação pode marcar como visto um conteúdo que o atleta ainda não viu. A nova entidade/coluna segue sem migration versionada.
 - **Atalho do coach (F09, entregue)**: o indicador só atualiza na montagem/troca de rota/foco/visibilidade e pela resposta de marcar visto, sem polling nem push; conteúdo gerado em background aparece na próxima atualização. Falha ao consultar mantém o indicador oculto e o avatar navegável; falha ao marcar não apaga o conteúdo exibido nem bloqueia a tela.
 - **Treino de força (F10-T01/T02/T03, backend, contexto e telas entregues)**: o treino tem data local `YYYY-MM-DD` e um por data/atleta (`unique (userId, date)`); não é Sessão nem Atividade e não altera Analytics, Próximo treino, Dashboard, Volume planejado, alertas nem Política de idade. O nome do exercício é livre (catálogo na F11) e séries/repetições/carga são uniformes por exercício. O histórico de "Últimos registros" é derivado (até três treinos concluídos do mesmo atleta com nome exato após trim, excluindo o treino aberto) e usa os valores atuais; editar um concluído atualiza o histórico e excluir remove das consultas. A F10-T01 entregou as tabelas `strength_workouts`/`strength_workout_exercises`, o módulo `strength-workouts`, as nove rotas e o spec `strength-workouts.service.spec.ts`; a F10-T02 entregou a Aderência semanal somando Treinos de força de semanas do Plano vigente (texto `final` mantido, só métricas recalculadas), o contexto/hash do Balanço com `treinosDeForca` (janela local da semana) e o contexto do chat com os treinos de 14 dias atrás a 14 dias à frente (no máximo 29), com os prompts do chat e de `weekly_review` só para comentário em texto, sem criar, alterar ou propor Treino de força e com Propostas restritas a Sessões de corrida. A F10-T03 entregou o client (`strength-workouts.ts`), os tipos, o `workoutId` no `ApiError`, a validação local pt-BR (`strength-workout-form.ts`), o item "Treinos de força" na sidebar e as páginas `/strength-workouts`, `/strength-workouts/new` e `/strength-workouts/[id]`, com prova por `npx tsc --noEmit` e roteiro manual. O bloco no Plano e o rótulo "Aderência" do cartão seguem planejados na tarefa 04. As tabelas novas seguem sem migration versionada e não há limite de 20 porque a unicidade por data limita a janela do chat a 29. O fuso continua sendo o local do servidor e o custo de contexto cresce com os exercícios dentro da janela limitada, sem chamada ou teto novos.
+- **Catálogo de exercícios (F11-T01, entregue)**: `exercise_catalog_items` é referência global sem `userId`/FK e sem migration versionada, dependendo de `synchronize` em desenvolvimento; a imagem estática fica em `bytea`, cresce o tamanho das linhas e é lida em rota separada (`imageData` fora da busca). A curadoria inicial mínima é um manifesto versionado + script transacional por `sourceId`, fora do runtime da API e sem chamada externa em tempo real; o script recusa manifesto inválido/GIF/vídeo/animação e valida cobertura (≥21, ≥3 por grupo), mas não valida a exatidão jurídica de licenças. A busca é textual por nome, sem paginação, filtros ou busca semântica; com o subconjunto inicial pequeno o custo é baixo. O atleta não escreve no catálogo e não há painel administrativo. A prova é o spec único do service com repositório dublado e o roteiro manual (controller fino sem spec próprio; frontend entregue na F11-T03).
+- **Frontend do catálogo (F11-T03, entregue)**: o seletor do Catálogo de exercícios vive em `components/exercise-catalog-picker.tsx`, fora de `components/ui`, dentro do editor compartilhado do Treino de força; não há runner de teste de frontend, então a prova é `npx tsc --noEmit` e o roteiro manual da F11 §8.3. A imagem é carregada por `<img>` autenticado pelo cookie de sessão (em produção `sameSite=none`/`secure` como o restante do app); falha na imagem mantém o card com nome/atribuição e selecionável, e falha na busca não bloqueia o formulário nem o salvamento. O seletor reutiliza tokens e componentes existentes, sem token ou componente novo em `ui`, sem página, item de sidebar, Server Action, WebSocket ou SSE; o treino aberto, detalhe, histórico e cópia continuam sem imagem nem atribuição.
 - **Benchmark antes do Plano (F08 — T01/T02/T03/T04 entregues)**: a F08-T01 entregou as colunas `goals.benchmarkDate`/`goals.benchmarkBeforePlan` e `training_plans.kind`/`supersededAt`, os estados do ciclo, a validação do dia (`INVALID_BENCHMARK_DATE`), a criação da Meta em `pending_benchmark`/`benchmark_failed` com o plano pendente de uma única Sessão de benchmark de 6,5 km e `plannedPace = 0`, a leitura filtrada da espera com `findActiveGoal` nulo, `update` aceitando `benchmarkDate` sem `status` e a trava `plan-cycle:attempt:<goalId>` no início do ciclo (tolerante a Redis fora). A F08-T02 entregou o pareamento manual/automático por `plan.createdAt` com `400 ACTIVITY_BEFORE_BENCHMARK`, extração do trecho de 3 km que grava o Benchmark verificado e dispara a geração automática do Plano com a metodologia F07 sem Sessão de benchmark na semana 1, início pela regra de `§8.17`, remoção do pendente, `superseded` de planos/Metas anteriores no sucesso, limpeza transacional de planos parciais e `plan_failed` na falha, retry explícito de `plan_failed` em `POST /goals/:id/retry` (sem cron nem job automático), `plan-cycle:attempt:<goalId>` na geração/retry e no frontend os candidatos por `plan.createdAt`, erro do vínculo e erro/retry de `plan_failed`. A F08-T03 entregou a remarcação do mesmo plano/sessão pendente sem duplicar (edição da Meta e da sessão, com validação do novo dia), o novo ciclo por edição de Meta `active`/`benchmark_failed`/`plan_failed` e por `POST /training-plans/regenerate` com `{ benchmarkDate }` marcando os planos `plan` da mesma Meta com `supersededAt`, a restauração da Meta/Plano anteriores ao excluir a Meta nova em espera, o retry de `benchmark_failed` recriando o único pendente removendo restos sob a mesma trava, a falha `benchmark_failed` sem parcial e o frontend com diálogo de regeneração, erro/retry da Sessão de benchmark e recarga de Meta/planos. A F08-T04 entregou a exceção abaixo de 12 anos (`benchmarkDate` opcional/ignorado, Plano conservador direto via `generateConservativePlanForMinor` sem Melhores tempos recentes nem Benchmark verificado, `plan_failed`/retry), a composição de 4,5 km entre 12 e 13 anos no plano pendente e a Calibração de plano novo exigindo duas sessões não-descanso concluídas na semana 1 (`missingEvidence.benchmarkCompleted = true`, texto ajustado, teste pré-Plano fora, legado preservado). A geração continua sem transação única entre perfil e planos e os nascimentos de ciclo são transacionais para não deixar pendente parcial; planos legados não mudam e não recebem benchmark retroativo. As novas colunas seguem sem migration versionada, dependendo de `synchronize` em desenvolvimento.
 
 ---

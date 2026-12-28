@@ -754,6 +754,8 @@ export interface BodyMeasurementsView {
   consent: boolean;
   latest: BodyMeasurementsLatest;
   measurements: BodyMeasurementRecord[];
+}
+
 export interface StrengthWorkoutHistoryEntry {
   date: string;
   sets: number;
@@ -812,4 +814,15 @@ export interface StrengthWorkoutMutationResult {
   code?: string;
   message?: string;
   workoutId?: string;
+}
+
+export interface ExerciseCatalogItem {
+  id: string;
+  name: string;
+  attribution: string;
+  author: string;
+  license: string;
+  imageAttribution: string;
+  imageAuthor: string;
+  imageLicense: string;
 }
