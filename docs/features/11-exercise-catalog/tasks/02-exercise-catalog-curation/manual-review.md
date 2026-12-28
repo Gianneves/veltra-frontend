@@ -18,7 +18,8 @@
 - Os seis campos `attribution`/`author`/`license` e
   `imageAttribution`/`imageAuthor`/`imageLicense` estão preenchidos em todas as entradas, com
   `CC-BY-SA 3` ou `CC-BY-SA 4` e os termos/URLs do wger; autor do exercício e autor da imagem são
-  explícitos (`license_author` do wger) e nenhuma entrada usa autor emprestado do exercício.
+  explícitos (`license_author` do wger, inclusive o valor `wger.de` quando é o crédito registrado
+  na fonte) e nenhuma entrada usa autor emprestado do exercício.
 - O manifesto passou na validação do script `exercise-catalog:import` sem erro.
 
 Resultado: aprovado.
@@ -33,6 +34,13 @@ Resultado: aprovado.
   trocar seu `imageFile` para a imagem de outra entrada: nova execução manteve o `id`
   `01a2bda7-6b7a-715f-87fe-2fea75fa84e8`, atualizou o nome e os bytes da imagem; em seguida o
   manifesto original foi restaurado e reimportado, voltando ao estado inicial com os mesmos `id`.
+- Teste temporário de manifesto inválido (campo `author` vazio na primeira entrada): o script
+  encerrou com `exit=1` e `Entrada 1: campo obrigatório "author" ausente ou vazio.` antes de
+  conectar/escrever, e o banco manteve exatamente as 21 linhas e os `id` anteriores.
+- Teste temporário de inserção e remoção: uma entrada extra `test-remove` foi adicionada ao
+  manifesto (22 entradas, `1 inserida, 21 atualizadas, 0 removidas`); com o manifesto original
+  restaurado, a execução seguinte reportou `0 inseridas, 21 atualizadas, 1 removidas`, a linha
+  extra sumiu e as 21 entradas mantiveram os mesmos `id`.
 - O `id` da entrada `sourceId=73` antes e depois de todas as reexecuções permaneceu
   `01a2bda7-6b7a-715f-87fe-2fea75fa84e8`.
 
