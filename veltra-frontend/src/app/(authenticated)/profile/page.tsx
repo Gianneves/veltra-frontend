@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { CalendarDays, HeartPulse, ShieldCheck, UserRound } from "lucide-react";
 import { Header } from "@/components/header";
 import { PerformanceCard } from "@/components/ui/performance-card";
+import { BodyMeasurementsCard } from "@/components/ui/body-measurements-card";
 import { Button } from "@/components/ui/button";
 import { HealthDisclaimer } from "@/components/ui/health-alerts";
 import { useAuth } from "@/hooks/use-auth";
@@ -230,6 +231,8 @@ export default function ProfilePage() {
           )}
         </PerformanceCard>
       </div>
+
+      <BodyMeasurementsCard className="mt-6" />
     </div>
   );
 }

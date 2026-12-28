@@ -133,6 +133,15 @@ export function formatDateInput(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
+export function formatCalendarDate(value: string): string {
+  if (!value) return "-";
+  const date = parseDateInput(value);
+  if (!date) return "-";
+  return `${String(date.getDate()).padStart(2, "0")}/${String(
+    date.getMonth() + 1,
+  ).padStart(2, "0")}/${date.getFullYear()}`;
+}
+
 export function shiftDateInput(value: string, days: number): string {
   const date = parseDateInput(value);
   if (!date) return "";
