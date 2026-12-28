@@ -754,6 +754,8 @@ export interface BodyMeasurementsView {
   consent: boolean;
   latest: BodyMeasurementsLatest;
   measurements: BodyMeasurementRecord[];
+}
+
 export interface StrengthWorkoutHistoryEntry {
   date: string;
   sets: number;
