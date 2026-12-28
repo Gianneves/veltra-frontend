@@ -6,6 +6,7 @@ export interface ApiError {
   status: number;
   message: string;
   code?: string;
+  workoutId?: string;
 }
 
 function textField(value: unknown): string | undefined {
@@ -21,6 +22,7 @@ async function errorFromResponse(res: Response): Promise<ApiError> {
         status: res.status,
         message: textField(record.message) ?? res.statusText,
         code: textField(record.code),
+        workoutId: textField(record.workoutId),
       };
     }
   } catch {
