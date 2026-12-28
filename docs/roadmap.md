@@ -22,7 +22,7 @@
 | `F13` | Body measurements | `concluída` | — | [PRD](./features/13-body-measurements/prd.md) | [Spec](./features/13-body-measurements/spec.md) |
 | `F11` | Exercise catalog | `em andamento` | `F10` | [PRD](./features/11-exercise-catalog/prd.md) | [Spec](./features/11-exercise-catalog/spec.md) |
 | `F12` | Hybrid coach volume | `PRD pronto` | `F05`, `F10` | [PRD](./features/12-hybrid-coach-volume/prd.md) | — |
-| `F14` | Weight and health in plan | `planejada` | `F07`, `F08`, `F13` | — | — |
+| `F14` | Weight and health in plan | `PRD pronto` | `F07`, `F08`, `F13` | [PRD](./features/14-weight-and-health-in-plan/prd.md) | — |
 | `F15` | Walk-run progression | `planejada` | `F07`, `F08` | — | — |
 | `F16` | Goal benchmark clarity | `concluída` | `F08` | [PRD](./features/16-goal-benchmark-clarity/prd.md) | [Spec](./features/16-goal-benchmark-clarity/spec.md) |
 
