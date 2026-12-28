@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,6 +27,14 @@ function CatalogCard({
   onSelect: (name: string) => void;
 }) {
   const [imageFailed, setImageFailed] = useState(false);
+  const details: [string, string][] = [
+    ["Atribuição", item.attribution],
+    ["Autor", item.author],
+    ["Licença", item.license],
+    ["Imagem — atribuição", item.imageAttribution],
+    ["Imagem — autor", item.imageAuthor],
+    ["Imagem — licença", item.imageLicense],
+  ];
 
   return (
     <button
@@ -47,24 +55,14 @@ function CatalogCard({
         <span className="block font-geist text-sm font-medium text-on-surface">
           {item.name}
         </span>
-        <span className="block text-xs text-on-surface-variant">
-          Atribuição: {item.attribution}
-        </span>
-        <span className="block text-xs text-on-surface-variant">
-          Autor: {item.author}
-        </span>
-        <span className="block text-xs text-on-surface-variant">
-          Licença: {item.license}
-        </span>
-        <span className="block text-xs text-on-surface-variant">
-          Imagem — atribuição: {item.imageAttribution}
-        </span>
-        <span className="block text-xs text-on-surface-variant">
-          Imagem — autor: {item.imageAuthor}
-        </span>
-        <span className="block text-xs text-on-surface-variant">
-          Imagem — licença: {item.imageLicense}
-        </span>
+        {details.map(([label, value]) => (
+          <span
+            key={label}
+            className="block text-xs text-on-surface-variant"
+          >
+            {label}: {value}
+          </span>
+        ))}
       </span>
     </button>
   );
@@ -81,7 +79,7 @@ export function ExerciseCatalogPicker({
   const [lastTerm, setLastTerm] = useState("");
   const requestSeq = useRef(0);
 
-  async function runSearch(query: string) {
+  const runSearch = useCallback(async (query: string) => {
     const seq = ++requestSeq.current;
     setLastTerm(query);
     setStatus("loading");
@@ -96,11 +94,10 @@ export function ExerciseCatalogPicker({
       setItems([]);
       setStatus("error");
     }
-  }
+  }, []);
 
   useEffect(() => {
     const trimmed = term.trim();
-    requestSeq.current += 1;
     setItems([]);
     if (!trimmed) {
       setStatus("idle");
@@ -111,15 +108,11 @@ export function ExerciseCatalogPicker({
     const timer = window.setTimeout(() => {
       void runSearch(trimmed);
     }, SEARCH_DEBOUNCE_MS);
-    return () => window.clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [term]);
-
-  useEffect(() => {
     return () => {
       requestSeq.current += 1;
+      window.clearTimeout(timer);
     };
-  }, []);
+  }, [term, runSearch]);
 
   return (
     <div className="mt-3 space-y-3 rounded-md border border-surface-container-highest bg-surface-container-lowest p-3">
