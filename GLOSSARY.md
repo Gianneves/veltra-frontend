@@ -49,6 +49,11 @@ Um movimento de um Treino de força, identificado por nome livre ou do catálogo
 repetições e carga.
 _Avoid_: movimento, item, máquina
 
+**Catálogo de exercícios**:
+O conjunto curado de Exercícios em pt-BR, com imagem estática, atribuição, crédito do autor e
+licença, usado para escolher um Exercício no Treino de força; não é editado pelo atleta.
+_Avoid_: biblioteca de exercícios, base de exercícios, catálogo de movimentos
+
 **Série**:
 Cada conjunto de repetições de um Exercício.
 _Avoid_: set, rodada

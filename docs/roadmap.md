@@ -20,8 +20,8 @@
 | `F09` | Floating coach shortcut | `concluída` | `F05` | [PRD](./features/09-floating-coach-shortcut/prd.md) | [Spec](./features/09-floating-coach-shortcut/spec.md) |
 | `F10` | Strength workouts | `PRD pronto` | — | [PRD](./features/10-strength-workouts/prd.md) | — |
 | `F13` | Body measurements | `concluída` | — | [PRD](./features/13-body-measurements/prd.md) | [Spec](./features/13-body-measurements/spec.md) |
-| `F11` | Exercise catalog | `planejada` | `F10` | — | — |
-| `F12` | Hybrid coach volume | `planejada` | `F05`, `F10` | — | — |
+| `F11` | Exercise catalog | `PRD pronto` | `F10` | [PRD](./features/11-exercise-catalog/prd.md) | — |
+| `F12` | Hybrid coach volume | `PRD pronto` | `F05`, `F10` | [PRD](./features/12-hybrid-coach-volume/prd.md) | — |
 | `F14` | Weight and health in plan | `planejada` | `F07`, `F08`, `F13` | — | — |
 | `F15` | Walk-run progression | `planejada` | `F07`, `F08` | — | — |
 | `F16` | Goal benchmark clarity | `concluída` | `F08` | [PRD](./features/16-goal-benchmark-clarity/prd.md) | [Spec](./features/16-goal-benchmark-clarity/spec.md) |
