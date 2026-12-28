@@ -1,6 +1,6 @@
 # 03: Área de Medidas corporais no Perfil do atleta
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** exibir a área **Medidas corporais** no **Perfil do atleta** com consentimento próprio, registro por data, último valor de cada medida, histórico, edição, exclusão e revogação com confirmação, tratando carregamento, vazio, erro e sucesso em pt-BR e preservando o formulário quando o salvamento falha.
 

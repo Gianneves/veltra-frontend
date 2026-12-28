@@ -76,6 +76,7 @@ Em `veltra-frontend/src/components/ui`:
 | `return-session-card` (F06) | Pergunta fixa no ponto da sessão de retorno concluída, com link para a conversa (`/coach/chat?conversationId=`). |
 | `calibration-card` (F07) | Cartão da Calibração do plano na semana 1 e no dashboard, com estados de evidência insuficiente, erro com tentar de novo, proposta (resumo e diff de paces/semanas/sessões), aplicar o pacote inteiro/rejeitar com motivo opcional e decisão registrada. |
 | `coach-shortcut` (F09, entregue) | Avatar flutuante no canto inferior direito das páginas autenticadas, exceto `/coach/chat`, com avatar do coach, link para `/coach/chat`, rótulo "Falar com o coach" e indicador único de novidade ("O coach tem uma novidade para você.") como ponto `primary` sem contagem; tokens `surface*`/`primary*`; erro ou ausência de novidade mantém o avatar sem indicador. |
+| `body-measurements-card` (F13-T03, planejado) | Área **Medidas corporais** no Perfil do atleta: consentimento próprio com aceitar e revogar confirmado, estado vazio, formulário por data com os seis campos em kg/cm, último valor e histórico por data decrescente com edição e exclusão confirmada, estados de carregamento e erro com "Tentar novamente", feedback de sucesso e erro de salvar preservando os valores, em pt-BR; busca os dados em `useEffect` e não bloqueia o restante do Perfil. |
 
 Componentes de estrutura ficam fora de `ui`: `sidebar`, `header` e o layout autenticado.
 
