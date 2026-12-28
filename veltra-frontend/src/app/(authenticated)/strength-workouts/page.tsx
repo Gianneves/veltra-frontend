@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Dumbbell, Plus, RefreshCw } from "lucide-react";
 import { Header } from "@/components/header";
 import { PerformanceCard } from "@/components/ui/performance-card";
+import { DataDisplay } from "@/components/ui/data-display";
 import { Button } from "@/components/ui/button";
 import { getStrengthWorkouts } from "@/lib/api/strength-workouts";
 import type { StrengthWorkout } from "@/lib/api/types";
@@ -106,10 +107,15 @@ export default function StrengthWorkoutsPage() {
               <h2 className="font-sora text-lg font-bold text-on-surface">
                 {workout.name}
               </h2>
-              <p className="mt-1 font-geist text-sm text-on-surface-variant">
-                {workout.exercises.length}{" "}
-                {workout.exercises.length === 1 ? "exercício" : "exercícios"}
-              </p>
+              <div className="mt-2">
+                <DataDisplay
+                  size="sm"
+                  value={String(workout.exercises.length)}
+                  unit={
+                    workout.exercises.length === 1 ? "exercício" : "exercícios"
+                  }
+                />
+              </div>
               <Button
                 variant="outline"
                 size="sm"
