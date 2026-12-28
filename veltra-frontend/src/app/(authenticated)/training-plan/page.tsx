@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState, useEffect } from "react";
+import { Fragment, Suspense, useState, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Header } from "@/components/header";
 import { PerformanceCard } from "@/components/ui/performance-card";
@@ -20,8 +20,10 @@ import {
 import type { Activity, Goal, TrainingPlan, TrainingSession } from "@/lib/api/types";
 import {
   ChevronDown, ChevronUp, ChevronLeft, ChevronRight,
-  CheckCircle2, Circle, Pencil, Check, X, RefreshCw, History, Link2, Unlink, Sparkles, AlertTriangle, Snowflake,
+  CheckCircle2, Circle, Pencil, Check, X, RefreshCw, History, Link2, Unlink, Sparkles, AlertTriangle, Snowflake, Dumbbell,
 } from "lucide-react";
+import { getStrengthWorkouts } from "@/lib/api/strength-workouts";
+import type { StrengthWorkout } from "@/lib/api/types";
 import {
   formatDateInput,
   formatNumber,
@@ -93,6 +95,51 @@ function parseWeekStart(value: string | Date): Date {
     }
   }
   return new Date(value);
+}
+
+function sessionDateInput(
+  weekStart: string,
+  session: TrainingSession
+): string {
+  const date = parseWeekStart(weekStart);
+  const offset = session.dayOrder ?? DAY_ORDER[session.day] ?? 0;
+  date.setDate(date.getDate() + offset);
+  return formatDateInput(date);
+}
+
+function DayStrengthWorkout({
+  workout,
+  onOpen,
+}: {
+  workout: StrengthWorkout;
+  onOpen: () => void;
+}) {
+  return (
+    <div className="rounded-lg border border-surface-container-highest bg-surface-container-lowest p-4">
+      <div className="flex items-start justify-between gap-2">
+        <p className="flex items-center gap-1.5 font-geist text-[11px] font-semibold uppercase tracking-[0.05em] text-on-surface-variant">
+          <Dumbbell size={14} className="text-primary" />
+          Treino de força
+        </p>
+        <span
+          className={cn(
+            "inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold",
+            workout.completed
+              ? "bg-primary/10 text-primary"
+              : "bg-surface-container-high text-on-surface-variant"
+          )}
+        >
+          {workout.completed ? "Feito" : "Planejado"}
+        </span>
+      </div>
+      <h3 className="mt-2 font-sora text-sm font-semibold text-on-surface">
+        {workout.name}
+      </h3>
+      <Button variant="outline" size="sm" className="mt-3" onClick={onOpen}>
+        Ver treino
+      </Button>
+    </div>
+  );
 }
 
 function weekLabel(weekStart: string): string {
@@ -510,6 +557,12 @@ function TrainingPlanContent() {
   const [healthPolicy, setHealthPolicy] = useState<HealthPolicy | null>(null);
   const [activeReport, setActiveReport] = useState<GuidanceReport | null>(null);
   const [currentGoal, setCurrentGoal] = useState<Goal | null>(null);
+  const [strengthWorkouts, setStrengthWorkouts] = useState<StrengthWorkout[]>([]);
+  const [strengthError, setStrengthError] = useState(false);
+  const [strengthReloadKey, setStrengthReloadKey] = useState(0);
+  const strengthByDate = new Map(
+    strengthWorkouts.map((workout) => [workout.date, workout])
+  );
 
   const pastPlans = plans.filter((p) => isPastWeek(p.weekStart));
   const hasFuturePlans = plans.some((p) => !isPastWeek(p.weekStart));
@@ -608,6 +661,22 @@ function TrainingPlanContent() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    getStrengthWorkouts()
+      .then((data) => {
+        if (!active) return;
+        setStrengthWorkouts(data);
+        setStrengthError(false);
+      })
+      .catch(() => {
+        if (active) setStrengthError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [strengthReloadKey]);
 
   const handleToggleHistory = () => {
     const next = !showHistory;
@@ -878,6 +947,26 @@ function TrainingPlanContent() {
         </div>
       </div>
 
+      {strengthError && (
+        <div
+          role="alert"
+          className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-error/30 bg-error-container/40 px-5 py-4"
+        >
+          <p className="flex items-center gap-2 font-geist text-sm text-on-error-container">
+            <AlertTriangle size={16} />
+            Não foi possível carregar os treinos de força. O Plano de corrida
+            continua disponível; tente novamente.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setStrengthReloadKey((key) => key + 1)}
+          >
+            <RefreshCw size={14} /> Tentar novamente
+          </Button>
+        </div>
+      )}
+
       {healthPolicy?.planAdjustment && (
         <div className="mb-6 rounded-xl border border-amber-300 bg-amber-50 px-5 py-4">
           <p className="flex items-center gap-2 font-sora text-sm font-semibold text-amber-800">
@@ -1095,9 +1184,8 @@ function TrainingPlanContent() {
                               conversationId: activeReport.conversationId,
                             }
                           : null;
-                      return (
+                      const sessionCard = (
                         <SessionCard
-                          key={session.id}
                           session={session}
                           planId={plan.id}
                           candidates={activityCandidates(plan, session)}
@@ -1110,6 +1198,27 @@ function TrainingPlanContent() {
                           }
                           onUpdated={refresh}
                         />
+                      );
+                      const workout = strengthByDate.get(
+                        sessionDateInput(plan.weekStart, session)
+                      );
+
+                      if (!workout) {
+                        return (
+                          <Fragment key={session.id}>{sessionCard}</Fragment>
+                        );
+                      }
+
+                      return (
+                        <div key={session.id} className="space-y-3">
+                          {sessionCard}
+                          <DayStrengthWorkout
+                            workout={workout}
+                            onOpen={() =>
+                              router.push(`/strength-workouts/${workout.id}`)
+                            }
+                          />
+                        </div>
                       );
                     })}
                   </div>
