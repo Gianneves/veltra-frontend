@@ -720,6 +720,40 @@ export interface CoachUpdatesStatus {
   hasUnread: boolean;
 }
 
+export type BodyMeasurementField =
+  | "weightKg"
+  | "heightCm"
+  | "waistCm"
+  | "hipCm"
+  | "armCm"
+  | "thighCm";
+
+export type BodyMeasurementValues = Record<
+  BodyMeasurementField,
+  number | null
+>;
+
+export type BodyMeasurementInput = Partial<Record<BodyMeasurementField, number | null>>;
+
+export interface BodyMeasurementLatestEntry {
+  value: number;
+  date: string;
+}
+
+export type BodyMeasurementsLatest = Record<
+  BodyMeasurementField,
+  BodyMeasurementLatestEntry | null
+>;
+
+export interface BodyMeasurementRecord extends BodyMeasurementValues {
+  id: string;
+  date: string;
+}
+
+export interface BodyMeasurementsView {
+  consent: boolean;
+  latest: BodyMeasurementsLatest;
+  measurements: BodyMeasurementRecord[];
 export interface StrengthWorkoutHistoryEntry {
   date: string;
   sets: number;
