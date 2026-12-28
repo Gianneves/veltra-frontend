@@ -19,6 +19,7 @@
 | [`ADR-0007`](./0007-strength-workout-is-not-a-session.md) | Treino de força não é Sessão e pode dividir o dia com a corrida | `accepted` |
 | [`ADR-0008`](./0008-exercise-catalog-from-wger.md) | Catálogo de exercícios curado a partir do wger | `accepted` |
 | [`ADR-0009`](./0009-exercise-keeps-only-name.md) | Exercício salvo guarda só o nome, sem vínculo com o catálogo | `accepted` |
+| [`ADR-0010`](./0010-condition-restricts-plan.md) | Condição de saúde restringe o Plano sem regra por peso ou IMC | `accepted` |
 
 ---
 
