@@ -50,6 +50,18 @@ export function formatDuration(seconds: number): string {
   return `${h}h${m}min${s}s`;
 }
 
+export function formatLocalDateLabel(value: string): string {
+  const date = parseDateInput(value);
+  if (!date) return value || "-";
+  const formatted = date.toLocaleDateString("pt-BR", {
+    weekday: "short",
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+  });
+  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+}
+
 export function formatActivityDate(value: string): string {
   if (!value) return "-";
   const formatted = new Date(value).toLocaleDateString("pt-BR", {

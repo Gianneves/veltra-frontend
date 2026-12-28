@@ -54,6 +54,18 @@ function mutationError(
   };
 }
 
+async function mutate(
+  call: () => Promise<StrengthWorkoutDetail>,
+  fallback: string,
+): Promise<StrengthWorkoutMutationResult> {
+  try {
+    const workout = await call();
+    return { ok: true, workout };
+  } catch (err) {
+    return mutationError(err, fallback);
+  }
+}
+
 export function getStrengthWorkouts(): Promise<StrengthWorkout[]> {
   return api.get<StrengthWorkout[]>("/strength-workouts");
 }
@@ -74,89 +86,65 @@ export function getStrengthWorkout(
   );
 }
 
-export async function createStrengthWorkout(
+export function createStrengthWorkout(
   payload: StrengthWorkoutSavePayload,
 ): Promise<StrengthWorkoutMutationResult> {
-  try {
-    const workout = await api.post<StrengthWorkoutDetail>(
-      "/strength-workouts",
-      payload,
-    );
-    return { ok: true, workout };
-  } catch (err) {
-    return mutationError(
-      err,
-      "Não foi possível salvar o treino de força. Tente novamente.",
-    );
-  }
+  return mutate(
+    () => api.post<StrengthWorkoutDetail>("/strength-workouts", payload),
+    "Não foi possível salvar o treino de força. Tente novamente.",
+  );
 }
 
-export async function updateStrengthWorkout(
+export function updateStrengthWorkout(
   id: string,
   payload: StrengthWorkoutUpdatePayload,
 ): Promise<StrengthWorkoutMutationResult> {
-  try {
-    const workout = await api.put<StrengthWorkoutDetail>(
-      `/strength-workouts/${encodeURIComponent(id)}`,
-      payload,
-    );
-    return { ok: true, workout };
-  } catch (err) {
-    return mutationError(
-      err,
-      "Não foi possível salvar as alterações do treino de força. Tente novamente.",
-    );
-  }
+  return mutate(
+    () =>
+      api.put<StrengthWorkoutDetail>(
+        `/strength-workouts/${encodeURIComponent(id)}`,
+        payload,
+      ),
+    "Não foi possível salvar as alterações do treino de força. Tente novamente.",
+  );
 }
 
-export async function completeStrengthWorkout(
+export function completeStrengthWorkout(
   id: string,
 ): Promise<StrengthWorkoutMutationResult> {
-  try {
-    const workout = await api.post<StrengthWorkoutDetail>(
-      `/strength-workouts/${encodeURIComponent(id)}/complete`,
-    );
-    return { ok: true, workout };
-  } catch (err) {
-    return mutationError(
-      err,
-      "Não foi possível marcar o treino de força como feito. Tente novamente.",
-    );
-  }
+  return mutate(
+    () =>
+      api.post<StrengthWorkoutDetail>(
+        `/strength-workouts/${encodeURIComponent(id)}/complete`,
+      ),
+    "Não foi possível marcar o treino de força como feito. Tente novamente.",
+  );
 }
 
-export async function uncompleteStrengthWorkout(
+export function uncompleteStrengthWorkout(
   id: string,
 ): Promise<StrengthWorkoutMutationResult> {
-  try {
-    const workout = await api.post<StrengthWorkoutDetail>(
-      `/strength-workouts/${encodeURIComponent(id)}/uncomplete`,
-    );
-    return { ok: true, workout };
-  } catch (err) {
-    return mutationError(
-      err,
-      "Não foi possível desfazer a conclusão do treino de força. Tente novamente.",
-    );
-  }
+  return mutate(
+    () =>
+      api.post<StrengthWorkoutDetail>(
+        `/strength-workouts/${encodeURIComponent(id)}/uncomplete`,
+      ),
+    "Não foi possível desfazer a conclusão do treino de força. Tente novamente.",
+  );
 }
 
-export async function copyStrengthWorkout(
+export function copyStrengthWorkout(
   id: string,
   date: string,
 ): Promise<StrengthWorkoutMutationResult> {
-  try {
-    const workout = await api.post<StrengthWorkoutDetail>(
-      `/strength-workouts/${encodeURIComponent(id)}/copy`,
-      { date },
-    );
-    return { ok: true, workout };
-  } catch (err) {
-    return mutationError(
-      err,
-      "Não foi possível copiar o treino de força. Tente novamente.",
-    );
-  }
+  return mutate(
+    () =>
+      api.post<StrengthWorkoutDetail>(
+        `/strength-workouts/${encodeURIComponent(id)}/copy`,
+        { date },
+      ),
+    "Não foi possível copiar o treino de força. Tente novamente.",
+  );
 }
 
 export async function deleteStrengthWorkout(

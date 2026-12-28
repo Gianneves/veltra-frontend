@@ -8,8 +8,9 @@
 ## CA1 — client, tipos e `ApiError`
 
 - `veltra-frontend/src/lib/api/client.ts`: `ApiError` ganha `workoutId?: string`; `errorFromResponse`
-  lê `workoutId` do corpo JSON do erro e o sucesso continua aplicando `transformKeys`
-  recursivamente.
+  lê `workoutId` do corpo JSON do erro, o sucesso continua aplicando `transformKeys`
+  recursivamente e resposta `200` sem corpo (`by-date` sem treino) vira `null` em vez de erro de
+  parse.
 - `veltra-frontend/src/lib/api/types.ts`: `StrengthWorkoutHistoryEntry`, `StrengthWorkoutExercise`,
   `StrengthWorkoutDetail`, `StrengthWorkout`, `StrengthWorkoutExercisePayload`,
   `StrengthWorkoutSavePayload`, `StrengthWorkoutUpdatePayload` e

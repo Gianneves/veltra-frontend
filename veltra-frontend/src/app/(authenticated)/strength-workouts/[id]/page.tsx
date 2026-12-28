@@ -9,7 +9,6 @@ import {
   Copy,
   Dumbbell,
   Pencil,
-  Plus,
   RefreshCw,
   Trash2,
 } from "lucide-react";
@@ -17,6 +16,7 @@ import { Header } from "@/components/header";
 import { PerformanceCard } from "@/components/ui/performance-card";
 import { StatItem } from "@/components/ui/stat-item";
 import { Button } from "@/components/ui/button";
+import { StrengthWorkoutExercisesEditor } from "@/components/strength-workout-exercises-editor";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -36,18 +36,19 @@ import {
   updateStrengthWorkout,
 } from "@/lib/api/strength-workouts";
 import type { StrengthWorkoutDetail } from "@/lib/api/types";
-import { formatNumber, parseDateInput } from "@/lib/format";
+import {
+  formatLocalDateLabel,
+  formatNumber,
+  parseDateInput,
+} from "@/lib/format";
 import {
   createEmptyExerciseDraft,
-  formatStrengthWorkoutDate,
+  STRENGTH_WORKOUT_INPUT_CLASS,
   toStrengthWorkoutUpdatePayload,
   validateStrengthWorkoutDraft,
   type StrengthWorkoutExerciseDraft,
   type StrengthWorkoutFormErrors,
 } from "@/lib/strength-workout-form";
-
-const INPUT_CLASS =
-  "w-full rounded-xl bg-surface-container-highest border-0 px-4 py-3 font-geist text-sm text-on-surface placeholder:text-on-surface-variant outline-none focus:ring-2 focus:ring-primary";
 
 const DELETE_CONFIRMATION_TEXT =
   "Excluir este treino de força? Ele sai do dia do Plano, da Aderência semanal e do histórico dos exercícios.";
@@ -232,7 +233,11 @@ export default function StrengthWorkoutDetailPage() {
     }
     if (result.code === "STRENGTH_WORKOUT_DATE_TAKEN" && result.workoutId) {
       setCopyOpen(false);
-      router.push(`/strength-workouts/${result.workoutId}`);
+      if (result.workoutId === workout.id) {
+        setReloadKey((key) => key + 1);
+      } else {
+        router.push(`/strength-workouts/${result.workoutId}`);
+      }
       return;
     }
     setCopyError(
@@ -311,7 +316,7 @@ export default function StrengthWorkoutDetailPage() {
 
       <Header
         title={workout.name}
-        subtitle={formatStrengthWorkoutDate(workout.date)}
+        subtitle={formatLocalDateLabel(workout.date)}
       />
 
       <div className="space-y-6">
@@ -396,167 +401,21 @@ export default function StrengthWorkoutDetailPage() {
                     setEditName(event.target.value);
                     setEditErrors((prev) => ({ ...prev, name: undefined }));
                   }}
-                  className={INPUT_CLASS}
+                  className={STRENGTH_WORKOUT_INPUT_CLASS}
                 />
                 {editErrors.name && (
                   <p className="mt-1 text-xs text-error">{editErrors.name}</p>
                 )}
               </div>
 
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="font-geist text-sm font-medium text-on-surface">
-                    Exercícios
-                  </p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={addEditExercise}
-                  >
-                    <Plus size={14} /> Adicionar exercício
-                  </Button>
-                </div>
-                {editErrors.exercises && (
-                  <p className="text-xs text-error">{editErrors.exercises}</p>
-                )}
-                {editExercises.map((exercise, index) => {
-                  const exerciseErrors =
-                    editErrors.exerciseErrors[index] ?? {};
-                  return (
-                    <div
-                      key={index}
-                      className="rounded-lg border border-surface-container-highest bg-surface-container-low p-4"
-                    >
-                      <div className="grid grid-cols-1 gap-3 md:grid-cols-6">
-                        <div className="md:col-span-2">
-                          <label
-                            htmlFor={`edit-exercise-name-${index}`}
-                            className="mb-1 block text-xs text-on-surface-variant"
-                          >
-                            Nome do exercício
-                          </label>
-                          <input
-                            id={`edit-exercise-name-${index}`}
-                            type="text"
-                            value={exercise.name}
-                            onChange={(event) =>
-                              updateEditExercise(
-                                index,
-                                "name",
-                                event.target.value,
-                              )
-                            }
-                            className={INPUT_CLASS}
-                          />
-                          {exerciseErrors.name && (
-                            <p className="mt-1 text-xs text-error">
-                              {exerciseErrors.name}
-                            </p>
-                          )}
-                        </div>
-                        <div>
-                          <label
-                            htmlFor={`edit-exercise-sets-${index}`}
-                            className="mb-1 block text-xs text-on-surface-variant"
-                          >
-                            Séries
-                          </label>
-                          <input
-                            id={`edit-exercise-sets-${index}`}
-                            type="number"
-                            min="1"
-                            step="1"
-                            value={exercise.sets}
-                            onChange={(event) =>
-                              updateEditExercise(
-                                index,
-                                "sets",
-                                event.target.value,
-                              )
-                            }
-                            className={INPUT_CLASS}
-                          />
-                          {exerciseErrors.sets && (
-                            <p className="mt-1 text-xs text-error">
-                              {exerciseErrors.sets}
-                            </p>
-                          )}
-                        </div>
-                        <div>
-                          <label
-                            htmlFor={`edit-exercise-reps-${index}`}
-                            className="mb-1 block text-xs text-on-surface-variant"
-                          >
-                            Repetições
-                          </label>
-                          <input
-                            id={`edit-exercise-reps-${index}`}
-                            type="number"
-                            min="1"
-                            step="1"
-                            value={exercise.reps}
-                            onChange={(event) =>
-                              updateEditExercise(
-                                index,
-                                "reps",
-                                event.target.value,
-                              )
-                            }
-                            className={INPUT_CLASS}
-                          />
-                          {exerciseErrors.reps && (
-                            <p className="mt-1 text-xs text-error">
-                              {exerciseErrors.reps}
-                            </p>
-                          )}
-                        </div>
-                        <div>
-                          <label
-                            htmlFor={`edit-exercise-load-${index}`}
-                            className="mb-1 block text-xs text-on-surface-variant"
-                          >
-                            Carga (kg)
-                          </label>
-                          <input
-                            id={`edit-exercise-load-${index}`}
-                            type="number"
-                            min="0"
-                            step="0.5"
-                            value={exercise.loadKg}
-                            onChange={(event) =>
-                              updateEditExercise(
-                                index,
-                                "loadKg",
-                                event.target.value,
-                              )
-                            }
-                            className={INPUT_CLASS}
-                          />
-                          {exerciseErrors.loadKg && (
-                            <p className="mt-1 text-xs text-error">
-                              {exerciseErrors.loadKg}
-                            </p>
-                          )}
-                        </div>
-                        <div className="flex items-end justify-end md:justify-center">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => removeEditExercise(index)}
-                            disabled={editExercises.length <= 1}
-                            aria-label="Remover exercício"
-                            title="Remover exercício"
-                          >
-                            <Trash2 size={16} />
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+              <StrengthWorkoutExercisesEditor
+                exercises={editExercises}
+                errors={editErrors}
+                idPrefix="edit-exercise"
+                onChange={updateEditExercise}
+                onAdd={addEditExercise}
+                onRemove={removeEditExercise}
+              />
 
               {saveError && (
                 <div
@@ -624,7 +483,7 @@ export default function StrengthWorkoutDetailPage() {
                               className="flex flex-wrap items-center justify-between gap-2 font-geist text-sm text-on-surface"
                             >
                               <span>
-                                {formatStrengthWorkoutDate(entry.date)}
+                                {formatLocalDateLabel(entry.date)}
                               </span>
                               <span className="text-on-surface-variant">
                                 {entry.sets}x{entry.reps} ·{" "}
@@ -677,7 +536,7 @@ export default function StrengthWorkoutDetailPage() {
                 setCopyDate(event.target.value);
                 setCopyError("");
               }}
-              className={INPUT_CLASS}
+              className={STRENGTH_WORKOUT_INPUT_CLASS}
             />
             {copyError && (
               <p role="alert" className="mt-2 text-sm text-error">

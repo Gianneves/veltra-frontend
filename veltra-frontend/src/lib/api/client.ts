@@ -65,8 +65,11 @@ async function request<T>(
     throw await errorFromResponse(res);
   }
 
-  const json = await res.json();
-  return transformKeys<T>(json);
+  const text = await res.text();
+  if (!text.trim()) {
+    return null as T;
+  }
+  return transformKeys<T>(JSON.parse(text));
 }
 
 export const api = {

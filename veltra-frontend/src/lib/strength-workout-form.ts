@@ -40,20 +40,11 @@ export interface StrengthWorkoutFormValidation {
   exercises: StrengthWorkoutExercisePayload[];
 }
 
+export const STRENGTH_WORKOUT_INPUT_CLASS =
+  "w-full rounded-xl bg-surface-container-highest border-0 px-4 py-3 font-geist text-sm text-on-surface placeholder:text-on-surface-variant outline-none focus:ring-2 focus:ring-primary";
+
 export function createEmptyExerciseDraft(): StrengthWorkoutExerciseDraft {
   return { name: "", sets: "", reps: "", loadKg: "" };
-}
-
-export function formatStrengthWorkoutDate(value: string): string {
-  const date = parseDateInput(value);
-  if (!date) return value || "-";
-  const formatted = date.toLocaleDateString("pt-BR", {
-    weekday: "short",
-    day: "2-digit",
-    month: "long",
-    year: "numeric",
-  });
-  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
 }
 
 function parseInteger(value: string): number | null {

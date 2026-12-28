@@ -1,17 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Dumbbell, Plus, RefreshCw } from "lucide-react";
 import { Header } from "@/components/header";
 import { PerformanceCard } from "@/components/ui/performance-card";
 import { Button } from "@/components/ui/button";
 import { getStrengthWorkouts } from "@/lib/api/strength-workouts";
 import type { StrengthWorkout } from "@/lib/api/types";
-import { formatStrengthWorkoutDate } from "@/lib/strength-workout-form";
+import { formatLocalDateLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export default function StrengthWorkoutsPage() {
+  const router = useRouter();
   const [workouts, setWorkouts] = useState<StrengthWorkout[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -43,12 +44,9 @@ export default function StrengthWorkoutsPage() {
           title="Treinos de força"
           subtitle="Seus treinos de força, independentes do Plano de corrida"
         />
-        <Link
-          href="/strength-workouts/new"
-          className="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-5 py-2.5 text-sm font-[700] tracking-[0.05em] text-on-primary shadow-sm transition-all duration-200 hover:brightness-110"
-        >
+        <Button onClick={() => router.push("/strength-workouts/new")}>
           <Plus size={16} /> Novo treino de força
-        </Link>
+        </Button>
       </div>
 
       {loading && (
@@ -78,12 +76,9 @@ export default function StrengthWorkoutsPage() {
             <p className="font-geist text-sm text-on-surface-variant">
               Você ainda não tem treinos de força.
             </p>
-            <Link
-              href="/strength-workouts/new"
-              className="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-5 py-2.5 text-sm font-[700] tracking-[0.05em] text-on-primary shadow-sm transition-all duration-200 hover:brightness-110"
-            >
+            <Button onClick={() => router.push("/strength-workouts/new")}>
               <Plus size={16} /> Criar treino de força
-            </Link>
+            </Button>
           </div>
         </PerformanceCard>
       )}
@@ -93,7 +88,7 @@ export default function StrengthWorkoutsPage() {
           {workouts.map((workout) => (
             <PerformanceCard
               key={workout.id}
-              label={formatStrengthWorkoutDate(workout.date)}
+              label={formatLocalDateLabel(workout.date)}
               icon={<Dumbbell size={14} className="text-primary" />}
               action={
                 <span
@@ -115,12 +110,14 @@ export default function StrengthWorkoutsPage() {
                 {workout.exercises.length}{" "}
                 {workout.exercises.length === 1 ? "exercício" : "exercícios"}
               </p>
-              <Link
-                href={`/strength-workouts/${workout.id}`}
-                className="mt-4 inline-flex items-center justify-center gap-2 rounded-md border border-outline bg-transparent px-4 py-2 text-sm font-[700] tracking-[0.05em] text-on-surface transition-colors hover:bg-surface-container"
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-4"
+                onClick={() => router.push(`/strength-workouts/${workout.id}`)}
               >
                 Ver treino
-              </Link>
+              </Button>
             </PerformanceCard>
           ))}
         </div>
