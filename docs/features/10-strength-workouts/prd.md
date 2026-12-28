@@ -5,7 +5,7 @@
 > **Roadmap:** [docs/roadmap.md](../../roadmap.md)
 > **Product brief:** [docs/product-brief.md](../../product-brief.md)
 > **Glossário:** [GLOSSARY.md](../../../GLOSSARY.md)
-> **ADRs:** [ADR-0006](../../adr/0006-strength-workout-is-not-a-session.md)
+> **ADRs:** [ADR-0007](../../adr/0007-strength-workout-is-not-a-session.md)
 
 ---
 
@@ -220,5 +220,5 @@ dependem desta; `F12` depende também da [`F05`](../05-weekly-coach-review/prd.m
 Nenhuma. A exclusão de **Treino de força** foi fechada: o atleta exclui qualquer treino, planejado
 ou concluído, com confirmação, e a **Aderência semanal** e o histórico de exercícios são
 recalculados sem ele. As demais decisões estão neste PRD e na
-[ADR-0006](../../adr/0006-strength-workout-is-not-a-session.md); o detalhamento de implementação
+[ADR-0007](../../adr/0007-strength-workout-is-not-a-session.md); o detalhamento de implementação
 fica na spec.

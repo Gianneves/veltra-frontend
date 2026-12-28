@@ -58,7 +58,7 @@ Convenções de caminho:
 | IDs | UUID v7 gerado em `@BeforeInsert`. |
 | Datas | `timestamptz` no banco; strings ISO na API. |
 | Semana | Segunda a domingo, calculada em horário local do servidor. |
-| Erros de regra | `BadRequestException({ code, message, ... })` no backend. O client lê o corpo JSON do erro uma vez e propaga `{ status, message, code }`; sem corpo JSON, mantém `status` e `statusText`. |
+| Erros de regra | `BadRequestException({ code, message, ... })` no backend. O client lê o corpo JSON do erro uma vez e propaga `{ status, message, code }` — e, na F10-T03, também `workoutId` quando o corpo o traz; sem corpo JSON, mantém `status` e `statusText`. |
 | Autenticação | `AuthSessionService.resolveUserId(req)` em toda rota autenticada. |
 | Escopo | Toda query de dados do atleta filtra por `user`/`userId`. |
 | Comentários | Evitar comentários supérfluos; código existente usa comentários apenas para regras não óbvias. |
@@ -108,13 +108,16 @@ Ordem de configuração:
 | `STRAVA_CLIENT_ID`, `STRAVA_CLIENT_SECRET`, `STRAVA_REDIRECT_URI` | OAuth e API Strava. |
 | `STRAVA_WEBHOOK_VERIFY_TOKEN`, `STRAVA_WEBHOOK_CALLBACK_URL` | Assinatura e verificação do webhook. |
 | `SECRET_KEY_JWT` | Assinatura do JWT; ausente do `.env.example`, cai em `insecure-dev-secret`. |
-| `OPENAI_API_KEY` | Fornecedor principal de IA e embeddings. |
+| `OPENCODE_GO_API_KEY` | Fornecedor principal de IA (texto e embeddings) via OpenCode Go. |
+| `OPENCODE_GO_MODEL` | Modelo único de texto do OpenCode Go (padrão `deepseek-v4.1-flash`). |
+| `OPENCODE_GO_EMBEDDING_MODEL` | Modelo de embedding do OpenCode Go (padrão `text-embedding-3-small`), compatível com o fallback do OpenAI. |
+| `OPENAI_API_KEY` | Último fornecedor de texto (roteamento cheap/premium) e de embeddings. |
 | `OPENAI_MODEL_ROUTING` | `auto` (padrão), `cheap` ou `premium`; modo de seleção de modelo. |
 | `OPENAI_MODEL_CHEAP` | Modelo do tier barato (padrão `gpt-4o-mini`). |
 | `OPENAI_MODEL_PREMIUM` | Modelo do tier premium (padrão `gpt-4o`). |
 | `OPENAI_MODEL_ESCALATION` | `false` desliga o retry no premium quando o parsing falha (padrão ligado). |
-| `DEEPSEEK_MODEL` | Modelo do fornecedor alternativo de IA (padrão `deepseek-chat`). |
-| `DEEPSEEK_API_KEY` | Fornecedor alternativo de IA da `F04`; atende quando o principal falha ou fica sem saldo. |
+| `DEEPSEEK_MODEL` | Modelo do segundo fornecedor de texto (padrão `deepseek-chat`). |
+| `DEEPSEEK_API_KEY` | Segundo fornecedor de texto; atende quando o OpenCode Go falha ou fica sem saldo. |
 | `AI_FAILOVER_COOLDOWN_SECONDS` | Segundos em que o principal fica marcado indisponível depois de uma falha (padrão `60`; valor `<= 0` desliga o cooldown). |
 | `ENCRYPTION_KEY` | Existe só no `.env` local (não versionado), **ausente do `.env.example`** e **sem uso no código atual**. |
 
@@ -351,6 +354,33 @@ relatos ao longo do tempo. Sem `CHECK`: `status` e `risk` são `varchar` validad
 Índices: único em `(userId, kind, contentId)`; índice em `userId`. A linha existe para conteúdo do
 atleta já visto ou capturado no baseline do primeiro acesso; conteúdo ainda não visto não tem linha.
 
+#### `strength_workouts` (F10-T01, entregue)
+
+| Coluna | Tipo | Observação |
+| --- | --- | --- |
+| `id` | uuid PK | UUID v7. |
+| `userId` | uuid | Escopo do atleta (sem FK explícita). |
+| `date` | varchar | Data local do treino em `YYYY-MM-DD`; validada no serviço/DTO, sem `CHECK`. |
+| `name` | varchar | Nome livre do treino, não vazio após trim. |
+| `completed` | boolean default false | Conclusão manual; não depende de Strava nem de Atividade. |
+| `createdAt`, `updatedAt` | timestamptz | Auditoria. |
+
+Índices: único em `(userId, date)`.
+
+#### `strength_workout_exercises` (F10-T01, entregue)
+
+| Coluna | Tipo | Observação |
+| --- | --- | --- |
+| `id` | uuid PK | UUID v7. |
+| `workoutId` | FK strength_workouts | `ON DELETE CASCADE`. |
+| `position` | int | Ordem do exercício no treino (0-based). |
+| `name` | varchar | Nome livre do exercício; histórico compara o nome exato após trim. |
+| `sets` | int | Número de séries, positivo. |
+| `reps` | int | Número de repetições por série, positivo. |
+| `loadKg` | double precision | Carga em kg, maior ou igual a zero; zero = peso corporal. |
+
+Índices: `workoutId` e `name` (busca do histórico). Sem `CHECK`: limites validados no serviço/DTO.
+
 #### `plan_calibrations` (F07-T05)
 
 | Coluna | Tipo | Observação |
@@ -389,7 +419,8 @@ atleta já visto ou capturado no baseline do primeiro acesso; conteúdo ainda n�
 - `activities.suffer_score` (F07, planejado) existe só quando o detalhe da atividade o trouxe; upsert nunca apaga o valor com `null`/`undefined`, e a ausência é tratada como falta de evidência.
 - `training_sessions.type` aceita `benchmark` sem coluna nova; ao vincular a atividade, a extração do trecho de 3 km atualiza `goals.threeKmTime`, `threeKmVerifiedAt` e limpa `benchmarkRetryAt`, ou grava `benchmarkRetryAt` e a nota fixa nas notas da sessão (`§8.15`).
 - `goals.threeKmVerifiedAt` distingue Benchmark verificado pela Sessão de benchmark do declarado; `benchmarkRetryAt` registra a última tentativa concluída sem trecho de 3 km identificável e é limpo no sucesso (`§8.15`). As colunas já existem na entidade `Goal` e são preenchidas/limpas pela extração da Sessão de benchmark no vínculo da atividade (`F07-T03`).
-- **F08-T01/T02/T03 (entregues) — ciclo pendente e histórico:** a Meta em `pending_benchmark`/`benchmark_failed`/`plan_failed` não é Plano vigente; `training_plans.kind = "benchmark"` representa o plano pendente de uma única sessão, visível como treino pendente, e `supersededAt` marca planos do ciclo anterior preservados como histórico (`§8.17`). `goals.benchmarkBeforePlan` distingue Meta do fluxo F08 (inclusive abaixo de 12 anos) da Meta legada para a regra da Calibração e da geração. Na T01, a criação da Meta grava `benchmarkBeforePlan`/`benchmarkDate` e o plano pendente sem marcar nem remover os planos anteriores; a Meta anterior continua `active` e o Plano anterior preservado, apenas ocultos porque a Meta corrente é a pendente. Na T02, a geração pós-benchmark marca os planos `plan` da mesma Meta com `supersededAt`, marca as Metas `active` anteriores como `superseded`, remove o pendente e deixa a Meta `active`; a falha remove os planos parciais e grava `plan_failed`. Na T03, editar/regenerar a Meta `active`, `benchmark_failed` ou `plan_failed` marca os planos `plan` da mesma Meta com `supersededAt`, substitui qualquer pendente e grava `pending_benchmark` (falha transacional deixa `benchmark_failed` sem parcial); editar Meta `pending_benchmark` remarca o mesmo plano/sessão; o retry de `benchmark_failed` recria o único pendente removendo restos; excluir a Meta nova em espera remove só ela e o pendente e as leituras voltam a resolver a Meta/Plano anteriores. Excluir qualquer Meta continua removendo em transação todos os planos com aquele `goalId`; `kind` e `supersededAt` saem pela cascade/delete existente, sem FK nova e sem migration versionada. Fica planejada para a T04 a exceção abaixo de 12 anos, a composição de 4,5 km e a regra nova da Calibração.
+- `strength_workouts` (F10-T01, entregue) é uma entidade própria ligada a uma data local e ao atleta, sem relação com Sessão, Plano, Meta ou Atividade (ADR-0007); existe sem Plano vigente e cada data tem no máximo um treino por atleta (`unique (userId, date)`). `strength_workout_exercises` guarda os exercícios ordenados por `position` e as linhas são substituídas na edição do treino; o histórico "Últimos registros" é derivado, nunca persistido: consulta os exercícios de treinos `completed` do mesmo atleta, com o nome exato após trim, ordenados por `date DESC`, limitados a três e excluindo o próprio treino aberto; por isso editar um treino concluído atualiza o histórico e excluir remove o treino do histórico e da Aderência semanal. `loadKg` é uniforme por exercício e zero representa peso corporal. Entidades `StrengthWorkout`/`StrengthWorkoutExercise` com UUID v7 no `@BeforeInsert`, índices `UQ_strength_workouts_user_date`, `IDX_strength_workout_exercises_workout` e `IDX_strength_workout_exercises_name`, e FK `workoutId` em `ON DELETE CASCADE`; sem migration versionada (`§20`).
+- **F08-T01/T02/T03/T04 (entregues) — ciclo pendente e histórico:** a Meta em `pending_benchmark`/`benchmark_failed`/`plan_failed` não é Plano vigente; `training_plans.kind = "benchmark"` representa o plano pendente de uma única sessão, visível como treino pendente, e `supersededAt` marca planos do ciclo anterior preservados como histórico (`§8.17`). `goals.benchmarkBeforePlan` distingue Meta do fluxo F08 (inclusive abaixo de 12 anos) da Meta legada para a regra da Calibração e da geração. Na T01, a criação da Meta grava `benchmarkBeforePlan`/`benchmarkDate` e o plano pendente sem marcar nem remover os planos anteriores; a Meta anterior continua `active` e o Plano anterior preservado, apenas ocultos porque a Meta corrente é a pendente. Na T02, a geração pós-benchmark marca os planos `plan` da mesma Meta com `supersededAt`, marca as Metas `active` anteriores como `superseded`, remove o pendente e deixa a Meta `active`; a falha remove os planos parciais e grava `plan_failed`. Na T03, editar/regenerar a Meta `active`, `benchmark_failed` ou `plan_failed` marca os planos `plan` da mesma Meta com `supersededAt`, substitui qualquer pendente e grava `pending_benchmark` (falha transacional deixa `benchmark_failed` sem parcial); editar Meta `pending_benchmark` remarca o mesmo plano/sessão; o retry de `benchmark_failed` recria o único pendente removendo restos; excluir a Meta nova em espera remove só ela e o pendente e as leituras voltam a resolver a Meta/Plano anteriores. Excluir qualquer Meta continua removendo em transação todos os planos com aquele `goalId`; `kind` e `supersededAt` saem pela cascade/delete existente, sem FK nova e sem migration versionada. Na T04 (entregue), abaixo de 12 anos `benchmarkDate` é opcional/ignorado e o ciclo conservador direto grava `benchmarkBeforePlan = true` sem plano pendente; entre 12 e 13 anos o plano pendente usa a composição de 4,5 km e a Calibração de plano novo exige duas sessões não-descanso concluídas na semana 1.
 
 ---
 
@@ -635,7 +666,7 @@ erros e snapshot; o controller fica fino, sem spec próprio.
 `generateInsightAndEmbedding`:
 
 1. Monta prompt textual com nome, tipo, distância, tempos, velocidades, FC, cadência, elevação e watts.
-2. `AiService.createEmbedding(prompt)` → `text-embedding-3-small`.
+2. `AiService.createEmbedding(prompt)` → porta `EmbeddingProvider` (OpenCode Go primeiro, OpenAI de fallback; ambos `text-embedding-3-small`).
 3. Atualiza `embedding` como JSON.
 4. Gera insight se ainda não houver um `completed`.
 
@@ -832,7 +863,10 @@ anteriores da mesma Meta, marca as Metas `active` anteriores do atleta como `sup
 plano pendente e suas sessões e grava a Meta `active`; em qualquer falha, em transação, remove os
 planos criados nesta tentativa e grava a Meta `plan_failed`, preservando Benchmark, pareamento e
 plano pendente concluído. O enriquecimento de anotações por IA e o backfill continuam em background
-como na geração legada; `regenerateFromGoal` mantém o comportamento anterior.
+como na geração legada; `regenerateFromGoal` mantém o comportamento anterior. Na F08-T04 (entregue),
+abaixo de 12 anos `generatePlanAfterBenchmark` delega a `generateConservativePlanForMinor` (Plano
+conservador direto sem Melhores tempos recentes/Benchmark verificado, sem pendente) e devolve a Meta
+`active` ou `plan_failed`; o retry de `plan_failed` reusa esse caminho.
 
 Enriquecimento por IA (passo 11). É anotação, não mudança de plano (ADR-0002, HLD §9.7): monta
 o contexto do atleta pelo construtor puro `buildPlanReviewContext`
@@ -1329,7 +1363,9 @@ Na validação de uma proposta `return_session`, resolvida por
   pace fora de 150–600 s/km, escolhe o menor tempo e normaliza para 3.000 m. Sucesso grava
   `goals.threeKmTime` e `threeKmVerifiedAt = agora`, limpa `benchmarkRetryAt` e remove a nota fixa
   das sessões `benchmark` do mesmo plano; falha mantém o Benchmark, grava `benchmarkRetryAt = agora`
-  e anexa a nota fixa de repetir registrando a volta de 3 km. O vínculo em si não muda.
+  e anexa a nota fixa de repetir registrando a volta de 3 km (`BENCHMARK_RETRY_NOTE`; F16-T02,
+  entregue: "Não encontrei o trecho de 3 km na sua corrida. Registre a volta de 3 km e repita o
+  teste de 3 km para eu gerar seu Plano."). O vínculo em si não muda.
 - **Efeito nos próximos cálculos:** Benchmark verificado entra como evidência de VDOT (`§8.3`) e a
   Calibração (`§8.16`) recalcula com ele; Benchmark declarado nunca acelera paces.
 - **F08-T01/T02 (entregue) — antes do Plano:** para planos novos, a Sessão de benchmark deixa de
@@ -1340,8 +1376,15 @@ Na validação de uma proposta `return_session`, resolvida por
   automática do Plano completo (`§8.17`, F08-T02); sem trecho, o pareamento e o Benchmark anterior
   ficam preservados, `benchmarkRetryAt` e a nota fixa são gravados, nenhum Plano é gerado e uma nova
   Atividade corrigida pode parear a mesma sessão sem criar outra Meta. A Sessão de benchmark da semana
-  1 da F07 fica restrita a planos legados. A composição de 4,5 km entre 12 e 13 anos e a exceção abaixo
-  de 12 anos (sem sessão nem plano pendente, Plano conservador direto) ficam na F08-T04 (planejado).
+  1 da F07 fica restrita a planos legados.
+- **F08-T04 (entregue) — idade no ciclo do plano pendente:** `createPendingBenchmarkPlan` resolve a
+  idade com `AthleteProfileService.getAge(goal.userId)` e usa `benchmarkCompositionForAge`: 4,5 km
+  (1 km de aquecimento leve + 3 km fortes + 0,5 km de desaquecimento leve) entre 12 e 13 anos,
+  6,5 km adulto e `null` abaixo de 12 anos (recusa com `400 AGE_POLICY`, sem criar sessão nem plano).
+  Em ambos os casos o plano pendente mantém `plannedPace = 0`, notas por esforço em pt-BR, sem pace
+  numérico nem bpm, `plannedWeeklyKm`/`plannedDistance` iguais à composição e a política de idade no
+  restante do ciclo. Abaixo de 12 anos não nasce sessão nem plano pendente: a Meta recebe o Plano
+  conservador direto (`§8.17`).
 - **Implementação (F07-T03):** `plan-methodology.ts` expõe `benchmarkCompositionForAge` (6,5 km
   padrão; 4,5 km para 12–13 anos; `null` abaixo de 12 anos) e a geração substitui o papel
   `quality1` da semana 1 mantendo a qualidade secundária. `recent-evidence.ts` expõe
@@ -1390,13 +1433,18 @@ consome a visão no Plano (semana 1) e no Dashboard.
 Evidência suficiente: sessão `benchmark` concluída **ou** ≥ 2 sessões não-descanso concluídas na
 semana 1, independentemente do nível. Semana 1 é o plano de menor `weekStart` do Plano vigente.
 
-**F08-T04 (planejado):** para Plano gerado pelo fluxo da `§8.17` (Meta com `benchmarkBeforePlan`
-verdadeiro),
-a evidência suficiente passa a exigir ≥ 2 sessões não-descanso concluídas na semana 1; a Sessão de
-benchmark feita antes do Plano não conta (não está no plano da semana 1) e `missingEvidence`
-mantém o formato com `benchmarkCompleted = true` para a tela não pedir o benchmark, com o texto fixo
-ajustado para "pelo menos duas sessões do plano". Planos legados (Meta com `benchmarkBeforePlan`
-falso) mantêm a regra da F07.
+**F08-T04 (entregue):** para Plano gerado pelo fluxo da `§8.17` (Meta com `benchmarkBeforePlan`
+verdadeiro, inclusive abaixo de 12 anos), `buildCalibrationMissingEvidence` e
+`hasCalibrationEvidence` recebem `{ benchmarkBeforePlan?: boolean }` (padrão `false`) e a evidência
+suficiente passa a exigir ≥ 2 sessões não-descanso concluídas na semana 1, independentemente do
+nível, sem contar sessões `benchmark`; a Sessão de benchmark feita antes do Plano não está no plano
+da semana 1 e não conta. `missingEvidence` mantém o formato com `benchmarkCompleted = true`,
+`completedSessions` e `requiredSessions = 2` para a tela não pedir o benchmark; o texto fixo do
+plano novo é `CALIBRATION_NOT_ENOUGH_EVIDENCE_PLAN_MESSAGE` ("pelo menos duas sessões do plano") e o
+legado mantém `CALIBRATION_NOT_ENOUGH_EVIDENCE_MESSAGE`. `getCalibration` e `retryCalibration`
+passam `goal.benchmarkBeforePlan` do contexto, e `orderedActiveGoalPlans` ignora planos
+`kind = "benchmark"` e `supersededAt` não nulo na leitura da Calibração. Planos legados (Meta com
+`benchmarkBeforePlan` falso) mantêm a regra da F07 e o `benchmarkCompleted` calculado.
 
 Sessões alvo: planos com `weekStart` estritamente depois da semana 1; sessões não-`rest`, não
 concluídas, com data local ≥ hoje (calculada do `weekStart` local + `dayOrder`, fuso local do
@@ -1441,7 +1489,7 @@ Geração, atualização e finalização sob a trava `plan-calibration:attempt:<
 liberada ao fim, `§16`), tolerante a Redis fora. O hash evita regerar com o mesmo insumo; a primeira
 leitura após o domingo gera `final` uma vez. Sem cron.
 
-### 8.17 Ciclo de benchmark antes do Plano (F08 — T01/T02/T03 entregues; T04 planejada)
+### 8.17 Ciclo de benchmark antes do Plano (F08 — T01/T02/T03/T04 entregues)
 
 **Implementação F08-T01 (entregue).** `goals` ganhou `benchmarkDate` e `benchmarkBeforePlan`,
 `training_plans` ganhou `kind` e `supersededAt`, e `GoalStatus` tipa os estados
@@ -1461,7 +1509,8 @@ quando informado sem remarcar a sessão pendente nem iniciar novo ciclo. `POST
 `declaredBenchmark: null`, preservando tempo-alvo, maior corrida declarada, dias de treino,
 `verifiedBenchmark` legado e o fallback de IA. A validação do dia usa o helper puro compartilhado
 `src/utils/benchmark-date.ts` (`YYYY-MM-DD` local, hoje ou futuro, anterior à `targetDate`; mensagem
-em pt-BR e `400 INVALID_BENCHMARK_DATE`).
+em pt-BR e `400 INVALID_BENCHMARK_DATE`; F16-T01, entregue: mensagem em linguagem de teste de 3 km,
+compartilhada pelas cinco rotas que validam o dia).
 
 **Meta corrente e leituras.** `findCurrentGoal` (`active-plan.ts`) resolve a Meta corrente como a mais
 recente não `superseded`; `findActiveGoal` só a devolve quando o `status` é `active` e devolve `null`
@@ -1478,9 +1527,9 @@ pendente usa a composição adulta fixa `BENCHMARK_FULL_COMPOSITION` (2 + 3 + 1,
 `type = "benchmark"` no dia escolhido (`day`/`dayOrder` correspondentes), `plannedPace = 0` gravado
 diretamente (sem passar pelo clamp de pace), `plannedWeeklyKm = 6500` e notas com os três blocos e a
 orientação por esforço em pt-BR do PRD, sem pace numérico e sem bpm. A sessão não vira `rest`, pode ser
-editada e pareada como as demais e não passa pelo ajuste de volume. A composição de 4,5 km entre 12 e
-13 anos e a exceção abaixo de 12 anos (Plano conservador direto, sem plano pendente) ficam para a
-F08-T04 (planejado).
+editada e pareada como as demais e não passa pelo ajuste de volume. Na F08-T04 (entregue), o plano
+pendente usa a composição por idade (`§8.15`: 4,5 km entre 12 e 13 anos, 6,5 km adulto) e abaixo de
+12 anos não nasce plano pendente: a Meta recebe o Plano conservador direto.
 
 **Implementação F08-T02 (entregue).** O pareamento manual da Sessão de benchmark pendente aceita
 Atividade de corrida com `start_date >= plan.createdAt` a qualquer dia/semana e recusa anteriores com
@@ -1538,8 +1587,9 @@ pareamento.
   atleta de 12 anos ou mais valida `benchmarkDate` com o mesmo helper e inicia
   `startBenchmarkRegeneration`, devolvendo `{ regenerated: true }` sem `weeks` (também em falha, que
   deixa a Meta `benchmark_failed` para o cliente reler; trava ocupada também responde
-  `{ regenerated: true }` sem marcar/criar). Abaixo de 12 anos o caminho legado com `benchmarkDate`
-  opcional permanece para a F08-T04;
+  `{ regenerated: true }` sem marcar/criar). Na F08-T04 (entregue), abaixo de 12 anos
+  `benchmarkDate` é opcional e ignorado (não validado nem usado para criar espera) e o mesmo
+  endpoint chama `generateConservativePlanForMinor`, sem `weeks`, deixando o cliente reler a Meta;
 - editar Meta em `benchmark_failed`/`plan_failed` segue o caminho de novo ciclo de `active`, com a
   mesma validação e queda para `benchmark_failed` em falha; `threeKmTime`/`threeKmVerifiedAt` e
   `benchmarkRetryAt` ficam como histórico até o novo teste sobrescrever.
@@ -1566,14 +1616,147 @@ pareamento.
   transacional com `benchmark_failed`, retry de `benchmark_failed` com remoção de restos, trava
   ocupada, Redis fora e escopo por usuário.
 
-**Pendência planejada (F08-T04).** Exceção abaixo de 12 anos (dia opcional/ignorado, Plano
-conservador direto sem Benchmark verificado), composição de 4,5 km entre 12 e 13 anos e evidência da
-Calibração exigindo >= 2 sessões não-descanso concluídas na semana 1 para Meta com
-`benchmarkBeforePlan` verdadeiro. Os trechos ainda planejados em `§8.16`, `§13.2` e `§17.6` mantêm o
-marcador de planejado da F08.
+**Implementação F08-T04 (entregue).** Exceção de idade e evidência da Calibração:
+- abaixo de 12 anos `benchmarkDate` é opcional e ignorado em `POST /goals`, `PUT /goals/:id` e
+  `POST /training-plans/regenerate` (não validado, não sobrescreve/cria dia e não devolve
+  `INVALID_BENCHMARK_DATE`); a Meta nasce `active` com `benchmarkBeforePlan = true`, `benchmarkDate`
+  nulo e sem plano pendente; `create`/`update` chamam `TrainingPlansService.generateConservativePlanForMinor`
+  sob a trava `plan-cycle:attempt:<goalId>` e falha persistida deixa `plan_failed`;
+- `generateConservativePlanForMinor` constrói o perfil com `recentOnly: true`, gera o Plano com
+  `includeWeekOneBenchmark: false` e `conservativeBase: true`, que ignora Melhores tempos recentes e
+  Benchmark verificado (inclusive `goal.threeKmVerifiedAt`) e usa `fallbackPacesForLevel(profile.level)`
+  com a política de idade; no sucesso marca planos `plan` anteriores da mesma Meta com `supersededAt`
+  e Metas `active` anteriores como `superseded`, remove plano pendente residual e deixa a Meta
+  `active`; em falha remove planos parciais e grava `plan_failed`; `generatePlanAfterBenchmark`
+  delega a esse caminho quando a idade é menor que 12 anos (retry de `plan_failed`);
+- `createPendingBenchmarkPlan` usa `benchmarkCompositionForAge` via `getAge` (4,5 km para 12–13
+  anos; 6,5 km adulto; recusa `400 AGE_POLICY` abaixo de 12 sem criar plano/sessão);
+- a Calibração de plano novo (`§8.16`) exige ≥ 2 sessões não-descanso concluídas na semana 1, não
+  conta o teste pré-Plano nem sessões `benchmark`, devolve `benchmarkCompleted = true` no
+  `missingEvidence` e usa o texto fixo do plano novo; Meta legada mantém a regra F07;
+- no frontend (`§17.6`), `/goal` não exige nem envia `benchmarkDate` abaixo de 12 anos, não valida o
+  dia localmente e mostra o resumo orientado à base conservadora sem prometer a Sessão de benchmark;
+  `/training-plan` deixa o dia opcional/ignorado no diálogo de regeneração abaixo de 12 anos, exibe a
+  sessão pendente de 12–13 com 4,5 km e "Sem pace prescrito", e o cartão da Calibração troca o texto
+  fixo para pedir apenas as duas sessões do plano novo.
 **Legado:** planos já existentes (inclusive com Sessão de benchmark na semana 1), Metas com
 `benchmarkBeforePlan` falso e sua Calibração seguem as regras da F07: não recebem benchmark
 retroativo, não mudam sozinhos e mantêm a evidência original da Calibração.
+
+### 8.18 Treino de força (F10 — T01 backend, T02 contexto e T03 telas entregues; T04 pendente)
+
+Arquivo principal: `src/strength-workouts/strength-workouts.service.ts`; controller
+`src/strength-workouts/strength-workouts.controller.ts`; entidades `strength-workout.entity.ts` e
+`strength-workout-exercise.entity.ts` (`§4.1`); DTOs em `src/strength-workouts/dto/`. O
+`StrengthWorkoutsModule` registra as duas entidades, controller e service, importa `SessionModule`
+(não `AuthModule`), exporta `StrengthWorkoutsService` para `WeeklyReviewsModule` e `CoachModule` e
+não depende de `AiModule`. A F10-T02 entregou a Aderência semanal, o contexto/hash do Balanço e o
+contexto do chat; a F10-T03 entregou o client, os tipos, a validação local em pt-BR e as telas de
+lista, criação e detalhe (`§17.3`, `§17.6`, `§19.3`). O bloco do dia do Plano e o rótulo
+"Aderência" do cartão continuam na tarefa 04 da F10.
+
+O Treino de força é entidade própria ligada a uma data local (`YYYY-MM-DD`) do atleta, não à Sessão
+nem ao Plano (ADR-0007): pode dividir o dia com qualquer Sessão, inclusive `rest`, existe sem Meta
+ou Plano vigente, não tem vínculo com Atividade nem com o Strava e é concluído manualmente. Cada
+data tem no máximo um Treino de força por atleta (`unique (userId, date)`).
+
+Endpoints (autenticados por `AuthSessionService.resolveUserId(req)`, escopo `userId` em toda leitura
+e escrita; `§19.1`):
+
+| Rota | Corpo/query | Resposta | Regras |
+| --- | --- | --- | --- |
+| `GET /strength-workouts` | — | Lista de treinos do atleta com exercícios, ordenada por `date DESC`; `[]` se não houver. | Só do próprio atleta. |
+| `GET /strength-workouts/by-date` | `?date=YYYY-MM-DD` | Treino do atleta naquela data com exercícios, ou `null`. | Data inválida → `400 INVALID_STRENGTH_DATE`. |
+| `GET /strength-workouts/:id` | — | Treino com exercícios e, em cada exercício, `history[]` (até 3 registros). | ID inexistente, malformado ou de outro atleta → `404 STRENGTH_WORKOUT_NOT_FOUND`. |
+| `POST /strength-workouts` | `{ date, name, exercises: [{ name, sets, reps, loadKg }] }` | Detalhe criado (mesmo formato do `GET /:id`). | Data é qualquer dia do calendário local (passado, hoje ou futuro); data já ocupada pelo atleta → `400 STRENGTH_WORKOUT_DATE_TAKEN` com `workoutId` do treino existente; cria treino e exercícios em transação. |
+| `PUT /strength-workouts/:id` | `{ name, exercises: [{ name, sets, reps, loadKg }] }` | Detalhe atualizado. | Substitui nome e exercícios em transação preservando `id`, `date` e `completed`; data e conclusão não são editáveis aqui (`forbidNonWhitelisted`); funciona antes ou depois de concluído. |
+| `POST /strength-workouts/:id/complete` | — | Detalhe atualizado. | `@HttpCode(200)`; marca `completed = true` de forma idempotente; não vincula Atividade nem altera Sessão, Plano ou Strava. |
+| `POST /strength-workouts/:id/uncomplete` | — | Detalhe atualizado. | `@HttpCode(200)`; marca `completed = false` de forma idempotente. |
+| `POST /strength-workouts/:id/copy` | `{ date }` | Detalhe do treino novo. | Copia nome e exercícios para a data de destino em novas linhas, com `completed = false` e independente do original; data inválida → `400 INVALID_STRENGTH_DATE`; data ocupada → `400 STRENGTH_WORKOUT_DATE_TAKEN` com `workoutId` existente; origem inexistente/de outro atleta → `404`. |
+| `DELETE /strength-workouts/:id` | — | `{ deleted: true, id }`. | Apaga qualquer treino (planejado ou concluído); exercícios saem em cascata; origem de outro atleta/inexistente → `404`. |
+
+Validação e regras comuns:
+
+- DTO com `class-validator` e `ValidationPipe` (`whitelist`/`forbidNonWhitelisted`): `date` em
+  `YYYY-MM-DD` e data de calendário válida (`INVALID_STRENGTH_DATE`), `name` e nome de exercício
+  não vazios após trim (senão `400 INVALID_STRENGTH_WORKOUT`), `exercises` com pelo menos um item,
+  `sets` e `reps` inteiros ≥ 1, `loadKg` número ≥ 0. O DTO cobre tipo/estrutura e os limites de
+  `sets`/`reps`/`loadKg` (com `@IsOptional`/`@IsString`/`@IsArray` nos campos de regra e
+  `@ValidateNested` nos exercícios); o serviço valida presença/formato/calendário da data, trim dos
+  nomes, lista vazia e limites, para emitir `INVALID_STRENGTH_DATE`/`INVALID_STRENGTH_WORKOUT`
+  também por HTTP. O DTO de edição não declara `date` nem `completed`, então o
+  `forbidNonWhitelisted` os recusa com `400`. Mensagens de erro em pt-BR. Registros de resposta em
+  `snake_case` (`user_id`, `load_kg`, `created_at`, `updated_at`), com listagem/`by-date` na forma
+  resumida sem `history` e detalhe/criar/editar/concluir/desconcluir/copiar com `history` por
+  exercício; timestamps ISO em UTC.
+- A ordem dos exercícios é a ordem do array enviado (`position` 0..n-1), preservada na leitura e na
+  cópia. Na edição, a lista inteira substitui os exercícios do treino; um treino salvo mantém pelo
+  menos um exercício.
+- O detalhe inclui `history` por exercício: no máximo três registros de treinos `completed` do
+  mesmo atleta, com o nome exato do exercício após trim (comparação sensível a maiúsculas/acentos,
+  sem normalização), em outros treinos (o próprio treino aberto é excluído), ordenados por `date
+  DESC`; cada registro traz `{ date, sets, reps, loadKg }` com os valores atuais das linhas. Treino
+  não concluído e treino de outro atleta não entram; treino excluído deixa de existir na consulta.
+- A conclusão é só um booleano do treino: não cria Atividade, não exige Strava, não pareia Sessão e
+  não altera a Sessão de descanso. Copiar não copia `completed`; editar, concluir, desconcluir,
+  copiar ou excluir não toca no treino de origem nem em outro treino.
+- A colisão de data é garantida também pelo índice único `(userId, date)`: se duas criações ou
+  cópias concorrerem, a perdedora relê o treino existente e devolve `400
+  STRENGTH_WORKOUT_DATE_TAKEN` com o `workoutId`, sem gravar parcial.
+- As operações de escrita (`create`, `copy`, `update`) rodam via `manager.transaction` do
+  repositório de treino, com `manager.getRepository(StrengthWorkout)`/
+  `StrengthWorkoutExercise`; `copy` carrega a origem e grava o destino na mesma transação. A
+  colisão prévia relê o existente e devolve `workoutId`; violação do único (`23505` em `err.code`
+  ou `err.driverError.code`) também é convertida em `STRENGTH_WORKOUT_DATE_TAKEN` após reler o
+  existente. Ids de treino são validados como UUID antes de qualquer consulta, e id malformado cai
+  em `404 STRENGTH_WORKOUT_NOT_FOUND`. `complete`/`uncomplete` gravam apenas `completed` quando
+  muda, usam o retorno do save no detalhe (incluindo `updated_at`) e não injetam repositórios de
+  Atividade, Sessão, Plano ou Strava; `remove` apaga o treino por `{ id, userId }` e deixa os
+  exercícios saírem em cascata pela FK. O histórico é consultado em
+  `exerciseRepository.find` com `where` aninhado em `workout` (`userId`, `completed = true`,
+  `id !=` treino atual, `name` exato), `relations: ['workout']`, ordenação por
+  `workout.date DESC` e `take: 3`. O controller é fino, sem spec próprio (`spec §2.7`/`§8.1`).
+
+Leituras para outros módulos:
+
+- `findInDateRange(userId, fromYmd, toYmd)` devolve os treinos do atleta com data entre os limites
+  (inclusive), com exercícios, ordenados por `date ASC`; é usado pelo Balanço semanal na janela
+  `[weekStart, weekEnd)` da semana do Plano vigente, chamado com a segunda-feira e o domingo em data
+  local (`F10-T02, entregue`).
+- `findForCoach(userId, now)` devolve os treinos do atleta com data de 14 dias antes a 14 dias depois
+  da data atual (`now` local), com exercícios, ordenados por `date ASC`; pela unicidade por data são
+  no máximo 29 treinos, sem limite adicional. É usado pelo `CoachService.buildContext` (`§11.3`,
+  `F10-T02, entregue`).
+
+Integração com o Balanço semanal (`§11.9`) e o chat (`§11.3`–`§11.4`) (F10-T02, entregue):
+
+- `buildWeeklyReviewMetrics` (`weekly-review-context.ts`) recebe `strengthWorkouts` (opcional,
+  ausência tratada como lista vazia) e soma cada treino da janela local `[weekStart, weekEnd)` em
+  `plannedSessions` e, quando `completed`, em `completedSessions`; `rest` continua fora e
+  `noRunSessions` continua dizendo respeito só às Sessões de corrida. O contexto JSON sempre traz
+  `treinosDeForca` (ordenado por data ASC), com data, nome, `concluido` e exercícios por `position`
+  ASC com nome, séries, repetições e carga em kg; `buildWeeklyReviewInputHash` inclui os mesmos
+  treinos da janela com `posicao` no insumo interno do hash. Mudar, concluir, editar ou excluir um
+  treino da semana aberta muda o hash e dispara a atualização do balanço `partial` na próxima
+  leitura. Revisão `final` não regera texto nem propostas, mas as métricas são recalculadas na
+  leitura e refletem inclusão, edição, conclusão ou exclusão. `WeeklyReviewsService` injeta
+  `StrengthWorkoutsService` (`WeeklyReviewsModule` importa `StrengthWorkoutsModule`) e busca a janela
+  com datas locais `localDateOnly` (segunda a domingo) em `getForWeek`, `getLatest`,
+  `buildViewForReview`, `generateForWeek` e `generate`.
+- `CoachService.buildContext` chama `findForCoach(userId, now)` uma vez com o mesmo `now` local da
+  data de hoje e inclui a seção "Treinos de força do atleta" só quando a lista não está vazia, com
+  uma linha por treino (data, nome, conclusão `planejado`/`concluído` e exercícios na ordem de
+  `position`: `nome: sériesxrepetições, carga kg`); sem treinos, a seção não aparece. O prompt do
+  sistema instrui que o coach comenta os Treinos de força em texto e nunca cria, altera nem propõe
+  Treino de força. As Propostas continuam valendo somente para Sessões de corrida e nenhuma regra de
+  IA nova é criada (`§19.4`, ADR-0002, ADR-0007); o parser e a validação não mudam e nenhuma
+  escrita de Treino de força é feita. `CoachModule` importa `StrengthWorkoutsModule`.
+- `AiService.generateWeeklyReview` ajusta só o texto do prompt para explicar que
+  `sessoesPlanejadas`/`sessoesConcluidas` incluem os Treinos de força da semana e que
+  `treinosDeForca` é contexto para comentário em texto, sem criar, alterar ou propor Treino de
+  força; tarefa, tier, temperatura, teto, timeout e parser não mudam.
+- A exibição no dia do Plano (`§17.6`) é do frontend a partir de `GET /strength-workouts`; o backend
+  de Plano não passa a ler nem gravar Treino de força.
 
 ---
 
@@ -1586,7 +1769,12 @@ retroativo, não mudam sozinhos e mantêm a evidência original da Calibração.
   (`RACE_TARGET_AGGRESSIVE`/`IMPROBABLE`, `LONGEST_RUN_DECLARED`, `TRAINING_DAYS`) com valores
   conservadores e textos de referência do PRD §5; tenta o resumo da tarefa `goal_assessment` (`§12`)
   e, se indisponível/inválida, devolve `coachAvailable = false` com o texto fixo
-  (`GOAL_ASSESSMENT_FALLBACK_SUMMARY`). `goalId` de outro atleta → `404`
+  (`GOAL_ASSESSMENT_FALLBACK_SUMMARY`, redação de referência do PRD §5; F16-T01, entregue). Abaixo
+  de 12 anos (`profile.age` já resolvido em `evaluateDraft`, pelo helper existente `isMinorAge`),
+  devolve `GOAL_ASSESSMENT_FALLBACK_SUMMARY_UNDER_12`, que confirma as verificações e o salvamento
+  normal da Meta e informa que o Plano conservador será gerado direto, sem prometer teste nem Plano
+  depois do teste; 12 anos ou mais ou idade indisponível usam a redação padrão. `goalId` de outro
+  atleta → `404`
   (`ASSESSMENT_GOAL_NOT_FOUND`). Na F08-T01, `BENCHMARK_INCONSISTENT` foi removido de
   `ASSESSMENT_CODES` e do cálculo, `evidence.declaredBenchmark` passa a ser sempre `null`, o contexto
   da IA não usa mais `threeKmTime` como Benchmark declarado e `verifiedBenchmark` legado é preservado
@@ -1632,15 +1820,18 @@ retroativo, não mudam sozinhos e mantêm a evidência original da Calibração.
   - Devolve `{ deleted: true, id }`.
 - `findAll` / `findOne`: sempre com `userId`, incluindo milestones.
 
-**F08-T01/T02/T03 (entregues) e pendência planejada (T04):**
+**F08-T01/T02/T03/T04 (entregues):**
 
-- `create` (F08-T01, entregue): `threeKmTime` deixa de ser obrigatório e `benchmarkDate` é validado
-  (hoje ou futuro, anterior à data alvo no fuso local; `400 INVALID_BENCHMARK_DATE` sem criar Meta,
-  plano ou sessão; abaixo de 12 anos é opcional). Com dia válido, a Meta nasce em `pending_benchmark`
-  com `benchmarkBeforePlan = true` e `benchmarkDate`, cria os marcos e delega o início do ciclo a
-  `TrainingPlansService.startBenchmarkCycle(goal, benchmarkDate)`; falha do plano pendente persiste
-  `benchmark_failed` e devolve a Meta sem perder dados. Sem dia (abaixo de 12 anos), a criação mantém
-  o caminho legado até a exceção conservadora direta da T04 (planejado).
+- `create` (F08-T01/T03/T04, entregue): `threeKmTime` deixa de ser obrigatório e `benchmarkDate` é
+  validado para 12 anos ou mais (hoje ou futuro, anterior à data alvo no fuso local; `400
+  INVALID_BENCHMARK_DATE` sem criar Meta, plano ou sessão). Com dia válido, a Meta nasce em
+  `pending_benchmark` com `benchmarkBeforePlan = true` e `benchmarkDate`, cria os marcos e delega o
+  início do ciclo a `TrainingPlansService.startBenchmarkCycle(goal, benchmarkDate)`; falha do plano
+  pendente persiste `benchmark_failed` e devolve a Meta sem perder dados. Abaixo de 12 anos (F08-T04,
+  entregue), `benchmarkDate` é opcional e ignorado, a Meta nasce `active` com
+  `benchmarkBeforePlan = true`, `benchmarkDate` nulo e sem plano pendente, e
+  `TrainingPlansService.generateConservativePlanForMinor` gera o Plano conservador direto; falha
+  persiste `plan_failed` e devolve a Meta para o retry.
 - `update`: na F08-T01, o `UpdateGoalDto` compartilhado não aceita `status` editável e recebe
   `benchmarkDate`/`threeKmTime` opcionais. Na F08-T03 (entregue), em Meta `pending_benchmark` a
   edição mantém a mesma sessão pendente: `benchmarkDate` só é validado e remarcado (via
@@ -1651,9 +1842,16 @@ retroativo, não mudam sozinhos e mantêm a evidência original da Calibração.
   marcar planos), salva os campos editados e inicia novo ciclo via
   `startBenchmarkRegeneration` (Meta `pending_benchmark`, plano pendente de uma sessão, planos
   `plan` da mesma Meta com `supersededAt` preservando histórico, falha → `benchmark_failed`; trava
-  ocupada devolve o estado atual sem marcar/criar). O Plano anterior não é restaurado nem
-  regenerado pelo caminho legado; `threeKmTime`/`threeKmVerifiedAt`/`benchmarkRetryAt` ficam como
-  histórico até o novo teste sobrescrever.
+  ocupada devolve o estado atual sem marcar/criar). Na F08-T04 (entregue), abaixo de 12 anos
+  `benchmarkDate` é opcional e ignorado em qualquer edição, não cria/remarca pendente e qualquer
+  edição de Meta `active`/`benchmark_failed`/`plan_failed` inicia o ciclo conservador direto
+  (`benchmarkBeforePlan = true`, planos anteriores preservados como histórico no sucesso, falha →
+  `plan_failed`). O Plano anterior não é restaurado nem regenerado pelo caminho legado;
+  `threeKmTime`/`threeKmVerifiedAt`/`benchmarkRetryAt` ficam como histórico até o novo teste
+  sobrescrever.
+- `regenerateForUser` (F08-T03/T04, entregue): abaixo de 12 anos ignora `benchmarkDate`, chama
+  `generateConservativePlanForMinor` (sem plano pendente e sem `weeks`) e devolve
+  `{ regenerated: true }`; sem Meta `active`, `{ regenerated: false, reason: "no_active_goal" }`.
 - `assess` (F08-T01, entregue): mantém `RACE_TARGET_*`, `LONGEST_RUN_DECLARED` e `TRAINING_DAYS`, não
   emite `BENCHMARK_INCONSISTENT` e devolve `declaredBenchmark: null`; Metas legadas preservam o valor
   no banco sem nova verificação. O resumo de IA continua opcional e cai no texto fixo sem bloquear.
@@ -1661,7 +1859,10 @@ retroativo, não mudam sozinhos e mantêm a evidência original da Calibração.
   `id + userId`; inexistente, malformada ou de outro atleta → `404 GOAL_NOT_FOUND`. `plan_failed`
   delega a `TrainingPlansService.generatePlanAfterBenchmark` e refaz o Plano completo; na F08-T03
   `benchmark_failed` delega a `TrainingPlansService.retryBenchmarkCycle`, que recria um único plano
-  pendente removendo restos e deixa a Meta `pending_benchmark`. Recarrega a Meta com `milestones` no
+  pendente removendo restos e deixa a Meta `pending_benchmark`. Na F08-T04 (entregue), abaixo de 12
+  anos `plan_failed` é refeito pelo Plano conservador direto via `generatePlanAfterBenchmark`, que
+  delega a `generateConservativePlanForMinor` (sem Melhores tempos recentes/Benchmark verificado) e
+  devolve a Meta `active` ou `plan_failed` em nova falha. Recarrega a Meta com `milestones` no
   estado persistido e a devolve (nova falha mantém `plan_failed`/`benchmark_failed`; trava ocupada
   devolve `200` com a Meta no estado atual). Os demais estados (`pending_benchmark`, `active`,
   `completed`, `superseded`) → `400 GOAL_NOT_RETRYABLE`.
@@ -1726,7 +1927,9 @@ Arquivo: `src/coach/coach.service.ts`.
 - Notas por mudança: 300 caracteres.
 - Distância: ±25% (quando já há treino).
 - Pace: ±10%.
+- Treinos de força no chat (F10-T02, entregue): janela de 14 dias atrás a 14 dias à frente da data atual, ordenados por data ASC; no máximo 29 pela unicidade por data.
 - Medidas corporais no contexto: último valor por campo + até 20 registros mais recentes (F13-T02, entregue).
+- Treinos de força no chat (F10, planejado): janela de 14 dias atrás a 14 dias à frente da data atual, ordenados por data ASC; no máximo 29 pela unicidade por data.
 
 ### 11.2 Endpoints
 
@@ -1750,7 +1953,9 @@ Arquivo: `src/coach/coach.service.ts`.
 6. Próximo longão.
 7. Alertas de saúde.
 8. **Resumo rico das corridas recentes e Melhores tempos recentes** (`activities/recent-activity-summary.ts`, F07-T04): até 10 corridas (`RUN_SPORTS`) dos últimos 90 dias, da mais recente para a mais antiga, com data local, nome, distância, tempo, pace médio, FC média/máxima, elevação, cadência, esforço relativo (`suffer_score`), resumo das voltas (quantidade e distância/tempo/pace por volta) e a lista de Melhores tempos recentes com origem (`laps`, `corrida_inteira` ou `benchmark`), tempo, pace e data; campos ausentes saem com o marcador `ausente`, nunca zero/leve/favorável. O mesmo objeto `{ corridas, melhoresTemposRecentes }` entra serializado neste contexto, no Insight por corrida, na revisão do plano e no Balanço semanal (`§10`, `§11.9`).
+9. **Treinos de força** (F10-T02, entregue): treinos do atleta com data de 14 dias antes a 14 dias depois da data atual (`findForCoach`, máximo 29 pela unicidade por data), ordenados por data ASC, cada um com data, nome, conclusão e exercícios com nome, séries, repetições e carga em kg; lista vazia ou ausente quando não há treinos (a seção não aparece). O coach comenta esses treinos em texto, mas continua sem criar, alterar ou propor Treino de força (`§11.4`).
 9. **Medidas corporais (F13-T02, entregue):** com Consentimento de medidas corporais e ao menos um registro, um bloco identificado `Medidas corporais (JSON):` com o snapshot do atleta (`current`: último valor e data de cada um dos seis campos; `history`: até 20 registros mais recentes por `date` decrescente, com as seis chaves e `null` quando ausentes). Sem consentimento ou sem registros, o bloco é omitido. `buildContext` é compartilhado por `POST /coach/chat` e `POST /coach/chat/stream`, com `BodyMeasurementsService.getSnapshot(userId)` injetado no `CoachService` (`§5.6`).
+9. **Treinos de força** (F10, planejado): treinos do atleta com data de 14 dias antes a 14 dias depois da data atual (`findForCoach`, máximo 29 pela unicidade por data), ordenados por data ASC, cada um com data, nome, conclusão e exercícios com nome, séries, repetições e carga em kg; lista vazia ou ausente quando não há treinos. O coach comenta esses treinos em texto, mas continua sem criar, alterar ou propor Treino de força (`§11.4`).
 
 ### 11.4 Prompt do sistema
 
@@ -1765,6 +1970,10 @@ Regras principais:
 - Uma sessão por item; swaps precisam incluir a contrapartida.
 - Ativar descanso exige tipo, distância e pace.
 - Nunca afirmar que aplicou; apenas propor.
+- Treinos de força (F10-T02, entregue): quando o contexto trouxer treinos de força, pode comentá-los
+  em texto (data, conclusão, exercícios, séries, repetições e carga), mas nunca cria, altera ou
+  propõe Treino de força; as Propostas continuam valendo somente para Sessões de corrida e o parser
+  e a validação não mudam.
 - Segurança: sem diagnóstico, orientação de emergência em sintomas agudos, respeitar limite por idade.
 - **Postura crítica (F07-T04):** usar somente os dados do contexto; questionar pedido ou dado
   incompatível com o resumo rico antes de propor mudança; tratar ausência de FC, esforço relativo ou
@@ -1856,12 +2065,12 @@ Regras adicionais:
 
 No frontend, `streamCoachMessage` lê o body via `ReadableStream`, separa frames por `\n\n` e faz o parse de `event:`/`data:`.
 
-Quando a resposta vem do fornecedor alternativo e é a primeira de um episódio de falha, o
-`CoachService` acrescenta ao final do texto a linha fixa em pt-BR de aviso de instabilidade. A linha
-é gravada junto com a mensagem e chega em `message.content` no `done`; não há campo nem evento novo.
-O aviso aparece uma vez por atleta por episódio, não se repete nas mensagens seguintes e é apagado
-quando o principal volta a atender um chat. Se os dois fornecedores falharem, a mensagem de erro em
-pt-BR não recebe o aviso.
+Quando a resposta vem de um fornecedor que não o principal (DeepSeek ou OpenAI) e é a primeira de um
+episódio de falha, o `CoachService` acrescenta ao final do texto a linha fixa em pt-BR de aviso de
+instabilidade. A linha é gravada junto com a mensagem e chega em `message.content` no `done`; não há
+campo nem evento novo. O aviso aparece uma vez por atleta por episódio, não se repete nas mensagens
+seguintes e é apagado quando o principal (OpenCode Go) volta a atender um chat. Se todos os
+fornecedores falharem, a mensagem de erro em pt-BR não recebe o aviso.
 
 ### 11.9 Balanço semanal
 
@@ -1969,7 +2178,7 @@ Métricas. Calculadas em toda leitura por construtor puro, a partir do banco, nu
 | Métrica | Regra |
 | --- | --- |
 | Planejado e realizado | Volume planejado da soma das sessões não-descanso (metros) e realizado das atividades de corrida (`RUN_SPORTS`) com `start_date` em `[weekStart, weekEnd)`; `rest` não entra. |
-| Sessões | `plannedSessions` e `completedSessions` contam sessões não-descanso. |
+| Sessões (Aderência) | `plannedSessions` e `completedSessions` contam sessões não-descanso e, na F10-T02 (entregue), os Treinos de força com data local na semana `[weekStart, weekEnd)` do Plano vigente (`plannedSessions` soma cada treino; `completedSessions` soma cada `completed`). `rest` e Treino de força não se completam entre si; `noRunSessions` continua considerando só sessões de corrida. |
 | Longão e qualidade | Sessão `long_run` e sessões `interval`/`tempo`/`fartlek`, mais `benchmark` como qualidade: `done` quando `completed` e a aderência de `assessAdherence` é `no_plano`/`proximo`, `swapped` quando `diferente`, `missed` quando não concluída com a semana encerrada e `pending` enquanto a semana está aberta. Aderência ausente ou zero em sessão concluída conta como `done`. |
 | Pace | Razão entre tempo e distância das sessões pareadas, ponderada por km; `planned` usa a distância planejada e `actual` a realizada. `null` sem sessão pareada. |
 | Atividades extras | Corridas da semana sem vínculo com sessão; entram no volume realizado e são contadas à parte. |
@@ -1999,6 +2208,28 @@ tokens. O parser exige `overview`, `wentWell[]`, `toImprove[]` e `goalLink`; sa�
 `failed`. O prompt proíbe diagnóstico, pede para reconhecer o que foi cumprido ou superado, citar a
 conquista quando o contexto trouxer, dizer que não houve corrida quando `noRuns` e que não havia o
 que comparar quando `noRunSessions`.
+`activities/recent-activity-summary.ts`, F07-T04), o JSON enviado ao modelo e o hash determinístico
+do insumo (mesma entrada em qualquer ordem → mesmo hash). `WeeklyReviewsService` busca as corridas
+recentes (`RUN_SPORTS`, 90 dias, até 10), monta o resumo com o perfil da Meta ativa e passa
+`recentActivitySummary` tanto ao contexto (`resumoRicoDeCorridasRecentes`) quanto ao hash; o hash
+muda quando o resumo muda, mas uma revisão `final` não é regerada (`§11.9`, F07-T04). Na F10-T02
+(entregue), `WeeklyReviewsService` busca os Treinos de força da janela local `[weekStart, weekEnd)`
+por `StrengthWorkoutsService.findInDateRange` (segunda a domingo) e o contexto recebe
+`strengthWorkouts`, convertidos em `treinosDeForca` sempre presente (ordenado por data ASC; data,
+nome, `concluido` e exercícios por `position` ASC com nome, séries, repetições e carga em kg), e
+`buildWeeklyReviewInputHash` inclui esses treinos da janela com `posicao` no insumo interno; mudar,
+concluir, editar (inclusive reordenar exercícios) ou excluir um treino da semana aberta muda o hash
+e regenera o texto `partial` na próxima leitura, enquanto o balanço `final` mantém texto e propostas
+congelados e apenas recalcula as métricas na leitura. A
+tarefa `weekly_review`
+(§12) usa tier premium (§12.1), temperatura 0.2, timeout 45 s e teto de 2.000 tokens. O parser exige
+`overview`, `wentWell[]`, `toImprove[]` e `goalLink`; saída inválida vira `failed`. O prompt proíbe
+diagnóstico, pede para reconhecer o que foi cumprido ou superado, citar a conquista quando o contexto
+trouxer, dizer que não houve corrida quando `noRuns` e que não havia o que comparar quando
+`noRunSessions`; na F10-T02 (entregue), explica que `sessoesPlanejadas`/`sessoesConcluidas` incluem
+os Treinos de força da semana e instrui que `treinosDeForca` é contexto para comentário em texto,
+sem criar, alterar ou propor treino de força, e que as Propostas continuam valendo só para Sessões
+de corrida.
 
 Propostas. O contexto inclui `proximasSemanas`, com as sessões futuras das até três semanas
 seguintes à avaliada numeradas em ordem de `weekStart` e `dayOrder`. A semana avaliada, as semanas
@@ -2217,14 +2448,17 @@ e responde `{ hasUnread }` nas duas rotas.
 
 ## 12. AI service
 
-Arquivos: `src/ai/ai-provider.ts` (contrato da porta e erro tipado de indisponibilidade),
+Arquivos: `src/ai/ai-provider.ts` (contrato da porta de texto, `PRIMARY_AI_PROVIDER = 'opencode-go'` e erro tipado de indisponibilidade),
 `src/ai/provider-runtime.ts` (timeout e tradução de falha comuns aos adaptadores),
-`src/ai/openai-provider.ts` (adaptador do fornecedor principal, roteamento e embeddings),
-`src/ai/deepseek-provider.ts` (adaptador do fornecedor alternativo),
-`src/ai/ai-failover.service.ts` (ordem dos fornecedores, troca, cooldown, sonda e volta),
+`src/ai/opencode-go-provider.ts` (adaptador do fornecedor principal de texto e embeddings),
+`src/ai/deepseek-provider.ts` (adaptador do segundo fornecedor de texto),
+`src/ai/openai-provider.ts` (adaptador do último fornecedor de texto, roteamento cheap/premium e embeddings),
+`src/ai/embedding-provider.ts` (porta de embeddings),
+`src/ai/embedding-failover.service.ts` (cadeia de embeddings OpenCode Go → OpenAI),
+`src/ai/ai-failover.service.ts` (cadeia de texto, troca, cooldown, sonda e volta),
 `src/ai/ai-provider-state.service.ts` (chaves `ai:*` do estado do fornecedor),
 `src/ai/ai.service.ts` (prompts, sinais, parsing, escalonamento e log) e `src/ai/model-router.ts`
-(seleção de modelo).
+(seleção de tier/modelo).
 
 | Função | Tarefa | Tier padrão | Temperatura | Timeout | Max tokens |
 | --- | --- | --- | --- | --- | --- |
@@ -2247,47 +2481,65 @@ as mesmas do prompt do chat em `CoachService` (`§11.4`, F07-T04); o prompt de
 `generateWeeklyReview` também inclui `BODY_MEASUREMENTS_RULES` (F13-T02, entregue), a mesma regra
 do chat (`§11.4`); nenhuma tarefa, tier, timeout ou fornecedor novo é criado e todo texto continua
 passando pela porta `AiProvider`.
+Sem nenhum fornecedor de texto configurado (`OPENCODE_GO_API_KEY`, `DEEPSEEK_API_KEY` ou
+`OPENAI_API_KEY`), as funções retornam `null` (e o fluxo segue sem IA). Cada texto da tabela pode ser
+atendido por qualquer fornecedor da cadeia, com o mesmo prompt, temperatura, teto de tokens e
+timeout; o embedding passa pela porta própria (`EmbeddingProvider`) com OpenCode Go primeiro e
+OpenAI de fallback. Os prompts de `generateActivityInsight`, `generatePlanReview` e
+`generateWeeklyReview` incluem as regras críticas compartilhadas de `src/ai/evidence-rules.ts`
+(`CRITICAL_EVIDENCE_RULES`), as mesmas do prompt do chat em `CoachService` (`§11.4`, F07-T04);
+nenhuma tarefa, tier ou timeout novo é criado e todo texto continua passando pela porta `AiProvider`.
 
 **Porta (`AiProvider`).** Todo texto gerado por IA é pedido pela porta `src/ai/ai-provider.ts`; o
 `AiFailoverService` (`src/ai/ai-failover.service.ts`) é a implementação registrada na porta e
-escolhe entre o `OpenAiProvider` (`src/ai/openai-provider.ts`), principal, e o `DeepSeekProvider`
-(`src/ai/deepseek-provider.ts`), alternativo. O `AiService` monta prompt e mensagens, pede o tier à
-porta e delega transporte, teto e timeout ao adaptador; nenhum service de domínio importa SDK de
-fornecedor.
+percorre a cadeia `OpenCodeGoProvider` (`src/ai/opencode-go-provider.ts`), principal,
+`DeepSeekProvider` (`src/ai/deepseek-provider.ts`), segundo, e `OpenAiProvider`
+(`src/ai/openai-provider.ts`), último. O `AiService` monta prompt e mensagens, pede o tier à porta e
+delega transporte, teto e timeout ao adaptador; nenhum service de domínio importa SDK de fornecedor.
 
 | Peça | Conteúdo |
 | --- | --- |
 | `AiProviderRequest` | `task`, `messages` (`{ role: 'system' \| 'user' \| 'assistant', content }`), `temperature`, `maxTokens`, `timeoutMs` e `routing` com os sinais de §12.1 |
-| `AiProviderResult` | `text`, `decision` (`tier`, `model`, `reason`), `usage` e `provider` (`openai` ou `deepseek`) |
+| `AiProviderResult` | `text`, `decision` (`tier`, `model`, `reason`), `usage` e `provider` (`opencode-go`, `deepseek` ou `openai`) |
 | `AiProvider` | métodos `decide(request)`, `complete(request, tier)`, `stream(request, tier)` com `onToken`, `canEscalate(provider)` e `isConfigured()` |
 | `AiProviderUnavailableError` | `provider`, `reason` (`http`, `transport`, `timeout` ou `empty`), `status` e `cause` |
+| `EmbeddingProvider` | porta de `embed(text)` implementada por `EmbeddingFailoverService` |
 
 - O adaptador converte `messages` em `SystemMessage`/`HumanMessage`/`AIMessage`, aplica `maxTokens`
   ao `ChatOpenAI` e aborta a chamada em `timeoutMs`; valor `<= 0` desliga o timeout. Timeout e
-  tradução de falha vivem em `provider-runtime.ts` e valem para os dois adaptadores.
+  tradução de falha vivem em `provider-runtime.ts` e valem para os três adaptadores.
 - Transporte, timeout e resposta HTTP não-2xx viram `AiProviderUnavailableError`. A política de
   troca de fornecedor não vive no adaptador: o `AiFailoverService` classifica a falha (§12.1).
 - Resposta `2xx` vazia não vira erro no adaptador: em `complete`, o failover a trata como
-  indisponibilidade (`reason: 'empty'`) e troca de fornecedor; no streaming, o texto vazio segue o
-  fluxo.
-- `decide` usa `AiModelRouter.decide` e emite o log de decisão
-  (`[ai] task=... tier=... model=... reason=...`); o failover delega `decide` ao principal — o tier
-  é uma escolha do OpenAI — e `canEscalate(provider)` ao adaptador que atendeu ou falhou.
+  indisponibilidade (`reason: 'empty'`) e passa ao próximo fornecedor configurado; no streaming, o
+  texto vazio segue o fluxo.
+- `decide` emite o log de decisão (`[ai] task=... tier=... model=... reason=...`). O OpenCode Go usa o
+  `AiModelRouter` apenas para o tier e devolve o seu modelo único; o DeepSeek devolve o modelo único;
+  o OpenAI usa o router para escolher o modelo do tier. O failover delega `decide` ao primeiro
+  fornecedor configurado e `canEscalate(provider)` ao adaptador que atendeu ou falhou.
 - `isConfigured()` responde pela chave de cada adaptador e é o gate de "há IA configurada" usado
   pelo `AiService` e pelo `enrichPlanWithAi`.
-- Embeddings ficam **fora** da porta: `OpenAiProvider.createEmbedding(text)`
-  (`text-embedding-3-small`) é chamado por `AiService.createEmbedding`, e a falha dele não
-  interrompe o fluxo da corrida (§6.3). O alternativo não gera vetor.
-- `AiModule` registra `AiModelRouter`, `OpenAiProvider`, `DeepSeekProvider`,
-  `AiProviderStateService` e `AiFailoverService`, registra a porta como
-  `useExisting: AiFailoverService`, importa `RedisModule` e exporta `AiService` e
-  `AiProviderStateService`.
+- Embeddings passam pela porta `EmbeddingProvider`: o `EmbeddingFailoverService` tenta
+  `OpenCodeGoProvider.createEmbedding(text)` primeiro (base URL do OpenCode Go, modelo
+  `OPENCODE_GO_EMBEDDING_MODEL`, padrão `text-embedding-3-small`) e cai para
+  `OpenAiProvider.createEmbedding(text)` (`text-embedding-3-small`) se o OpenCode Go falhar ou não
+  estiver configurado. O DeepSeek não oferece embedding. A falha dos dois não interrompe o fluxo da
+  corrida (§6.3); o erro vai para log. Trocar `OPENCODE_GO_EMBEDDING_MODEL` exige manter a dimensão
+  compatível com o fallback e com os vetores existentes.
+- `AiModule` registra `AiModelRouter`, `OpenCodeGoProvider`, `DeepSeekProvider`, `OpenAiProvider`,
+  `AiProviderStateService`, `AiFailoverService` e `EmbeddingFailoverService`, registra as portas como
+  `useExisting: AiFailoverService` e `useExisting: EmbeddingFailoverService`, importa `RedisModule` e
+  exporta `AiService` e `AiProviderStateService`.
+
+A F10-T02 (entregue) não cria tarefa, tier, teto de tokens nem timeout novos: amplia o contexto de
+`coach_reply` e `weekly_review` com os Treinos de força (`§11.3`, `§11.9`), ajusta os prompts
+correspondentes e mantém a IA sem gravar nem propor Treino de força (ADR-0002, ADR-0007).
 
 ### 12.1 Roteamento de modelos
 
 `AiModelRouter` (`src/ai/model-router.ts`) escolhe o tier antes da chamada, sem custo adicional de
-classificação. Depois da porta, o router é usado **só pelo adaptador principal** (`OpenAiProvider`):
-o `AiService` não o injeta e fala com a porta.
+classificação. O router é usado pelo `OpenCodeGoProvider` (só para o tier e o log; o modelo é o único
+do adaptador) e pelo `OpenAiProvider`; o `AiService` não o injeta e fala com a porta.
 
 - `OPENAI_MODEL_ROUTING=auto` (padrão): decide por tarefa/complexidade; `cheap` ou `premium` forçam o tier.
 - Nomes: `OPENAI_MODEL_CHEAP` (padrão `gpt-4o-mini`) e `OPENAI_MODEL_PREMIUM` (padrão `gpt-4o`).
@@ -2300,15 +2552,17 @@ o `AiService` não o injeta e fala com a porta.
   - `activity_insight` → premium se houver sinal de saúde ou contexto > 6.000 caracteres; senão cheap;
   - `coach_reply` → premium se houver sinal de saúde, intenção de mudar o plano, contexto > 8.000 caracteres ou histórico > 12 mensagens; senão cheap.
 - Sinais textuais: `PLAN_CHANGE_PATTERN` (mudar, ajustar, trocar, reduzir, ativar etc.) e `HEALTH_SIGNAL_PATTERN` (dor, lesão, sintoma, saúde, alerta etc.), disponíveis como funções exportadas (`hasPlanChangeIntent`, `hasHealthSignal`) além dos métodos da classe; o `AiService` usa as funções para montar `routing`.
-- O adaptador cria o `ChatOpenAI` do tier decidido com `createModel(tier, task, temperature, maxTokens)`; o streaming continua suportado pelo `stream` do modelo.
+- O `OpenAiProvider` cria o `ChatOpenAI` do tier decidido com `createModel(tier, task, temperature, maxTokens)`; o streaming continua suportado pelo `stream` do modelo.
 - Teto por tarefa: `MAX_TOKENS_BY_TASK` é exportado; o `AiService` envia o teto no pedido e o adaptador o aplica ao modelo, sem segunda tabela.
-- Escalonamento: em `invokeParsed`, se o cheap devolver saída que não passa no parser, uma única nova chamada usa o premium (`OPENAI_MODEL_ESCALATION=false` desliga). No streaming, o fallback premium só ocorre se nenhum token foi emitido. O escalonamento existe só no principal: `canEscalate(provider)` responde `false` para o alternativo, que tem um modelo único.
-- Fornecedor: a chamada começa no principal e o `AiFailoverService` troca para o alternativo quando a falha é de transporte, timeout, HTTP `401`, `402`, `403`, `429` ou `5xx`, ou resposta vazia em `complete`. HTTP fora dessa lista e falha de parsing não trocam de fornecedor.
-- Indisponibilidade: depois da falha que troca, o principal fica marcado em `ai:provider:primary:down` por `AI_FAILOVER_COOLDOWN_SECONDS` e as chamadas dentro do prazo vão direto ao alternativo. Vencido o prazo, a chamada seguinte sonda o principal; no sucesso, a marca é apagada e ele volta a atender; na falha, a marca é renovada.
-- Falha dupla: com o alternativo também falhando, a chamada devolve o erro do alternativo, a marca é apagada e a chamada seguinte volta a tentar o principal primeiro. No streaming, a troca só acontece antes do primeiro token; depois dele, o texto parcial é mantido e o fluxo termina como hoje.
-- Configuração: sem `OPENAI_API_KEY`, o alternativo atende desde a primeira chamada e nenhuma marca é gravada; com apenas o principal configurado, ele é tentado mesmo com a marca; com o Redis fora, a marca é ignorada e o principal é tentado a cada chamada.
-- Alternativo: modelo único (`DEEPSEEK_MODEL`, padrão `deepseek-chat`) em `https://api.deepseek.com`, sem tier e com `streamUsage: false` no streaming; a temperatura, o teto e o timeout são os do pedido.
-- Uso: `console.info('[ai] task=... tier=... model=... provider=... usage=...')` quando o fornecedor retorna `usage_metadata`; a linha de decisão continua sendo a do roteador do principal.
+- Escalonamento: em `invokeParsed`, se o cheap devolver saída que não passa no parser, uma única nova chamada usa o premium (`OPENAI_MODEL_ESCALATION=false` desliga). No streaming, o fallback premium só ocorre se nenhum token foi emitido. O escalonamento existe só quando o OpenAI atende (`canEscalate` verdadeiro para `openai`): o OpenCode Go e o DeepSeek têm modelo único e respondem `false`.
+- Fornecedor: a chamada começa no primeiro fornecedor configurado da cadeia `OpenCode Go → DeepSeek → OpenAI` e passa para o próximo quando a falha é de transporte, timeout, HTTP `401`, `402`, `403`, `429` ou `5xx`, ou resposta vazia em `complete` havendo outro fornecedor configurado. HTTP fora dessa lista e falha de parsing não trocam de fornecedor. No streaming, a troca só acontece antes do primeiro token.
+- Indisponibilidade: depois da falha do principal (OpenCode Go) que troca, ele fica marcado em `ai:provider:primary:down` por `AI_FAILOVER_COOLDOWN_SECONDS` e as chamadas dentro do prazo começam pelo DeepSeek; se o DeepSeek também falhar, tentam o OpenAI. Vencido o prazo, a chamada seguinte sonda o OpenCode Go; no sucesso, a marca é apagada e ele volta a atender; na falha, a marca é renovada.
+- Falha de toda a cadeia: com todos os fornecedores falhando, a chamada devolve o último erro que o fluxo já trata, a marca do principal é apagada e a chamada seguinte volta a tentar o principal primeiro. No streaming, depois do primeiro token de um fornecedor o texto parcial é mantido e o fluxo termina como hoje, sem trocar.
+- Configuração: sem `OPENCODE_GO_API_KEY`, o DeepSeek atende desde a primeira chamada e nenhuma marca é gravada; sem DeepSeek, o OpenAI assume; com apenas o principal configurado, ele é tentado mesmo com a marca; com o Redis fora, a marca é ignorada e o principal é tentado a cada chamada.
+- OpenCode Go (principal): modelo único configurável (`OPENCODE_GO_MODEL`, padrão `deepseek-v4.1-flash`) em `https://opencode.ai/inference/go/openai/v1`, sem tier, sem escalonamento e com `streamUsage: false` no streaming; a temperatura, o teto e o timeout são os do pedido. A chave é do workspace com assinatura Go e os modelos DeepSeek exigem a região Global habilitada no Console do OpenCode.
+- DeepSeek (segundo): modelo único (`DEEPSEEK_MODEL`, padrão `deepseek-chat`) em `https://api.deepseek.com`, sem tier, sem escalonamento e com `streamUsage: false` no streaming.
+- OpenAI (último): roteamento cheap/premium do `AiModelRouter`; só é tentado quando os anteriores não estão configurados ou falham dentro da política de troca.
+- Uso: `console.info('[ai] task=... tier=... model=... provider=... usage=...')` quando o fornecedor retorna `usage_metadata`; o `provider` é `opencode-go`, `deepseek` ou `openai`.
 
 ### 12.2 Onde o custo é consumido
 
@@ -2323,7 +2577,7 @@ o `AiService` não o injeta e fala com a porta.
 | Pareamento de atividade | Quando o score heurístico é ambíguo | 1 classificação cheap (às vezes premium por escalonamento) |
 
 - O histórico do chat é limitado a 20 mensagens, mas o contexto inclui perfil, metas, 3 planos futuros e 10 atividades recentes.
-- Cada chamada da tabela começa pelo principal e pode ser atendida pelo alternativo quando o principal está marcado indisponível: o custo muda de fornecedor, não o fluxo. O embedding continua só no principal, então uma corrida sem OpenAI não ganha vetor e o fluxo segue (§6.3).
+- Cada chamada da tabela começa no OpenCode Go e pode ser atendida pelo DeepSeek ou, em última instância, pelo OpenAI quando os anteriores falham: o custo muda de fornecedor, não o fluxo. O embedding segue a mesma cadeia (OpenCode Go primeiro, OpenAI de fallback com o mesmo modelo), então só uma corrida sem nenhum dos dois fica sem vetor; o fluxo segue (§6.3).
 - Não há orçamento por usuário nem cache de respostas do chat; insights e embeddings já são persistidos e reaproveitados.
 - O resync evita regenerar insight quando o registro está `completed`.
 - O balanço semanal não tem cron: o custo é pago na primeira leitura elegível de cada semana do
@@ -2406,9 +2660,10 @@ cria limite novo.
 
 `GET /health/policy?distanceKm=` retorna idade, FC prevista, ajuste de plano, regras de distância, avaliação da distância informada, recomendação de check-up e disclaimer.
 
-**F08-T04 (planejado):** abaixo de 12 anos a Sessão de benchmark não é criada e o Plano conservador é
-gerado direto sem os Melhores tempos recentes; entre 12 e 13 anos a composição reduzida de 4,5 km da
-`§8.15` vale antes do Plano (`§8.17`).
+**F08-T04 (entregue):** abaixo de 12 anos a Sessão de benchmark não é criada e o Plano conservador é
+gerado direto pelo `fallbackPacesForLevel` do nível com a política de idade, ignorando Melhores
+tempos recentes e Benchmark verificado (`conservativeBase`); entre 12 e 13 anos a composição reduzida
+de 4,5 km da `§8.15` vale no plano pendente antes do Plano (`§8.17`).
 
 ---
 
@@ -2430,7 +2685,7 @@ gerado direto sem os Melhores tempos recentes; entre 12 e 13 anos a composição
 A janela usa `start_date` (instante UTC) comparado aos limites locais do servidor; `start_date_local`
 não é usado porque é o horário local do Strava e a sincronização de login não o grava de forma
 confiável. Uma corrida exatamente no limite superior pertence à semana seguinte, porque o limite é
-exclusivo.
+exclusivo. Não considera Treinos de força (ADR-0007; F10).
 
 ---
 
@@ -2477,7 +2732,7 @@ Arquivo: `src/achievements/achievement-rules.ts`.
 | `strava:events` | fila de eventos | sem TTL |
 | `strava:events:failed` | eventos que falharam | sem TTL |
 | `strava:evt:<...>` | deduplicação de webhook | 1 h |
-| `ai:provider:primary:down` | instante (ms) de expiração da indisponibilidade do fornecedor principal | `AI_FAILOVER_COOLDOWN_SECONDS` |
+| `ai:provider:primary:down` | instante (ms) de expiração da indisponibilidade do fornecedor principal (OpenCode Go) | `AI_FAILOVER_COOLDOWN_SECONDS` |
 | `ai:provider:notice:<userId>` | identificador do episódio (o instante de expiração de `ai:provider:primary:down`) em que o aviso único do chat já foi mostrado | 7 dias; apagada quando o principal atende |
 | `ai:plan-review:attempt:<planId>` | instante da tentativa de backfill da anotação do plano | 60 s |
 | `weekly-review:attempt:<planId>` | instante da tentativa de geração do balanço semanal | 60 s |
@@ -2487,7 +2742,7 @@ Arquivo: `src/achievements/achievement-rules.ts`.
 
 `RedisService` expõe `set`, `get`, `del`, `setNx`, `lpush`, `rpop` e `llen`.
 
-`AiProviderStateService` agrupa as chaves `ai:*` do estado do fornecedor. Toda leitura e escrita tolera Redis fora: a marca é ignorada e o principal volta a ser tentado a cada chamada, porque indisponibilidade de cache não pode derrubar a IA. A chave de aviso é consumida pelo `CoachService` quando a resposta do chat vem do alternativo e apagada quando o principal atende; com o Redis fora, o aviso é omitido em vez de arriscar repetição. A chave de tentativa do backfill é gravada pelo `TrainingPlansService` com `setNx` antes de disparar a revisão; com o Redis fora, a tentativa é liberada, porque perder o cache no máximo repete um backfill. A chave `weekly-review:attempt` é gravada pelo `WeeklyReviewsService` com a mesma tolerância: sem Redis, duas leituras próximas podem disparar duas gerações, sem corromper a linha única do plano. A mesma chave separa as tentativas de uma revisão `failed`: o service só volta a marcar `pending` depois de 60 s, e uma nova tentativa dentro da janela é ignorada. A chave `health-guidance:follow-up` (F06) é gravada pelo `HealthGuidanceService` com `setNx` antes de gravar a pergunta; sem Redis, a corrida é possível, mas `followUpAskedAt` e `followUpMessageId` ainda impedem a duplicidade no banco. A chave `plan-calibration:attempt` (F07-T05) é gravada pelo `TrainingPlansService` com `setNx` antes de gerar/atualizar/finalizar ou do `retry` e liberada ao fim da tentativa; com a trava ocupada a leitura devolve a visão atual sem gerar; sem Redis, duas leituras próximas podem gerar em paralelo, sem corromper a linha única do plano. A chave `plan-cycle:attempt` foi entregue na F08-T01 para o início do ciclo e reutilizada na F08-T02 para a geração do Plano pós-benchmark e o `retry` de `plan_failed`: o `TrainingPlansService` grava com `setNx` (TTL 60 s), libera em `finally` somente quando a adquiriu, tolera Redis fora e, com a trava ocupada, devolve o estado atual da Meta sem gerar (no retry, `200` com a Meta no estado atual, sem erro de regra; o pareamento manual devolve a sessão concluída). A checagem de estado (Meta ainda `pending_benchmark`/`plan_failed`) evita duplicação sequencial, mas não a concorrente. Na F08-T03 (entregue), o início de ciclo por edição/regeneração e o retry de `benchmark_failed` usam a mesma chave e comportamento (com a trava ocupada, o retry devolve `200` com a Meta no estado atual; a geração por `POST /training-plans/regenerate` ainda responde `{ regenerated: true }` sem marcar/criar).
+`AiProviderStateService` agrupa as chaves `ai:*` do estado do fornecedor. Toda leitura e escrita tolera Redis fora: a marca é ignorada e o principal volta a ser tentado a cada chamada, porque indisponibilidade de cache não pode derrubar a IA. A chave de aviso é consumida pelo `CoachService` quando a resposta do chat vem de um fornecedor que não o principal (DeepSeek ou OpenAI) e apagada quando o principal atende; com o Redis fora, o aviso é omitido em vez de arriscar repetição. A chave de tentativa do backfill é gravada pelo `TrainingPlansService` com `setNx` antes de disparar a revisão; com o Redis fora, a tentativa é liberada, porque perder o cache no máximo repete um backfill. A chave `weekly-review:attempt` é gravada pelo `WeeklyReviewsService` com a mesma tolerância: sem Redis, duas leituras próximas podem disparar duas gerações, sem corromper a linha única do plano. A mesma chave separa as tentativas de uma revisão `failed`: o service só volta a marcar `pending` depois de 60 s, e uma nova tentativa dentro da janela é ignorada. A chave `health-guidance:follow-up` (F06) é gravada pelo `HealthGuidanceService` com `setNx` antes de gravar a pergunta; sem Redis, a corrida é possível, mas `followUpAskedAt` e `followUpMessageId` ainda impedem a duplicidade no banco. A chave `plan-calibration:attempt` (F07-T05) é gravada pelo `TrainingPlansService` com `setNx` antes de gerar/atualizar/finalizar ou do `retry` e liberada ao fim da tentativa; com a trava ocupada a leitura devolve a visão atual sem gerar; sem Redis, duas leituras próximas podem gerar em paralelo, sem corromper a linha única do plano. A chave `plan-cycle:attempt` foi entregue na F08-T01 para o início do ciclo e reutilizada na F08-T02 para a geração do Plano pós-benchmark e o `retry` de `plan_failed`: o `TrainingPlansService` grava com `setNx` (TTL 60 s), libera em `finally` somente quando a adquiriu, tolera Redis fora e, com a trava ocupada, devolve o estado atual da Meta sem gerar (no retry, `200` com a Meta no estado atual, sem erro de regra; o pareamento manual devolve a sessão concluída). A checagem de estado (Meta ainda `pending_benchmark`/`plan_failed`) evita duplicação sequencial, mas não a concorrente. Na F08-T03 (entregue), o início de ciclo por edição/regeneração e o retry de `benchmark_failed` usam a mesma chave e comportamento (com a trava ocupada, o retry devolve `200` com a Meta no estado atual; a geração por `POST /training-plans/regenerate` ainda responde `{ regenerated: true }` sem marcar/criar).
 
 ---
 
@@ -2503,6 +2758,13 @@ Arquivo: `src/achievements/achievement-rules.ts`.
   - Sidebar fixa + `<main>` com scroll e folga inferior (`pb-24`); o `CoachUpdatesProvider` fica
     dentro do `AuthGuard` e monta o `CoachShortcut` (F09) após o `<main>`, fora de `/coach/chat`.
 - Todas as páginas autenticadas são client components com `useEffect`.
+- Na F10-T03 (entregue), `(authenticated)/strength-workouts/page.tsx` (lista e estado vazio),
+  `strength-workouts/new/page.tsx` (criação) e `strength-workouts/[id]/page.tsx` (detalhe, edição,
+  histórico, conclusão, cópia e exclusão) seguem o `§19.3` e ficam acessíveis sem Plano vigente; o
+  item "Treinos de força" entra na sidebar (`components/sidebar.tsx`) para `/strength-workouts`.
+- `(authenticated)/training-plan/page.tsx` (F10-T04, planejado) carrega `getStrengthWorkouts()` e exibe
+  no dia do Plano, ao lado da Sessão (inclusive `rest`), o Treino de força daquela data com a ação
+  "Ver treino" quando existe.
 
 ### 17.2 Autenticação no frontend
 
@@ -2530,7 +2792,7 @@ Arquivo: `src/achievements/achievement-rules.ts`.
 
 Módulos por domínio:
 
-- `activities.ts`, `training.ts`, `insights.ts`, `coach.ts`, `achievements.ts`, `analytics.ts`, `goals.ts`, `health.ts`, `health-guidance.ts`, `users.ts`, `auth.ts`, `weekly-reviews.ts`, `calibrations.ts` (F07-T05), `coach-updates.ts` (F09).
+- `activities.ts`, `training.ts`, `insights.ts`, `coach.ts`, `achievements.ts`, `analytics.ts`, `goals.ts`, `health.ts`, `health-guidance.ts`, `users.ts`, `auth.ts`, `weekly-reviews.ts`, `calibrations.ts` (F07-T05), `coach-updates.ts` (F09), `strength-workouts.ts` (F10-T03, entregue).
 - Muitos métodos capturam erro e retornam `null`/`[]` para simplificar estados de página.
 - `training.ts`: `updateSession`, `applySessionChange` e `applySessionsBatch` devolvem `{ ok, status?, code?, message? }`, com a mensagem do servidor quando o corpo do erro traz `code` (erro de regra); o fallback por status vale quando o corpo não é JSON ou não traz `code`. `getAllPlansResult` devolve `{ plans, error }` para a página do plano distinguir falha de lista vazia; `getAllPlans` continua devolvendo só a lista.
 - `weekly-reviews.ts`: `getWeeklyReview`, `getLatestWeeklyReview`, `generateWeeklyReview` e `decideWeeklyReviewProposal`; `getLatestWeeklyReview` devolve a revisão mais recente e o estado da semana atual para o dashboard, e a decisão devolve a visão atualizada ou `{ ok, status?, code?, message? }`, com a mensagem do servidor para `PROPOSAL_NOT_FOUND`, `PROPOSAL_DECIDED` e `404`.
@@ -2542,6 +2804,7 @@ Módulos por domínio:
 - F08-T01 (entregue): `goals.ts` troca `threeKmTime` por `benchmarkDate?` em `GoalSavePayload`, faz `assessGoal`/`createGoal`/`updateGoal` devolverem `{ ok, goal?/assessment?, code?, message? }` com a mensagem do servidor em pt-BR, expõe `findCurrentGoal` (primeira Meta não `superseded`) e mantém o helper de erro; `types.ts` ganha `GoalStatus`, `benchmarkDate`/`benchmarkBeforePlan`/`status` em `Goal` (mantendo o Benchmark legado) e `kind`/`supersededAt` em `TrainingPlan`.
 - F08-T02 (entregue): `goals.ts` ganha `retryGoal(goalId)` chamando `POST /goals/:id/retry` e propagando `{ ok, goal?, code?, message? }`; `training.ts` `linkSessionActivity` devolve `SessionLinkResult` (`{ ok, session?, status?, code?, message? }`, com a mensagem do servidor para erro de regra como `ACTIVITY_BEFORE_BENCHMARK`); `types.ts` adiciona `TrainingPlan.createdAt`.
 - F08-T03 (entregue): `training.ts` `regeneratePlan(benchmarkDate)` envia `{ benchmarkDate }` no corpo de `POST /training-plans/regenerate` e devolve `RegeneratePlanResult` (`{ ok, regenerated?, weeks?, reason?, code?, message? }`) com a mensagem do servidor em pt-BR para `INVALID_BENCHMARK_DATE`/erros de regra; `retryGoal` passa a atender também `benchmark_failed`.
+- F10-T03 (entregue): `strength-workouts.ts` expõe `getStrengthWorkouts`, `getStrengthWorkoutByDate(date)`, `getStrengthWorkout(id)`, `createStrengthWorkout(payload)`, `updateStrengthWorkout(id, payload)`, `deleteStrengthWorkout(id)`, `completeStrengthWorkout(id)`, `uncompleteStrengthWorkout(id)` e `copyStrengthWorkout(id, date)`, usando `api.get/post/put/del`. As leituras propagam `ApiError` para a página distinguir vazio/`null` de falha; as mutações devolvem `{ ok, workout?, code?, message?, workoutId? }`, com a mensagem do servidor em pt-BR quando há `code` e fallback por código/status (`400`, `404` e falha de rede). `client.ts` preserva `workoutId` do corpo JSON do erro em `ApiError` e trata resposta `200` sem corpo como `null` (caso de `GET /strength-workouts/by-date` sem treino). `types.ts` ganha `StrengthWorkout`, `StrengthWorkoutExercise`, `StrengthWorkoutHistoryEntry`, `StrengthWorkoutDetail`, `StrengthWorkoutSavePayload`, `StrengthWorkoutExercisePayload`, `StrengthWorkoutUpdatePayload` e `StrengthWorkoutMutationResult`; a validação local pt-BR e a conversão de rascunho em payload ficam em `src/lib/strength-workout-form.ts`.
 
 ### 17.4 Chat do coach
 
@@ -2586,16 +2849,23 @@ Componentes em `src/components/ui`:
 
 - `button`, `performance-card`, `data-display`, `stat-item`, `metric-chip`, `progress-bar`, `alert-dialog`, `insight-sections`, `health-alerts`, `orientation-alert`, `return-session-card`, `weekly-review-card`, `proposal-card`, `calibration-card` (F07-T05), `coach-shortcut` (F09), `body-measurements-card` (F13-T03, entregue).
 - `calibration-card` (F07-T05/T06): cartão da Calibração do plano na semana 1 e no dashboard, que busca a visão e trata carregamento/erro em pt-BR; estados `not_enough_evidence` (texto fixo do PRD e o que falta de `missingEvidence`), `failed` (erro em pt-BR + "Tentar novamente"), proposta (`summary`, diff de paces/semanas/sessões), ações "Calibrar plano" (com confirmação no cartão; envia `applied`, desabilita durante o envio, exibe o erro do servidor em pt-BR e chama `onApplied` no sucesso) e "Rejeitar" com campo de motivo opcional, e estados `applied`/`rejected` com a decisão registrada; não renderiza em `no_plan`/`not_started`.
-- `weekly-review-card`: cartão do balanço na semana expandida do plano, com métricas, leitura, conquista, a nota de atividade atrasada, as propostas das semanas seguintes com aplicar/rejeitar e o histórico de decisões, além dos estados de carregamento, `waiting_anchor`, `pending`, `partial`, `final` e `failed`, com as ações de pedir o balanço, atualizar e tentar de novo; consulta uma semana por vez e volta a consultar enquanto o estado for `pending`.
+- `weekly-review-card`: cartão do balanço na semana expandida do plano, com métricas, leitura, conquista, a nota de atividade atrasada, as propostas das semanas seguintes com aplicar/rejeitar e o histórico de decisões, além dos estados de carregamento, `waiting_anchor`, `pending`, `partial`, `final` e `failed`, com as ações de pedir o balanço, atualizar e tentar de novo; consulta uma semana por vez e volta a consultar enquanto o estado for `pending`. Na F10-T04 (planejado), o rótulo da métrica de aderência deixa de ser "Sessões" e passa a ser "Aderência", porque o valor `completedSessions / plannedSessions` passa a somar Sessões e Treinos de força.
 - `proposal-card`: diff de uma proposta (`before` e `changes`), motivo, estados `applied`, `discarded`, `rejected` e `error`; recebe só os campos de exibição, `kind` e callbacks, e o motivo opcional de rejeição aparece quando a tela habilita. Na F06, o chat usa o card para as propostas do relato, com aplicar/rejeitar persistidos e a rejeição exibindo o motivo do atleta (ou o da proposta, quando ele não escreveu). Em `return_session` (T04), também mostra o dia do descanso, a cópia de que o descanso vira sessão de retorno, o diff de tipo/distância/pace e as notas; em `progression_freeze` (T06), mostra o título do congelamento, a cópia de que as duas semanas seguintes ficam limitadas ao volume da semana do relato sem apagar sessões, uma linha por semana com `weekStart` em pt-BR e o volume antes `→` depois já com os pisos, e o motivo, com os mesmos estados e ações.
 - `orientation-alert` (F06): cartão estático do alerta de orientação, com a ação para abrir o relato no coach; usado na sessão do plano e no detalhe da atividade.
 - `return-session-card` (F06): pergunta fixa no ponto da sessão de retorno concluída, com o texto recebido em `question` e o link para `/coach/chat?conversationId=<conversationId>`.
 - `coach-shortcut` (F09): avatar flutuante fixo no canto inferior direito das páginas autenticadas (exceto `/coach/chat`), com o avatar do coach, link para `/coach/chat`, rótulo "Falar com o coach" (`aria-label`/`title`) e indicador único de novidade sem contagem ("O coach tem uma novidade para você.") como ponto `primary` com texto acessível e `title`; usa tokens `surface*`/`primary*` e o `<main>` ganha folga inferior (`pb-24`) para o conteúdo poder rolar acima do avatar. Erro na verificação ou ausência de novidade mantém o avatar sem indicador e sem bloquear a página.
 - `body-measurements-card` (F13-T03, entregue): área **Medidas corporais** reutilizável montada em `/profile`; busca a visão em `useEffect` com flag `active`, isola carregamento/erro (com "Tentar novamente") do restante do Perfil e usa tokens `surface*`/`on-surface*`/`primary*`, `PerformanceCard`, `Button` e `alert-dialog`. Sem consentimento mostra "Você ainda não aceitou o uso das suas medidas corporais." e a ação de aceitar, sem formulário; com consentimento e sem registros mostra "Você ainda não tem medidas corporais registradas." junto do formulário por data (`type="date"`, máximo hoje, seis campos com os rótulos e unidades do PRD; escolher data registrada carrega os valores para edição e editar na linha do histórico abre a data no formulário; salvar envia o conjunto completo, vazio = `null`), do último valor de cada medida com unidade e do histórico por data decrescente com ações de editar e excluir. "Excluir registro" e "Revogar consentimento" abrem `alert-dialog` com os textos de referência do PRD e só chamam a API após confirmar; cancelar não altera nada. Sucesso gera feedback em pt-BR e falha ao salvar mantém os valores digitados e exibe a mensagem do servidor (ou fallback fixo); falha ao excluir/revogar mantém a visão atual e permite nova tentativa. Não guarda medidas em cache persistente nem em estado global.
 
+Na F10-T03 (entregue), as telas de Treino de força não introduzem componente novo em `ui` nem
+token novo: reutilizam `Header`, `PerformanceCard`, `DataDisplay`, `Button`, `AlertDialog`,
+`StatItem`, tokens `surface*`/`on-surface*`/`primary*`/`error*` e os helpers de `lib/format.ts`
+(`parseDateInput`, `formatDateInput`, `formatLocalDateLabel`). A criação e a edição do detalhe
+compartilham o editor local `components/strength-workout-exercises-editor.tsx`. O bloco compacto do
+treino no dia do Plano pode viver na própria página do Plano (F10-T04, planejado).
+
 Constantes visuais:
 
-- `training-display.ts`: `typeColors`, `typeLabels`, `typeIcons`, `DAY_ORDER`; inclui `benchmark` com rótulo "Sessão de benchmark".
+- `training-display.ts`: `typeColors`, `typeLabels`, `typeIcons`, `DAY_ORDER`; inclui `benchmark` com rótulo exibido "Teste de 3 km" (F16-T02, entregue), propagado a Plano, Dashboard, Balanço e demais telas que o reutilizam.
 - `achievement-display.ts`: categorias, badges, progresso.
 - `format.ts`: pace, tempo, distância, datas e números em pt-BR; `formatCalendarDate` (F13-T03, entregue) formata `YYYY-MM-DD` como data de calendário local, sem deslocar o dia em fusos negativos.
 
@@ -2604,7 +2874,10 @@ Constantes visuais:
 | Página | Fontes de dados |
 | --- | --- |
 | Dashboard | `getActivities`, `getTrainingPlan`, `getPlanByWeek`, `getWeeklyStats`, `getHealthOverview`, `getLatestWeeklyReview`. |
-| Plano | `getAllPlans`, `getGoals` (F08-T01), `retryGoal` (F08-T02), `regeneratePlan`, `updateSession`, `linkSessionActivity`, `getHealthPolicy`, `getWeeklyReview`, `generateWeeklyReview`, `decideWeeklyReviewProposal`, `applySessionChange`, `getActiveGuidanceReport` (F06), `getCurrentCalibration`, `retryCalibration`, `decideCalibration` (F07-T05). |
+| Plano | `getAllPlans`, `getGoals` (F08-T01), `retryGoal` (F08-T02), `regeneratePlan`, `updateSession`, `linkSessionActivity`, `getHealthPolicy`, `getWeeklyReview`, `generateWeeklyReview`, `decideWeeklyReviewProposal`, `applySessionChange`, `getActiveGuidanceReport` (F06), `getCurrentCalibration`, `retryCalibration`, `decideCalibration` (F07-T05), `getStrengthWorkouts` (F10-T04, planejado). |
+| Treinos de força (F10-T03, entregue) | `getStrengthWorkouts`. |
+| Novo treino de força (F10-T03, entregue) | `getStrengthWorkoutByDate`, `createStrengthWorkout`. |
+| Detalhe do treino de força (F10-T03, entregue) | `getStrengthWorkout`, `updateStrengthWorkout`, `completeStrengthWorkout`, `uncompleteStrengthWorkout`, `copyStrengthWorkout`, `deleteStrengthWorkout`. |
 | Atividades | `getActivitiesPaginated`, `getActivityYears`. |
 | Detalhe | `getActivity`, `getActivityInsight`, `generateActivityInsight`, `getHealthOverview`. |
 | Análises | `getAllActivities` (apenas elevação total); gráficos usam constantes estáticas. |
@@ -2665,7 +2938,7 @@ marca em uma única chamada os itens retornados com `content` não nulo. O `mark
 `markCoachUpdatesSeen` sem novo `GET`, é estável (`useCallback`) e captura a falha sem bloquear a
 tela; falha ao consultar oculta o indicador e mantém o avatar navegável.
 
-**F08-T01/T02/T03 (entregues; T04 planejada):** a página `/goal` removeu o campo e os estados de tempo de
+**F08-T01/T02/T03/T04 (entregues):** a página `/goal` removeu o campo e os estados de tempo de
 3 km declarado e incluiu o dia da Sessão de benchmark (`benchmarkDate`, `type="date"`, mínimo hoje e
 máximo o dia anterior à data alvo), com validação em pt-BR antes de avaliar/salvar, campo opcional
 abaixo de 12 anos quando a política de idade já foi carregada, envio em `assessGoal`, `createGoal` e
@@ -2695,7 +2968,85 @@ Sessão de benchmark agora. Sua Meta está salva; tente novamente." com "Tentar 
 `retryGoal` e recarregando Meta e planos (inclusive quando o retry mantém `benchmark_failed`). A
 validação/parse de datas de entrada fica em `lib/format.ts` (`parseDateInput`,
 `formatDateInput`, `shiftDateInput`, `validateBenchmarkDateInput`), reutilizada por `/goal` e
-`/training-plan`. Nenhuma página, componente ou item de sidebar novo.
+`/training-plan`. Na F08-T04 (entregue), abaixo de 12 anos `/goal` não exige nem envia
+`benchmarkDate` (validação local liberada quando a política já carregou), troca a ajuda e o resumo
+pela base conservadora sem prometer a Sessão de benchmark e a Meta salva não exibe Benchmark
+verificado; o diálogo "Regerar plano" de `/training-plan` também deixa o dia opcional/ignorado
+abaixo de 12 anos (`regeneratePlan(undefined)`), a sessão pendente de 12–13 aparece com 4,5 km e
+"Sem pace prescrito", e o cartão da Calibração usa o texto ajustado quando
+`missingEvidence.benchmarkCompleted` é verdadeiro (plano novo), mantendo o texto legado quando falso.
+Nenhuma página, componente ou item de sidebar novo para F08.
+
+**F10-T03 (entregue):** a área **Treinos de força** (`/strength-workouts`) tem carregamento, vazio com
+"Você ainda não tem treinos de força.", erro com tentar novamente e lista por data com nome,
+situação (feito/planejado), quantidade de exercícios e "Ver treino"; funciona sem Meta ou Plano
+vigente. Criar (`/strength-workouts/new`) pede data (passada, hoje ou futura), nome e pelo menos um
+exercício com nome, séries, repetições e carga em kg, validando os mesmos critérios do backend em
+pt-BR; escolher uma data que já tem treino (via `getStrengthWorkoutByDate` ao mudar o campo ou ao
+receber `STRENGTH_WORKOUT_DATE_TAKEN` com `workoutId`) leva ao treino existente sem criar outro; o
+erro preserva os campos preenchidos e permite tentar de novo. O detalhe
+(`/strength-workouts/[id]`) mostra nome, data, situação e exercícios, com "Últimos registros" (até
+três, vazio em pt-BR), edição de nome e exercícios antes ou depois de concluído (botão desabilitado
+ou validação local impede remover todos), "Marcar como feito"/"Desfazer conclusão", diálogo
+"Copiar para outra data" (data de destino ocupada leva ao treino existente), "Excluir treino de
+força" com confirmação "Excluir este treino de força? Ele sai do dia do Plano, da Aderência semanal
+e do histórico dos exercícios." e erro de salvar exibido em pt-BR mantendo o formulário. A validação
+local pt-BR fica em `src/lib/strength-workout-form.ts` e é compartilhada pela criação e pela edição;
+a lista e o detalhe formatam datas locais por `formatLocalDateLabel` de `lib/format.ts`, e criação
+e edição compartilham o editor local `components/strength-workout-exercises-editor.tsx`. No Plano
+(F10-T04, planejado), o dia cuja data tem Treino de força (calculada pelo `weekStart` + `dayOrder`,
+inclusive `rest`) mostra o treino ao lado da Sessão com "Ver treino" para o detalhe; falha ao
+carregar os Treinos de força mostra aviso não bloqueante com tentar novamente e não impede o Plano
+de corrida de carregar. O Dashboard, Analytics, Próximo treino, Volume planejado e alertas não
+mudam.
+
+**F16-T01 (entregue) — Linguagem de teste de 3 km em `/goal` e na Avaliação:** os textos exibidos
+ao atleta nessa fatia usam "teste de 3 km" no lugar de "Sessão de benchmark" e "Benchmark de 3 km";
+termos canônicos permanecem em documentos, código, contrato de API e identificadores, e a exceção
+de texto exibido fica registrada aqui sem mudar o `GLOSSARY.md`. Em `/goal`: label "Dia do teste de
+3 km" com asterisco a partir de 12 anos e opcional abaixo disso; explicação de referência do PRD §5
+(aquecimento, 3 km fortes, desaquecimento, tempo define os paces do Plano e Plano gerado depois de
+concluir e enviar a corrida); abaixo de 12 anos a ajuda e o resumo mantêm a mensagem de base
+conservadora direta; resumo com "Teste de 3 km" na data e "O teste de 3 km será criado antes do
+Plano"; botão de criação "Salvar Meta" (edição mantém "Salvar Alterações"); as três mensagens de
+`validateBenchmarkDateInput` em `lib/format.ts` e a mensagem de `INVALID_BENCHMARK_DATE` no backend
+citam "teste de 3 km" sem mudar regra nem código; a Avaliação do coach mantém verificações e
+escolhas e usa "Teste de 3 km verificado"/"Teste de 3 km declarado" nos rótulos de evidência (e
+"Teste de 3 km verificado" na origem `benchmark` dos Melhores tempos recentes); com o coach
+indisponível, o resumo de fallback e o aviso dizem que as verificações foram aplicadas, que a Meta
+pode ser salva normalmente e que o Plano só será gerado depois do teste de 3 km, com variante abaixo
+de 12 anos que avisa que a idade não permite o teste e que o Plano conservador será gerado direto,
+mantendo "Tentar novamente" e o salvamento. `GoalsService.assess` escolhe o resumo de fallback pela
+idade do perfil (`GOAL_ASSESSMENT_FALLBACK_SUMMARY` ou
+`GOAL_ASSESSMENT_FALLBACK_SUMMARY_UNDER_12`). A Meta salva em `/goal` exibe "Teste de 3 km" na data
+e no resultado ("verificado em <data>"/"declarado"), o aviso de espera de referência do PRD §5, a
+orientação de repetição de referência do PRD §5 e, abaixo de 12 anos com `benchmarkBeforePlan`
+verdadeiro e `status = active`, o aviso de base conservadora no cartão "Detalhes da Meta" lido de
+`getHealthPolicy(goal.targetDistance / 1000)` (oculto enquanto carrega, em falha, com idade nula,
+em Meta legada ou em `plan_failed`, sem erro novo). Nenhuma rota, contrato, regra de negócio, estado
+ou componente novo.
+
+**F16-T02 (entregue) — Linguagem de teste de 3 km em `/training-plan` e textos compartilhados:** a
+nota de repetição (`BENCHMARK_RETRY_NOTE`) usa a redação de referência do PRD §5 ("Não encontrei o
+trecho de 3 km na sua corrida. Registre a volta de 3 km e repita o teste de 3 km para eu gerar seu
+Plano.") e o pareamento só grava/remove a constante, sem regra nova. Em `/training-plan`: a espera
+mostra "Plano aguardando o teste de 3 km" e "Seu Plano será gerado depois que você concluir o teste
+de 3 km e enviar essa corrida."; `benchmark_failed` mostra "Erro ao gerar seu teste de 3 km" e "Não
+consegui gerar seu teste de 3 km agora. Sua Meta está salva; tente novamente."; `plan_failed` mantém
+título e mensagem; o fallback do retry no cliente segue a mesma linguagem e "Tentar novamente"
+continua chamando `retryGoal`. O diálogo "Regerar plano" usa o label "Dia do teste de 3 km", a
+descrição do novo ciclo aguardando o teste de 3 km no dia escolhido e a mesma explicação do campo de
+`/goal`; abaixo de 12 anos o dia segue opcional/ignorado, o texto fala do Plano conservador direto
+e a ajuda usa a exceção de idade; a validação local reutiliza `validateBenchmarkDateInput` de
+`lib/format.ts`. O texto de candidatos vazio diz "Nenhuma corrida feita depois do teste de 3 km para
+vincular." e a elegibilidade de `activityCandidates` não muda. O cartão de Calibração legado mostra
+"Falta concluir o teste de 3 km ou pelo menos duas sessões do plano..." e "Teste de 3 km não
+concluído."; o texto do plano novo (`benchmarkCompleted` verdadeiro) permanece pedindo só as duas
+sessões do plano. O rótulo do tipo `benchmark` em `training-display.ts` é "Teste de 3 km" e propaga
+para Plano, Dashboard, Balanço e demais telas que o reutilizam; na sessão pendente, composição por
+idade, "Sem pace prescrito" e orientação por esforço não mudam. `recent-evidence.spec.ts` e
+`activity-matcher.service.spec.ts` cobrem a redação da nota, sua gravação no vínculo sem trecho e
+sua remoção após o sucesso. Nenhuma rota, contrato, regra de negócio, estado ou componente novo.
 
 Na F13-T03 (entregue), o Perfil monta `body-measurements-card` abaixo da grade existente sem
 alterar os cartões de dados do atleta e política de idade; a área busca a visão em `useEffect` com
@@ -2751,6 +3102,9 @@ corrigir sem pedido explícito.
 - Frontend: não há suíte de testes automatizados no repositório; a F09-T02 e a F13-T03 mantêm a prova de frontend
   por `npx tsc --noEmit` e pelo roteiro manual da spec §8.3 (estados, consentimento, validação,
   edição, exclusão, revogação, erro de salvar, privacidade entre contas, chat e Balanço semanal).
+- Backend: specs unitários por módulo, com destaque para `training-plans`, `coach`, `activity-matcher`, `health`, `achievements`, `adherence`, `activity-features`, `health-guidance`, `weekly-reviews` e `strength-workouts.service.spec.ts` (F10-T01, entregue; repositórios, transação e relógio dublados, sem Postgres/Redis/OpenAI); os casos de contexto do Balanço semanal e do chat foram entregues na F10-T02 e acrescentados aos specs puros existentes (`weekly-review-context.spec.ts`, `weekly-reviews.service.spec.ts`, `coach.service.spec.ts`, além do caso de prompt em `ai.service.spec.ts`), sem banco, Redis, OpenAI ou runner de frontend.
+- Frontend: não há suíte de testes automatizados no repositório; a F09-T02 e a F10-T03 mantêm a prova
+  de frontend por `npx tsc --noEmit` e pelo roteiro manual da spec §8.3.
 
 ### 18.4 Pipelines GitHub Actions
 
@@ -2800,7 +3154,9 @@ corrigir sem pedido explícito.
 6. Criar/atualizar spec quando o comportamento for não trivial.
 
 A F06 segue esta receita nas rotas de Health guidance: leitura por conversa e decisão desde a T03;
-relato ativo e follow-up desde a T05.
+relato ativo e follow-up desde a T05. A F10-T01 (entregue) segue esta receita nas nove rotas de
+`/strength-workouts` (`§8.18`), com DTOs, `AuthSessionService.resolveUserId(req)`, escopo por
+`userId` e registro no HLD §8.
 
 ### 19.2 Nova entidade
 
@@ -2812,7 +3168,9 @@ relato ativo e follow-up desde a T05.
 
 A F06 segue esta receita em `discomfort_reports` (entregue na T01); as colunas de risco e de retorno
 são preenchidas pelas tarefas seguintes. A Calibração (F07-T05) segue a receita em
-`plan_calibrations`, com `planId` único e FK em cascata para `training_plans`.
+`plan_calibrations`, com `planId` único e FK em cascata para `training_plans`. A F10-T01 (entregue)
+segue a receita em `strength_workouts` (UUID v7, único `(userId, date)`) e
+`strength_workout_exercises` (FK em cascata para o treino).
 
 ### 19.3 Nova página no frontend
 
@@ -2841,6 +3199,10 @@ O relato de desconforto (F06) também segue: a classificação é uma tarefa pr�
 (`health_guidance`, §12), o prompt e o parser ficam no `AiService`, e nenhuma proposta de sessão é
 escrita pela IA — só o endpoint acionado pelo atleta aplica.
 
+A F10-T03 (entregue) seguiu a receita de página no frontend nas rotas `/strength-workouts`,
+`/strength-workouts/new` e `/strength-workouts/[id]`, com item "Treinos de força" na sidebar; não há
+regra de IA nem endpoint novo nessa receita além dos de `§8.18`.
+
 A F07 segue as quatro receitas: a Avaliação (T02, entregue) cria `POST /goals/assessment`
 (§19.1) e usa a tarefa `goal_assessment` (§19.4) só para o resumo; a Calibração (F07-T05) cria a
 entidade `plan_calibrations` (§19.2) e as rotas autenticadas `GET /training-plans/calibration`,
@@ -2849,6 +3211,10 @@ aplicação transacional (`F07-T06`); a Sessão de benchmark (F07-T03, entregue)
 estende o tipo de sessão e o pareamento sem entidade nova; o `calibration-card` segue o molde de
 componente reutilizável do design system sem página nova (§19.3 para o molde de página, não
 aplicável aqui).
+
+A F10-T02 (entregue) não cria regra de IA nova: amplia o contexto e o prompt de `coach_reply` e
+`weekly_review` com os Treinos de força, sem nova tarefa, tier, teto, proposta ou escrita de treino
+(`§8.18`, `§11.3`, `§11.9`, `§12`).
 
 A F09 entregou no backend as rotas `GET /coach/updates` e `POST /coach/updates/seen` (§19.1) e a
 entidade `coach_update_marks` (§19.2), e no frontend o `coach-shortcut` (§17.5), que segue o molde de
@@ -2877,7 +3243,7 @@ nova é criada.
 - **Dados estáticos em Análises**: os gráficos de distância semanal, ritmo e zonas de FC ainda usam constantes de demonstração.
 - **Embedding sem busca**: o vetor é gerado apenas no `create` manual (`POST /activities`); webhook/resync usam `upsert` com `generateAI = false` e não geram embedding. Não há consulta por similaridade.
 - **Dimensão do vetor**: `1563` na entidade vs `1536` do modelo.
-- **Embedding só no principal**: o fornecedor alternativo não gera vetor; com o principal fora, a corrida não ganha embedding e o fluxo segue. A busca semântica continua fora de escopo.
+- **Embedding com fallback de mesmo modelo**: o OpenCode Go gera o vetor primeiro (`text-embedding-3-small` por padrão) e o OpenAI é o fallback com o mesmo modelo; o DeepSeek não oferece endpoint de embedding. Se os dois falharem, a corrida não ganha embedding e o fluxo segue. Mudar o modelo de embedding exige revisar dimensão e compatibilidade dos vetores; a busca semântica continua fora de escopo.
 - **Sincronização no login**: `UsersService.createOrUpdate` importa todo o histórico; em contas grandes pode demorar.
 - **Worker do webhook**: roda no processo da API; não há garantia de processamento único entre múltiplas instâncias (a fila Redis evita perda, mas não coordena concorrência).
 - **Eventos falhos**: ficam em `strava:events:failed` sem painel/retry automático.
@@ -2918,7 +3284,8 @@ nova é criada.
 - **Avaliação do coach (F07, planejado)**: a prévia não é persistida e o resumo de IA é a única parte opcional; o timeout de 20 s pode adiar a resposta quando o fornecedor está lento, caindo no texto fixo e no plano conservador. Não há orçamento por atleta para essa chamada premium.
 - **Novidade do coach (F09, backend entregue)**: o primeiro acesso bem-sucedido define o baseline, inclusive o que foi gerado enquanto a rota de novidade estava indisponível. `GET /coach/updates` recalcula métricas e versões dos balanços do plano vigente e dos insights concluídos a cada chamada, sem cache, e consulta as atividades da semana por revisão. `POST /coach/updates/seen` marca a versão vigente no servidor: uma geração concorrente entre a tela e a marcação pode marcar como visto um conteúdo que o atleta ainda não viu. A nova entidade/coluna segue sem migration versionada.
 - **Atalho do coach (F09, entregue)**: o indicador só atualiza na montagem/troca de rota/foco/visibilidade e pela resposta de marcar visto, sem polling nem push; conteúdo gerado em background aparece na próxima atualização. Falha ao consultar mantém o indicador oculto e o avatar navegável; falha ao marcar não apaga o conteúdo exibido nem bloqueia a tela.
-- **Benchmark antes do Plano (F08 — T01/T02/T03 entregues; T04 planejada)**: a F08-T01 entregou as colunas `goals.benchmarkDate`/`goals.benchmarkBeforePlan` e `training_plans.kind`/`supersededAt`, os estados do ciclo, a validação do dia (`INVALID_BENCHMARK_DATE`), a criação da Meta em `pending_benchmark`/`benchmark_failed` com o plano pendente de uma única Sessão de benchmark de 6,5 km e `plannedPace = 0`, a leitura filtrada da espera com `findActiveGoal` nulo, `update` aceitando `benchmarkDate` sem `status` e a trava `plan-cycle:attempt:<goalId>` no início do ciclo (tolerante a Redis fora). A F08-T02 entregou o pareamento manual/automático por `plan.createdAt` com `400 ACTIVITY_BEFORE_BENCHMARK`, extração do trecho de 3 km que grava o Benchmark verificado e dispara a geração automática do Plano com a metodologia F07 sem Sessão de benchmark na semana 1, início pela regra de `§8.17`, remoção do pendente, `superseded` de planos/Metas anteriores no sucesso, limpeza transacional de planos parciais e `plan_failed` na falha, retry explícito de `plan_failed` em `POST /goals/:id/retry` (sem cron nem job automático), `plan-cycle:attempt:<goalId>` na geração/retry e no frontend os candidatos por `plan.createdAt`, erro do vínculo e erro/retry de `plan_failed`. A F08-T03 entregou a remarcação do mesmo plano/sessão pendente sem duplicar (edição da Meta e da sessão, com validação do novo dia), o novo ciclo por edição de Meta `active`/`benchmark_failed`/`plan_failed` e por `POST /training-plans/regenerate` com `{ benchmarkDate }` marcando os planos `plan` da mesma Meta com `supersededAt`, a restauração da Meta/Plano anteriores ao excluir a Meta nova em espera, o retry de `benchmark_failed` recriando o único pendente removendo restos sob a mesma trava, a falha `benchmark_failed` sem parcial e o frontend com diálogo de regeneração, erro/retry da Sessão de benchmark e recarga de Meta/planos. Segue planejada para a F08-T04 a exceção abaixo de 12 anos/composição de 4,5 km/Calibração nova. A geração continua sem transação única entre perfil e planos e os nascimentos de ciclo são transacionais para não deixar pendente parcial; planos legados não mudam e não recebem benchmark retroativo. As novas colunas seguem sem migration versionada, dependendo de `synchronize` em desenvolvimento.
+- **Treino de força (F10-T01/T02/T03, backend, contexto e telas entregues)**: o treino tem data local `YYYY-MM-DD` e um por data/atleta (`unique (userId, date)`); não é Sessão nem Atividade e não altera Analytics, Próximo treino, Dashboard, Volume planejado, alertas nem Política de idade. O nome do exercício é livre (catálogo na F11) e séries/repetições/carga são uniformes por exercício. O histórico de "Últimos registros" é derivado (até três treinos concluídos do mesmo atleta com nome exato após trim, excluindo o treino aberto) e usa os valores atuais; editar um concluído atualiza o histórico e excluir remove das consultas. A F10-T01 entregou as tabelas `strength_workouts`/`strength_workout_exercises`, o módulo `strength-workouts`, as nove rotas e o spec `strength-workouts.service.spec.ts`; a F10-T02 entregou a Aderência semanal somando Treinos de força de semanas do Plano vigente (texto `final` mantido, só métricas recalculadas), o contexto/hash do Balanço com `treinosDeForca` (janela local da semana) e o contexto do chat com os treinos de 14 dias atrás a 14 dias à frente (no máximo 29), com os prompts do chat e de `weekly_review` só para comentário em texto, sem criar, alterar ou propor Treino de força e com Propostas restritas a Sessões de corrida. A F10-T03 entregou o client (`strength-workouts.ts`), os tipos, o `workoutId` no `ApiError`, a validação local pt-BR (`strength-workout-form.ts`), o item "Treinos de força" na sidebar e as páginas `/strength-workouts`, `/strength-workouts/new` e `/strength-workouts/[id]`, com prova por `npx tsc --noEmit` e roteiro manual. O bloco no Plano e o rótulo "Aderência" do cartão seguem planejados na tarefa 04. As tabelas novas seguem sem migration versionada e não há limite de 20 porque a unicidade por data limita a janela do chat a 29. O fuso continua sendo o local do servidor e o custo de contexto cresce com os exercícios dentro da janela limitada, sem chamada ou teto novos.
+- **Benchmark antes do Plano (F08 — T01/T02/T03/T04 entregues)**: a F08-T01 entregou as colunas `goals.benchmarkDate`/`goals.benchmarkBeforePlan` e `training_plans.kind`/`supersededAt`, os estados do ciclo, a validação do dia (`INVALID_BENCHMARK_DATE`), a criação da Meta em `pending_benchmark`/`benchmark_failed` com o plano pendente de uma única Sessão de benchmark de 6,5 km e `plannedPace = 0`, a leitura filtrada da espera com `findActiveGoal` nulo, `update` aceitando `benchmarkDate` sem `status` e a trava `plan-cycle:attempt:<goalId>` no início do ciclo (tolerante a Redis fora). A F08-T02 entregou o pareamento manual/automático por `plan.createdAt` com `400 ACTIVITY_BEFORE_BENCHMARK`, extração do trecho de 3 km que grava o Benchmark verificado e dispara a geração automática do Plano com a metodologia F07 sem Sessão de benchmark na semana 1, início pela regra de `§8.17`, remoção do pendente, `superseded` de planos/Metas anteriores no sucesso, limpeza transacional de planos parciais e `plan_failed` na falha, retry explícito de `plan_failed` em `POST /goals/:id/retry` (sem cron nem job automático), `plan-cycle:attempt:<goalId>` na geração/retry e no frontend os candidatos por `plan.createdAt`, erro do vínculo e erro/retry de `plan_failed`. A F08-T03 entregou a remarcação do mesmo plano/sessão pendente sem duplicar (edição da Meta e da sessão, com validação do novo dia), o novo ciclo por edição de Meta `active`/`benchmark_failed`/`plan_failed` e por `POST /training-plans/regenerate` com `{ benchmarkDate }` marcando os planos `plan` da mesma Meta com `supersededAt`, a restauração da Meta/Plano anteriores ao excluir a Meta nova em espera, o retry de `benchmark_failed` recriando o único pendente removendo restos sob a mesma trava, a falha `benchmark_failed` sem parcial e o frontend com diálogo de regeneração, erro/retry da Sessão de benchmark e recarga de Meta/planos. A F08-T04 entregou a exceção abaixo de 12 anos (`benchmarkDate` opcional/ignorado, Plano conservador direto via `generateConservativePlanForMinor` sem Melhores tempos recentes nem Benchmark verificado, `plan_failed`/retry), a composição de 4,5 km entre 12 e 13 anos no plano pendente e a Calibração de plano novo exigindo duas sessões não-descanso concluídas na semana 1 (`missingEvidence.benchmarkCompleted = true`, texto ajustado, teste pré-Plano fora, legado preservado). A geração continua sem transação única entre perfil e planos e os nascimentos de ciclo são transacionais para não deixar pendente parcial; planos legados não mudam e não recebem benchmark retroativo. As novas colunas seguem sem migration versionada, dependendo de `synchronize` em desenvolvimento.
 
 ---
 

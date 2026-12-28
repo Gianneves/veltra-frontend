@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import {
   LayoutDashboard,
   Calendar,
+  Dumbbell,
   Activity,
   BarChart3,
   GitCompareArrows,
@@ -22,6 +23,7 @@ const navItems = [
   { href: "/profile", label: "Perfil", icon: UserRound },
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/training-plan", label: "Plano de Treino", icon: Calendar },
+  { href: "/strength-workouts", label: "Treinos de força", icon: Dumbbell },
   { href: "/activities", label: "Atividades", icon: Activity },
   { href: "/analytics", label: "Análises", icon: BarChart3 },
   { href: "/comparison", label: "Comparação", icon: GitCompareArrows },

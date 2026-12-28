@@ -109,7 +109,7 @@ const LEVEL_LABELS: Record<string, string> = {
 const EFFORT_SOURCE_LABELS: Record<string, string> = {
   laps: "voltas",
   activity: "corrida inteira",
-  benchmark: "Benchmark verificado",
+  benchmark: "Teste de 3 km verificado",
 };
 
 function StepIndicator({ step }: { step: number }) {
@@ -223,7 +223,7 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
   useEffect(() => {
     setAgeAck(false);
 
-    if (step !== 3 || !targetDistance) {
+    if ((step !== 3 && step !== 4) || !targetDistance) {
       setAgePolicy(null);
       return;
     }
@@ -260,6 +260,11 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
     );
   };
 
+  const benchmarkDateOptional =
+    agePolicy?.age !== null &&
+    agePolicy?.age !== undefined &&
+    agePolicy.age < 12;
+
   const buildGoalData = (): GoalSavePayload => ({
     title,
     targetDistance,
@@ -268,7 +273,9 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
       ? new Date(`${cycleStart}T12:00:00`).toISOString()
       : null,
     discipline: discipline || title,
-    benchmarkDate: benchmarkDate || undefined,
+    ...(benchmarkDateOptional
+      ? {}
+      : { benchmarkDate: benchmarkDate || undefined }),
     targetTime: targetTime ?? null,
     longestRunDistance,
     longestRunTime,
@@ -277,13 +284,8 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
     daysPerWeek: runDays.length,
   });
 
-  const benchmarkDateOptional =
-    agePolicy?.age !== null &&
-    agePolicy?.age !== undefined &&
-    agePolicy.age < 12;
-
   const validateBenchmarkForm = () => {
-    if (benchmarkDateOptional && !benchmarkDate) return "";
+    if (benchmarkDateOptional) return "";
     if (
       goal?.status === "pending_benchmark" &&
       goal.benchmarkDate &&
@@ -483,7 +485,7 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
               Tempo alvo na prova (opcional)
             </label>
             <p className="text-xs text-on-surface-variant mb-3">
-              Informe o tempo que você quer fazer. O coach valida contra seu teste dos 3km
+              Informe o tempo que você quer fazer. O coach valida contra seu teste de 3 km
               e seu histórico antes de montar o plano.
             </p>
             <div className="flex gap-3 items-center">
@@ -655,14 +657,15 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
         <div className="space-y-5">
           <div>
             <label className="block text-sm font-medium text-on-surface mb-1.5">
-              Dia da Sessão de benchmark
+              Dia do teste de 3 km
               {!benchmarkDateOptional && (
                 <span className="text-primary"> *</span>
               )}
             </label>
             <p className="text-xs text-on-surface-variant mb-3">
-              Escolha o dia em que você vai fazer a Sessão de benchmark. O Plano
-              será gerado depois que você concluir e parear essa sessão.
+              {benchmarkDateOptional
+                ? "Como sua idade não permite o teste de 3 km, seu Plano será gerado com a base conservadora da sua faixa de idade."
+                : "O teste de 3 km é uma corrida com aquecimento, 3 km fortes e desaquecimento. Seu tempo nos 3 km define os paces do Plano. Escolha o dia em que vai fazer; o Plano será gerado depois que você concluir e enviar essa corrida."}
             </p>
             <input
               type="date"
@@ -792,19 +795,28 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
               </li>
               <li>Dias de treino: {runDays.length}x por semana</li>
               <li>Longão: {ALL_DAYS.find((d) => d.short === longRunDay)?.full}</li>
-              <li>
-                Sessão de benchmark:{" "}
-                {benchmarkDate
-                  ? new Date(`${benchmarkDate}T12:00:00`).toLocaleDateString("pt-BR")
-                  : "-"}
-              </li>
+              {!benchmarkDateOptional && (
+                <li>
+                  Teste de 3 km:{" "}
+                  {benchmarkDate
+                    ? new Date(`${benchmarkDate}T12:00:00`).toLocaleDateString("pt-BR")
+                    : "-"}
+                </li>
+              )}
               {longestKm && (
                 <li>
                   Maior distância: {longestKm}km
                   {longestRunTime ? ` em ${formatDuration(longestHours, longestMin)}` : ""}
                 </li>
               )}
-              <li>A Sessão de benchmark será criada antes do Plano</li>
+              {benchmarkDateOptional ? (
+                <li>
+                  Como sua idade não permite o teste de 3 km, seu Plano
+                  será gerado com a base conservadora da sua faixa de idade.
+                </li>
+              ) : (
+                <li>O teste de 3 km será criado antes do Plano</li>
+              )}
             </ul>
           </div>
 
@@ -854,9 +866,9 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
                 {!assessment.coachAvailable && (
                   <div className="rounded-lg border border-outline-variant bg-surface-container-high p-3">
                     <p className="text-xs text-on-surface">
-                      O coach está indisponível agora. As verificações de
-                      segurança foram aplicadas e você pode salvar com uma base
-                      conservadora.
+                      {benchmarkDateOptional
+                        ? "O coach está indisponível agora. As verificações de segurança foram aplicadas e você pode salvar normalmente. Como sua idade não permite o teste de 3 km, o Plano conservador será gerado direto."
+                        : "O coach está indisponível agora. As verificações de segurança foram aplicadas e você pode salvar normalmente. O Plano só será gerado depois do teste de 3 km."}
                     </p>
                     <div className="mt-2">
                       <Button variant="ghost" onClick={handleRequestAssessment}>
@@ -895,7 +907,7 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
                   )}
                   {assessment.evidence.declaredBenchmark && (
                     <li>
-                      Benchmark declarado:{" "}
+                      Teste de 3 km declarado:{" "}
                       {formatRaceTime(
                         assessment.evidence.declaredBenchmark.timeSeconds,
                       )}
@@ -903,7 +915,7 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
                   )}
                   {assessment.evidence.verifiedBenchmark && (
                     <li>
-                      Benchmark verificado:{" "}
+                      Teste de 3 km verificado:{" "}
                       {formatRaceTime(
                         assessment.evidence.verifiedBenchmark.timeSeconds,
                       )}{" "}
@@ -1059,7 +1071,7 @@ function GoalForm({ goal, onComplete }: { goal?: Goal; onComplete: () => void })
                 ? "Salvando..."
                 : goal
                   ? "Salvar Alterações"
-                  : "Salvar Meta e Gerar Plano"}
+                  : "Salvar Meta"}
             </Button>
           </div>
         </div>
@@ -1080,6 +1092,31 @@ function GoalDisplay({
   const router = useRouter();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [agePolicy, setAgePolicy] = useState<{
+    distance: number;
+    age: number | null;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const distance = goal.targetDistance;
+    getHealthPolicy(distance / 1000).then((data) => {
+      if (active) setAgePolicy({ distance, age: data?.age ?? null });
+    });
+    return () => {
+      active = false;
+    };
+  }, [goal.targetDistance]);
+
+  const currentAge =
+    agePolicy && agePolicy.distance === goal.targetDistance
+      ? agePolicy.age
+      : null;
+  const showMinorConservativeNotice =
+    currentAge !== null &&
+    currentAge < 12 &&
+    goal.benchmarkBeforePlan === true &&
+    goal.status === "active";
 
   const progressPct = Math.min(
     100,
@@ -1223,7 +1260,7 @@ function GoalDisplay({
             )}
             {goal.benchmarkDate && (
               <div className="flex justify-between">
-                <span className="text-sm text-on-surface-variant">Sessão de benchmark</span>
+                <span className="text-sm text-on-surface-variant">Teste de 3 km</span>
                 <span className="text-sm font-medium text-on-surface">
                   {new Date(`${goal.benchmarkDate.slice(0, 10)}T12:00:00`).toLocaleDateString("pt-BR")}
                 </span>
@@ -1231,7 +1268,7 @@ function GoalDisplay({
             )}
             {(goal.threeKmVerifiedAt || goal.threeKmTime > 0) && (
               <div className="flex justify-between">
-                <span className="text-sm text-on-surface-variant">Benchmark de 3 km</span>
+                <span className="text-sm text-on-surface-variant">Teste de 3 km</span>
                 <span className="text-sm font-medium text-on-surface">
                   {formatRaceTime(goal.threeKmTime)}
                   {goal.threeKmVerifiedAt
@@ -1244,7 +1281,7 @@ function GoalDisplay({
           {goal.status === "pending_benchmark" && (
             <div className="mt-4 rounded-xl border border-primary/20 bg-primary/5 p-3">
               <p className="text-xs text-on-surface">
-                Seu Plano será gerado depois que você concluir e parear a Sessão de benchmark.
+                Seu Plano será gerado depois que você concluir o teste de 3 km e enviar essa corrida.
               </p>
             </div>
           )}
@@ -1252,9 +1289,16 @@ function GoalDisplay({
             <div className="mt-4 rounded-xl border border-outline-variant bg-surface-container-high p-3">
               <p className="flex items-start gap-2 text-xs text-on-surface">
                 <AlertTriangle size={14} className="mt-0.5 shrink-0 text-primary" />
-                Não encontrei o trecho de 3 km forte na sua atividade. Registre a
-                volta de 3 km no relógio e repita a Sessão de benchmark para eu
-                atualizar seu Benchmark de 3 km.
+                Não encontrei o trecho de 3 km na sua corrida. Registre a volta
+                de 3 km e repita o teste de 3 km para eu gerar seu Plano.
+              </p>
+            </div>
+          )}
+          {showMinorConservativeNotice && (
+            <div className="mt-4 rounded-xl border border-primary/20 bg-primary/5 p-3">
+              <p className="text-xs text-on-surface">
+                Como sua idade não permite o teste de 3 km, seu Plano foi gerado
+                com a base conservadora da sua faixa de idade.
               </p>
             </div>
           )}

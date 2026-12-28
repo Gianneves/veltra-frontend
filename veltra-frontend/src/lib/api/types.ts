@@ -754,4 +754,62 @@ export interface BodyMeasurementsView {
   consent: boolean;
   latest: BodyMeasurementsLatest;
   measurements: BodyMeasurementRecord[];
+export interface StrengthWorkoutHistoryEntry {
+  date: string;
+  sets: number;
+  reps: number;
+  loadKg: number;
+}
+
+export interface StrengthWorkoutExercise {
+  id: string;
+  position: number;
+  name: string;
+  sets: number;
+  reps: number;
+  loadKg: number;
+  history?: StrengthWorkoutHistoryEntry[];
+}
+
+export interface StrengthWorkout {
+  id: string;
+  userId: string;
+  date: string;
+  name: string;
+  completed: boolean;
+  createdAt: string | null;
+  updatedAt: string | null;
+  exercises: StrengthWorkoutExercise[];
+}
+
+export interface StrengthWorkoutDetail extends StrengthWorkout {
+  exercises: (StrengthWorkoutExercise & {
+    history: StrengthWorkoutHistoryEntry[];
+  })[];
+}
+
+export interface StrengthWorkoutExercisePayload {
+  name: string;
+  sets: number;
+  reps: number;
+  loadKg: number;
+}
+
+export interface StrengthWorkoutSavePayload {
+  date: string;
+  name: string;
+  exercises: StrengthWorkoutExercisePayload[];
+}
+
+export type StrengthWorkoutUpdatePayload = Omit<
+  StrengthWorkoutSavePayload,
+  "date"
+>;
+
+export interface StrengthWorkoutMutationResult {
+  ok: boolean;
+  workout?: StrengthWorkoutDetail;
+  code?: string;
+  message?: string;
+  workoutId?: string;
 }

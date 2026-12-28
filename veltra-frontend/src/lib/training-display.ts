@@ -20,7 +20,7 @@ export const typeLabels: Record<string, string> = {
   rest: "Descanso",
   recovery: "Recuperação",
   race: "Prova",
-  benchmark: "Sessão de benchmark",
+  benchmark: "Teste de 3 km",
 };
 
 export const typeIcons: Record<string, string> = {

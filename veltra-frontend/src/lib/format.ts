@@ -50,6 +50,18 @@ export function formatDuration(seconds: number): string {
   return `${h}h${m}min${s}s`;
 }
 
+export function formatLocalDateLabel(value: string): string {
+  const date = parseDateInput(value);
+  if (!date) return value || "-";
+  const formatted = date.toLocaleDateString("pt-BR", {
+    weekday: "short",
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+  });
+  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+}
+
 export function formatActivityDate(value: string): string {
   if (!value) return "-";
   const formatted = new Date(value).toLocaleDateString("pt-BR", {
@@ -158,15 +170,15 @@ export function validateBenchmarkDateInput(
 ): string {
   const date = parseDateInput(value);
   if (!value || !date) {
-    return "Informe um dia válido para a Sessão de benchmark.";
+    return "Informe um dia válido para o teste de 3 km.";
   }
   const todayDate = parseDateInput(today);
   if (todayDate && date.getTime() < todayDate.getTime()) {
-    return "O dia da Sessão de benchmark precisa ser hoje ou uma data futura.";
+    return "O dia do teste de 3 km precisa ser hoje ou uma data futura.";
   }
   const target = parseDateInput(targetDate);
   if (target && date.getTime() >= target.getTime()) {
-    return "O dia da Sessão de benchmark precisa ser anterior à data alvo.";
+    return "O dia do teste de 3 km precisa ser anterior à data alvo.";
   }
   return "";
 }

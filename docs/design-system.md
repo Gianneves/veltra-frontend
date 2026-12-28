@@ -70,7 +70,7 @@ Em `veltra-frontend/src/components/ui`:
 | `alert-dialog` | Confirmação de ação destrutiva. |
 | `insight-sections` | Renderiza o insight do coach em seções. |
 | `health-alerts` | Lista de alertas de saúde e o aviso de consentimento. |
-| `weekly-review-card` | Balanço semanal na semana expandida do plano, com métricas, leitura, estados de carregamento, `waiting_anchor`, `pending`, `partial`, `final` e `failed`, a nota de atividade atrasada, as propostas das semanas seguintes com aplicar/rejeitar, o histórico de decisões e as ações de pedir o balanço e tentar de novo. |
+| `weekly-review-card` | Balanço semanal na semana expandida do plano, com métricas, leitura, estados de carregamento, `waiting_anchor`, `pending`, `partial`, `final` e `failed`, a nota de atividade atrasada, as propostas das semanas seguintes com aplicar/rejeitar, o histórico de decisões e as ações de pedir o balanço e tentar de novo. Na F10 (planejado), o rótulo da métrica de aderência é "Aderência" e o valor conta Sessões e Treinos de força. |
 | `proposal-card` | Diff de uma proposta com motivo, botões aplicar/rejeitar (ou descartar no chat) e estado `applied`, `discarded`, `rejected` ou `error`; usado pelo chat e pelo balanço. Na F06, também exibe `return_session` (T04, com dia do descanso e cópia de que vira sessão de retorno) e `progression_freeze` (T06, com uma linha por semana e volume antes/depois já com os pisos), aplicando/rejeitando pelo relato. |
 | `orientation-alert` (F06) | Cartão estático do alerta de orientação, com a ação de abrir o relato no coach. |
 | `return-session-card` (F06) | Pergunta fixa no ponto da sessão de retorno concluída, com link para a conversa (`/coach/chat?conversationId=`). |
@@ -86,7 +86,7 @@ Componentes de estrutura ficam fora de `ui`: `sidebar`, `header` e o layout aute
 
 | Arquivo | Conteúdo |
 |---|---|
-| `lib/training-display.ts` | `typeColors`, `typeLabels`, `typeIcons`, `DAY_ORDER`; tipos de treino incluem `benchmark` ("Sessão de benchmark") a partir da F07. |
+| `lib/training-display.ts` | `typeColors`, `typeLabels`, `typeIcons`, `DAY_ORDER`; tipos de treino incluem `benchmark` ("Teste de 3 km") a partir da F07 (texto exibido ajustado na F16-T02). |
 | `lib/achievement-display.ts` | Categorias, badges e progresso de conquista |
 | `lib/format.ts` | Pace, tempo, distância, datas e números em pt-BR |
 
