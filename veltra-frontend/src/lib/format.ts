@@ -137,9 +137,11 @@ export function formatCalendarDate(value: string): string {
   if (!value) return "-";
   const date = parseDateInput(value);
   if (!date) return "-";
-  return `${String(date.getDate()).padStart(2, "0")}/${String(
-    date.getMonth() + 1,
-  ).padStart(2, "0")}/${date.getFullYear()}`;
+  return date.toLocaleDateString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
 }
 
 export function shiftDateInput(value: string, days: number): string {

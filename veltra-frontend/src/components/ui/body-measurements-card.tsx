@@ -29,7 +29,6 @@ import {
   formatDateInput,
   formatNumber,
 } from "@/lib/format";
-import { cn } from "@/lib/utils";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -118,12 +117,12 @@ function serverMessage(err: unknown, fallback: string): string {
     const apiError = err as { message?: unknown; code?: unknown };
     const message =
       typeof apiError.message === "string" ? apiError.message.trim() : "";
-    if (message.length > 0) {
-      const hasCode =
-        typeof apiError.code === "string" && apiError.code.length > 0;
-      const looksPortuguese = /[áàâãéêíóôõúçÁÀÂÃÉÊÍÓÔÕÚÇ]/.test(message);
-      if (hasCode || looksPortuguese) return message;
-    }
+    // O client devolve `statusText` (em inglês) quando o corpo não é JSON ou traz
+    // `message` em lista; só a mensagem de erro de regra (com `code`) em pt-BR
+    // deve prevalecer sobre o fallback.
+    const hasCode =
+      typeof apiError.code === "string" && apiError.code.length > 0;
+    if (message.length > 0 && hasCode) return message;
   }
   return fallback;
 }
@@ -232,6 +231,7 @@ export function BodyMeasurementsCard({ className }: { className?: string }) {
     try {
       const updated = await deleteBodyMeasurement(deleteDate);
       setView(updated);
+      if (deleteDate === date) setFields(emptyFields());
       setDeleteDate(null);
       setFeedback(SUCCESS_DELETE);
     } catch (err) {
@@ -304,7 +304,7 @@ export function BodyMeasurementsCard({ className }: { className?: string }) {
           </Button>
         </div>
       ) : !view ? null : (
-        <div className={cn("space-y-4")}>
+        <div className="space-y-4">
           {feedback && (
             <p
               role="status"
@@ -413,22 +413,20 @@ export function BodyMeasurementsCard({ className }: { className?: string }) {
                             </div>
                           </div>
                           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 font-geist text-xs text-on-surface-variant">
-                            {FIELDS.filter(
-                              (field) =>
-                                record[field.key] !== null &&
-                                record[field.key] !== undefined,
-                            ).map((field) => (
-                              <span key={field.key}>
-                                {field.label}:{" "}
-                                <span className="font-semibold text-on-surface">
-                                  {formatNumber(
-                                    record[field.key] as number,
-                                    2,
-                                  )}{" "}
-                                  {field.unit}
+                            {FIELDS.map((field) => {
+                              const value = record[field.key];
+                              if (value === null || value === undefined) {
+                                return null;
+                              }
+                              return (
+                                <span key={field.key}>
+                                  {field.label}:{" "}
+                                  <span className="font-semibold text-on-surface">
+                                    {formatNumber(value, 2)} {field.unit}
+                                  </span>
                                 </span>
-                              </span>
-                            ))}
+                              );
+                            })}
                           </div>
                         </div>
                       ))}
