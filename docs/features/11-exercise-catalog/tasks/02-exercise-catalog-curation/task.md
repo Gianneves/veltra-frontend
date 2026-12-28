@@ -1,6 +1,6 @@
 # 02: Curadoria inicial do Catálogo de exercícios
 
-**Status:** em andamento
+**Status:** concluída
 
 **Objetivo:** entregar o manifesto curado inicial e as imagens estáticas do Catálogo de exercícios, com atribuição, crédito do autor e licença por exercício e por imagem, e importá-lo para o banco para que a busca e a rota de imagem sirvam um catálogo real que atenda à cobertura mínima do PRD.
 
@@ -16,7 +16,7 @@
 
 ## Critérios de aceite
 
-- [ ] **CA1** · Existem o manifesto e as imagens versionadas em `veltra-backend/data/exercise-catalog/`, com pelo menos 21 exercícios, pelo menos três em cada um dos sete grupos (`chest`, `back`, `legs`, `shoulders`, `biceps`, `triceps`, `core`), nomes em pt-BR, `sourceId`/`name` únicos, imagem estática PNG/JPEG/WebP por entrada, atribuição, autor e licença preenchidos para exercício e para imagem, com a atribuição/termos CC-BY-SA do wger conforme a ADR-0008.
-- [ ] **CA2** · `npm run exercise-catalog:import` executa com o manifesto inicial sem erro e deixa o catálogo sincronizado no banco; rodar o mesmo manifesto de novo não duplica entradas nem altera os `id` das entradas mantidas.
-- [ ] **CA3** · Com o catálogo importado, `GET /exercise-catalog?q=` devolve os exercícios correspondentes (inclusive com busca sem acento/caixa) com imagem e campos de atribuição/autor/licença de exercício e imagem, e `GET /exercise-catalog/:id/image` devolve a imagem estática com o `Content-Type` correto; a cobertura mínima dos sete grupos é confirmada no manifesto.
-- [ ] **CA4** · Nenhum treino de força salvo, histórico, regra do Coach, Balanço semanal, Analytics, Aderência ou outra área passa a depender do catálogo; a importação só grava `exercise_catalog_items`.
+- [x] **CA1** · Existem o manifesto e as imagens versionadas em `veltra-backend/data/exercise-catalog/`, com pelo menos 21 exercícios, pelo menos três em cada um dos sete grupos (`chest`, `back`, `legs`, `shoulders`, `biceps`, `triceps`, `core`), nomes em pt-BR, `sourceId`/`name` únicos, imagem estática PNG/JPEG/WebP por entrada, atribuição, autor e licença preenchidos para exercício e para imagem, com a atribuição/termos CC-BY-SA do wger conforme a ADR-0008.
+- [x] **CA2** · `npm run exercise-catalog:import` executa com o manifesto inicial sem erro e deixa o catálogo sincronizado no banco; rodar o mesmo manifesto de novo não duplica entradas nem altera os `id` das entradas mantidas.
+- [x] **CA3** · Com o catálogo importado, `GET /exercise-catalog?q=` devolve os exercícios correspondentes (inclusive com busca sem acento/caixa) com imagem e campos de atribuição/autor/licença de exercício e imagem, e `GET /exercise-catalog/:id/image` devolve a imagem estática com o `Content-Type` correto; a cobertura mínima dos sete grupos é confirmada no manifesto.
+- [x] **CA4** · Nenhum treino de força salvo, histórico, regra do Coach, Balanço semanal, Analytics, Aderência ou outra área passa a depender do catálogo; a importação só grava `exercise_catalog_items`.
