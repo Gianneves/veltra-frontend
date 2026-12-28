@@ -1,6 +1,6 @@
 # 04: Treino de força no dia do Plano e rótulo de Aderência
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** exibir no dia do Plano o Treino de força daquela data ao lado da Sessão (inclusive no dia de descanso), com a ação "Ver treino", e renomear o rótulo da métrica de aderência do Balanço semanal para "Aderência" quando ela passa a contar Sessões e Treinos de força.
 
