@@ -39,6 +39,8 @@ O produto é dividido em duas aplicações:
 - CRUD de meta, plano de treino e sessões.
 - Treinos de força por data, com exercícios, séries, repetições, carga, conclusão manual, cópia,
   exclusão e histórico dos três últimos registros por exercício (F10).
+- Catálogo de exercícios curado em pt-BR, com busca por nome e imagem estática, servido pelo
+  próprio backend (F11-T01, planejado).
 - Insights por atividade e feed de insights.
 - Chat com o coach (streaming SSE) e negociação de mudanças no plano.
 - Analytics semanal, conquistas, melhores tempos e previsões.
@@ -49,9 +51,8 @@ O produto é dividido em duas aplicações:
 - App mobile nativo.
 - Multiusuário por conta, times, cobrança e assinaturas.
 - Treinos de modalidades diferentes de corrida (bike, natação etc.).
-- Catálogo de exercícios com busca e imagens (F11) e leitura de volume de corrida e força com
-  alerta de excesso de treino (F12); na F10 o nome do exercício é livre e o coach só comenta os
-  Treinos de força em texto.
+- Leitura de volume de corrida e força com alerta de excesso de treino (F12); na F10 o nome do
+  exercício é livre e o coach só comenta os Treinos de força em texto.
 - Treinador humano com painel administrativo.
 - Busca semântica exposta por API (o embedding é gerado, mas não há endpoint de consulta).
 
@@ -154,6 +155,7 @@ Componentes transversais:
 | `strava-webhook` | Fila Redis, processamento de eventos, resync manual e rotação de token. | Redis, Strava, Activities, Training Plans, Insights |
 | `training-plans` | Geração e edição de planos, pareamento de atividades, ajuste de volume, Sessão de benchmark e Calibração do plano (F07); plano pendente de benchmark, leitura filtrada da espera e trava de início do ciclo (F08-T01, entregue); pareamento por `plan.createdAt`, geração pós-benchmark sem benchmark na semana 1, histórico `superseded`, remoção do pendente, `plan_failed`/retry de `plan_failed` e trava na geração/retry (F08-T02, entregue); remarcação do pendente, edição/regeneração com novo ciclo e histórico, exclusão com restauração, retry de `benchmark_failed` e trava do ciclo (F08-T03, entregue); exceção abaixo de 12 anos com Plano conservador direto, composição por idade (4,5 km para 12–13) e evidência da Calibração de plano novo exigindo duas sessões do plano (F08-T04, entregue). | Activities, Goals, AI |
 | `strength-workouts` (F10-T01, backend entregue) | CRUD do Treino de força por data, validação de data/nomes/limites, um treino por data com colisão devolvendo `workoutId`, conclusão manual idempotente, cópia independente, exclusão em cascata, histórico derivado dos três últimos registros concluídos por exercício e leituras `findInDateRange`/`findForCoach` para Balanço e chat; o consumo pelo Balanço/chat foi entregue na F10-T02 e as telas e o bloco do dia do Plano seguem nas tarefas 03–04. | — (banco) |
+| `exercise-catalog` (F11-T01, planejado) | Catálogo de exercícios como referência global sem dado de usuário: busca por nome em pt-BR e imagem estática em `bytea`; script de importação do manifesto curado, fora do runtime da API. | — (banco) |
 | `goals` | CRUD de metas, milestones, regeneração do plano, Avaliação do coach (F07); dia da Sessão de benchmark, estados do ciclo, criação em `pending_benchmark`/`benchmark_failed` e validação do dia (F08-T01, entregue); `POST /goals/:id/retry` de `plan_failed` (F08-T02, entregue); retry de `benchmark_failed`, remarcação/novo ciclo na edição e restauração da Meta anterior ao excluir a Meta nova em espera (F08-T03, entregue); exceção abaixo de 12 anos com `benchmarkDate` opcional/ignorado e Plano conservador direto (F08-T04, entregue). | Training Plans, AI |
 | `insights` | Insight por atividade, feed e aderência. | AI, Training Plans, Goals |
 | `coach` | Conversas, contexto do atleta, streaming e validação de propostas; o contexto inclui Treinos de força da janela recente (F10-T02, entregue), sem proposta de treino de força. | AI, Training Plans, Strength Workouts, Health |
@@ -553,6 +555,7 @@ erDiagram
 | `discomfort_reports` | Relato de desconforto, risco, sessão de retorno e decisões; o texto fica nas mensagens. | `id` UUID v7; `userId`, `conversationId` |
 | `coach_update_marks` (F09) | Última versão vista/baseline de cada Balanço semanal ou Insight do atleta. | `id` UUID v7; único `(userId, kind, contentId)` |
 | `body_measurements` (F13-T01) | Medidas corporais do atleta por data (peso, altura e circunferências). | `id` UUID v7; único `(userId, date)` |
+| `exercise_catalog_items` (F11-T01, planejado) | Catálogo de exercícios como referência global sem dono: nome em pt-BR, atribuição/autor/licença do exercício e da imagem, imagem estática em `bytea`; não há vínculo persistente com Treino de força ou Exercício salvo. | `id` UUID v7; `sourceId` único |
 
 Detalhes de colunas, índices e relações físicas estão no [LLD](./lld.md#4-modelo-de-dados).
 
@@ -575,6 +578,7 @@ Prefixo global: `/api/v1`. Swagger em `/api-doc` fora de produção. Rate limit 
 | Achievements | `GET /achievements` |
 | Health | `GET /health/alerts`, `GET /health/policy?distanceKm=` |
 | Strength workouts (F10-T01, entregue) | `GET /strength-workouts`, `GET /strength-workouts/by-date?date=`, `GET /strength-workouts/:id`, `POST /strength-workouts`, `PUT /strength-workouts/:id`, `POST /strength-workouts/:id/complete`, `POST /strength-workouts/:id/uncomplete`, `POST /strength-workouts/:id/copy`, `DELETE /strength-workouts/:id` |
+| Exercise catalog (F11-T01, planejado) | `GET /exercise-catalog?q=`, `GET /exercise-catalog/:id/image` |
 | Health guidance (F06) | `GET /health-guidance/reports?conversationId=`, `POST /health-guidance/reports/:reportId/proposals/:proposalKey/decision` (entregues na T03); `GET /health-guidance/reports/active` (entregue na T05) |
 | Weekly reviews | `GET /weekly-reviews?weekStart=`, `GET /weekly-reviews/latest`, `POST /weekly-reviews/generate`, `POST /weekly-reviews/:reviewId/proposals/:proposalKey/decision` |
 | Plan calibration (F07) | `GET /training-plans/calibration`, `POST /training-plans/calibration/retry`, `POST /training-plans/calibration/:calibrationId/decision` |
@@ -582,7 +586,7 @@ Prefixo global: `/api/v1`. Swagger em `/api-doc` fora de produção. Rate limit 
 | Coach updates (F09) | `GET /coach/updates`, `POST /coach/updates/seen` |
 | Strava | `POST /strava/resync`, `GET /strava/webhook`, `POST /strava/webhook`, `GET /strava/subscription`, `POST /strava/subscription`, `DELETE /strava/subscription` |
 
-> Rotas de webhook são públicas por natureza, mas validadas por token. As demais rotas autenticadas usam a sessão e escopam por usuário.
+> Rotas de webhook são públicas por natureza, mas validadas por token. As demais rotas autenticadas usam a sessão e escopam por usuário; exceção justificada é a consulta ao catálogo global `exercise_catalog_items` (F11-T01, planejado), autenticada e sem filtro por `userId` porque a tabela não tem dado pessoal.
 
 ---
 
@@ -616,7 +620,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 - CORS com `credentials: true` limitado a `FRONTEND_URL`.
 - Rate limiting global com `@nestjs/throttler`.
 - Validação de entrada com `whitelist` e `forbidNonWhitelisted`.
-- Nenhum endpoint autenticado sem filtro de usuário.
+- Nenhum endpoint autenticado sem filtro de usuário, exceto a referência global sem dado pessoal `exercise_catalog_items`, autenticada e sem `userId` (F11-T01, planejado).
 - Token Strava cacheado no Redis e renovado com lock para evitar corrida.
 
 ### Desempenho
@@ -627,8 +631,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 - A primeira chamada com o fornecedor principal fora paga o timeout antes da troca; dentro do cooldown, as chamadas começam no segundo fornecedor (DeepSeek) e seguem para o OpenAI se ele falhar.
 - Teto de tokens de saída por tarefa: 300 (pareamento e classificação do relato de desconforto, F06), 500 (resumo da Avaliação do coach, F07), 700 (genérico), 900 (insight), 1.400 (coach), 2.000 (análise de plano e balanço semanal).
 - O relato de desconforto (F06) faz duas chamadas por mensagem de saúde: a classificação de risco (`premium`, 300 tokens) e a resposta do coach; não há orçamento por atleta.
-- Índices únicos em `activities.activityStravaId`, `users.stravaId`, `insights.activityId` e
-  `(userId, date)` em `strength_workouts` (F10-T01, entregue).
+- Índices únicos em `activities.activityStravaId`, `users.stravaId`, `insights.activityId`, `(userId, date)` em `strength_workouts` (F10-T01, entregue) e `sourceId` em `exercise_catalog_items` (F11-T01, planejado). A busca do catálogo não carrega `imageData`; a imagem é lida em rota separada.
 
 ### Confiabilidade
 
@@ -683,6 +686,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 | Avaliação, benchmark e Calibração (F07) | A Avaliação do coach é uma prévia sem persistência; o resumo usa IA com timeout de 20 s e cai no texto fixo sem bloquear. O resultado do benchmark depende de voltas (`laps`) ou de atividade inteira com ~3 km; abaixo de 12 anos a política de idade impede a Sessão de benchmark. A Calibração nasce/atualiza/finaliza na leitura (sem cron), preserva semanas congeladas do F06 e só altera sessões futuras; planos antigos não mudam e não recebem benchmark retroativo. Novas colunas/entidade seguem sem migration versionada. |
 | Atalho do coach (F09) | O indicador é atualizado na navegação, no foco/visibilidade da janela e pela resposta de marcar visto; não há polling nem push, então conteúdo gerado em background aparece na próxima atualização. A primeira leitura bem-sucedida define o corte do que já existia; recalcular versões dos balanços do plano vigente e insights concluídos custa consultas proporcionais ao histórico do plano a cada verificação. Marcar visto usa a versão vigente no servidor, sem token de versão vindo da tela. A nova entidade/coluna segue sem migration versionada. |
 | Treino de força (F10-T01/T02/T03, entregues) | O Treino de força tem data local em `YYYY-MM-DD`, um por data/atleta e existe sem Plano vigente; nome do exercício é livre (o catálogo fica na F11) e a Carga é uniforme por exercício (sem séries distintas, RPE/RIR, 1RM ou gráfico). O histórico mostra até três registros concluídos de mesmo nome exato, excluindo o treino aberto, e usa os valores atuais. A F10-T01 entregou as tabelas `strength_workouts`/`strength_workout_exercises`, o módulo `strength-workouts` e as nove rotas autenticadas com validação, colisão com `workoutId`, conclusão manual, cópia independente, exclusão em cascata, histórico derivado e leituras para Balanço/chat; a F10-T02 entregou a Aderência semanal (só semanas do Plano vigente, `final` sem regerar texto) e o contexto do coach (janela de 14 dias atrás/depois, só comentário em texto); a F10-T03 entregou o client, os tipos, a validação local em pt-BR e as telas de lista, criação e detalhe com item na sidebar. O bloco no Plano e o rótulo "Aderência" do cartão seguem planejados na tarefa 04. Volume cruzado e alerta de excesso ficam na F12. Entidade e tabelas novas seguem sem migration versionada. |
+| Catálogo de exercícios (F11-T01, planejado) | A tabela `exercise_catalog_items` é referência global sem `userId` nem FK para Treino de força/Exercício; a curadoria vem de manifesto versionado e script transacional por `sourceId`, fora do runtime da API, sem chamada externa em tempo real e sem painel administrativo. A imagem estática fica em `bytea` e a busca exclui os bytes. A busca é textual por nome, sem paginação nem filtros; o atleta não escreve no catálogo; a tabela segue sem migration versionada e depende de `synchronize` em desenvolvimento. |
 | Benchmark antes do Plano (F08 — T01/T02/T03/T04 entregues) | Na F08-T01/T02/T03, a Meta criada em `pending_benchmark` não tem Plano vigente; a sessão vive num plano pendente de uma única sessão e a criação valida o dia, persiste `benchmark_failed` na falha do plano pendente e lê só o pendente sob a trava `plan-cycle:attempt:<goalId>`. O pareamento aceita corrida a partir da criação do plano pendente (recusa anterior com `ACTIVITY_BEFORE_BENCHMARK`), a verificação do trecho de 3 km dispara a geração automática do Plano completo sem benchmark na semana 1, o sucesso remove o pendente e marca planos/Metas anteriores como `superseded`, a falha remove parciais e deixa `plan_failed` para `POST /goals/:id/retry`; a edição/remarcação mantém a mesma sessão sem duplicar, o novo ciclo por edição/regeneração preserva o Plano anterior como histórico e o retry de `benchmark_failed` recria o pendente; excluir a Meta nova em espera restaura a anterior. A F08-T04 entregou a exceção abaixo de 12 anos (`benchmarkDate` opcional/ignorado, Plano conservador direto via fallback do nível e política de idade, sem Melhores tempos recentes nem Benchmark verificado, com `plan_failed`/retry), a composição de 4,5 km entre 12 e 13 anos no plano pendente e a Calibração de plano novo exigindo duas sessões não-descanso concluídas na semana 1, sem contar o teste pré-Plano e com texto ajustado; planos antigos e Metas legadas não mudam e não recebem benchmark retroativo. As colunas novas seguem sem migration versionada. |
 
 ---
