@@ -116,5 +116,8 @@ Do [HLD](./hld.md) §11 e do [LLD](./lld.md) §20:
       funcionalidade moveu o produto.
 - [ ] Decidir se o consentimento de saúde passa a condicionar a aplicação das políticas de idade.
 - [ ] Definir se há limite de uso de IA por atleta e qual é o critério.
-- [ ] Definir se existe critério numérico de excesso de treino (volume de corrida e força) e qual
-      regra gera alerta automático.
+- [x] Definir se existe critério numérico de excesso de treino (volume de corrida e força) e qual
+      regra gera alerta automático — definido no
+      [PRD da F12](./features/12-hybrid-coach-volume/prd.md): corrida acima do planejado (ou da
+      média de 3 semanas) em 15% + 1 km, **Volume de força** acima de 120% da média de 3 semanas e
+      frequência de 7 dias treinados ou 6 dias consecutivos com pelo menos um **Treino de força**.

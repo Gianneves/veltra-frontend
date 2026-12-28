@@ -112,6 +112,11 @@ A soma das distâncias das Sessões de corrida que não são de descanso em uma 
 Treino de força.
 _Avoid_: quilometragem, carga
 
+**Volume de força**:
+O total de Séries concluídas em Treinos de força marcados como feitos em uma semana; não inclui
+Séries de treinos não concluídos.
+_Avoid_: volume de musculação, tonelagem, carga semanal
+
 **Ajuste de volume**:
 A redução automática do volume de uma semana que passaria do limite seguro do atleta.
 _Avoid_: corte, diminuição, correção de carga
@@ -139,6 +144,12 @@ _Avoid_: cumprimento, performance, execução
 **Padrão de treino**:
 Os dias e horários em que o atleta costuma treinar, usados para montar o plano.
 _Avoid_: rotina, disponibilidade, agenda
+
+**Check-in semanal**:
+O registro semanal opcional em que o atleta informa como se sentiu com o volume de treinos — leve,
+adequado, pesado ou muito pesado —, com nota livre curta; é lido pelo Coach junto dos volumes e não
+substitui o Relato de desconforto.
+_Avoid_: feedback semanal, review do atleta, percepção de esforço
 
 **Foco**:
 O tema que orienta uma semana do plano.
@@ -228,6 +239,11 @@ _Avoid_: aviso, warning, notificação
 O aviso que orienta o atleta a parar ao sentir dor ou desconforto e a relatar ao coach antes de
 continuar o treino.
 _Avoid_: alerta de saúde, aviso, notificação
+
+**Alerta de excesso de treino**:
+O aviso gerado quando o treino concluído do atleta passa do limite de volume de corrida, de Volume
+de força ou de frequência semanal; é distinto do Alerta de saúde e do Alerta de orientação.
+_Avoid_: alerta de saúde, aviso de sobrecarga, notificação de excesso
 
 **Relato de desconforto**:
 A comunicação do atleta ao coach sobre dor ou desconforto sentido antes, durante ou depois do
