@@ -1,6 +1,6 @@
 # 03: Área de Treinos de força no frontend
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** permitir que o atleta, mesmo sem Meta ou Plano vigente, liste, crie, abra, edite, conclua/desfaça, copie e exclua os seus Treinos de força pela área **Treinos de força**, com histórico dos últimos registros por exercício e estados de carregamento, vazio e erro em pt-BR.
 
