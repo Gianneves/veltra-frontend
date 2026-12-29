@@ -77,6 +77,6 @@ Ao terminar:
 
 - atualize o status da funcionalidade no `docs/roadmap.md` para "PRD pronto", sem regredir um
   status que já esteja à frente;
-- mude o `Status` do PRD de "rascunho" para "pronto" quando o usuário aprovar o documento;
+- rode `node .opencode/scripts/sync-status.mjs` para sincronizar o `Status` do PRD com o roadmap;
 - não faça commit sem o usuário pedir;
 - resuma o que o PRD tem de novo ou revisado e o que ficou em aberto.

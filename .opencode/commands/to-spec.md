@@ -128,9 +128,10 @@ com esta estrutura:
 
 Ao terminar:
 
-- mantenha o `Status` do `spec.md` em "rascunho" e mude para "pronto" quando o usuário aprovar;
 - atualize o status da funcionalidade no `docs/roadmap.md` para "spec pronta" após a aprovação,
   sem regredir um status que já esteja à frente;
+- rode `node .opencode/scripts/sync-status.mjs` para sincronizar o `Status` do PRD e da spec com
+  o roadmap;
 - decomponha a funcionalidade em tarefas com a skill `to-tasks`, salvo quando o usuário pedir só a
   spec;
 - não faça commit sem o usuário pedir;

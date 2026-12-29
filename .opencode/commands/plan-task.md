@@ -52,7 +52,8 @@ Os moldes estão em `.opencode/plan-task/formats/`: o plano e as regras dos crit
    trabalho, nunca na `main`, com a mensagem
    `docs: planeja <o que a tarefa entrega> (F<NN>-T<NN>)`. Se for o primeiro commit de plano de uma
    tarefa da funcionalidade, mude o status da funcionalidade no `docs/roadmap.md` para "em
-   andamento". Não conclua a funcionalidade nem a tarefa: "concluída" só no PR que entrega. As
+   andamento". Rode `node .opencode/scripts/sync-status.mjs` e inclua no commit os documentos que
+   ele alterar. Não conclua a funcionalidade nem a tarefa: "concluída" só no PR que entrega. As
    decisões e os arquivos já estão no plano, e a mensagem não os repete. Faça os commits sempre na lingua inglesa.
 
 ## Regras de qualidade

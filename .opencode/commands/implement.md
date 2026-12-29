@@ -29,7 +29,7 @@ Implemente uma tarefa, nesta sessão e nesta branch. A tarefa é o `task.md` que
 7. **Atualizar os registros.** Num commit:
    - quando a tarefa entregou um item que o LLD ou o HLD marcam como planejado, ou mudou algo que eles registram, carregue a skill `lld` ou `hld` no modo atualizar;
    - no `task.md`, marque as caixas dos critérios e mude o Status para "concluída": o merge do PR é o que conclui a tarefa;
-   - se esta é a última tarefa da funcionalidade ainda não concluída, passe a funcionalidade a "concluída" no `docs/roadmap.md`.
+   - rode `node .opencode/scripts/sync-status.mjs`: ele sincroniza o `Status` do PRD e da spec com o roadmap e, quando todas as tarefas da funcionalidade estão "concluída", passa a funcionalidade a "concluída" no `docs/roadmap.md`; inclua no commit os arquivos que o script alterar.
 
 8. **Verificar.** Rode a verificação completa uma vez, em segundo plano, e nunca num subagente: o subagente fica com os testes do que mudou, e a verificação completa é de quem fecha a tarefa. Se ela levar a correções, faça o commit delas e rode de novo.
 
