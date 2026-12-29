@@ -1,6 +1,6 @@
 # LLD — Veltra (Low-Level Design)
 
-> **Última atualização:** 28/12/2026
+> **Última atualização:** 29/12/2026
 > **Escopo:** frontend `veltra-frontend` + backend `veltra-backend`
 > **Documento de contexto:** [HLD](./hld.md)
 > **Fonte de verdade:** este documento descreve a implementação **as-built**. Divergências entre código e documento devem ser resolvidas na mesma tarefa.
@@ -94,7 +94,7 @@ Ordem de configuração:
 - `TypeOrmModule.forRootAsync` lendo `DB_*`:
   - `autoLoadEntities` quando `DB_AUTOLOADENTITIES === "1"`.
   - `synchronize` quando `DB_SYNCHRONIZE === "1"`.
-- Módulos importados: `Users`, `Redis`, `Auth`, `Strava`, `Activities`, `Insights`, `Ai`, `Goals`, `TrainingPlans`, `Coach`, `CoachUpdates`, `Analytics`, `Achievements`, `StravaWebhook`, `Health`, `WeeklyReviews`, `HealthGuidance`, `BodyMeasurements`, `ExerciseCatalog` (F11-T01, entregue), `HealthConditions` (F14-T01, planejado).
+- Módulos importados: `Users`, `Redis`, `Auth`, `Strava`, `Activities`, `Insights`, `Ai`, `Goals`, `TrainingPlans`, `Coach`, `CoachUpdates`, `Analytics`, `Achievements`, `StravaWebhook`, `Health`, `WeeklyReviews`, `HealthGuidance`, `BodyMeasurements`, `ExerciseCatalog` (F11-T01, entregue), `HealthConditions` (F14-T01, entregue).
 
 ### 3.3 Variáveis de ambiente do backend
 
@@ -140,7 +140,7 @@ Ordem de configuração:
 | `birthDate` | date nullable | Usada nas políticas de idade. |
 | `healthConsentAt` | timestamptz nullable | Consentimento de saúde. |
 | `bodyMeasurementsConsentAt` (F13-T01) | timestamptz nullable | Instante em que o atleta aceitou o Consentimento de medidas corporais; nulo = não consentido. Separado de `healthConsentAt`. |
-| `healthConditionConsentAt` (F14-T01, planejado) | timestamptz nullable | Instante em que o atleta aceitou o Consentimento de condição de saúde; nulo = não consentido. Separado de `healthConsentAt` e de `bodyMeasurementsConsentAt`. |
+| `healthConditionConsentAt` (F14-T01, entregue) | timestamptz nullable | Instante em que o atleta aceitou o Consentimento de condição de saúde; nulo = não consentido. Separado de `healthConsentAt` e de `bodyMeasurementsConsentAt`. |
 | `coachShortcutStartedAt` | timestamptz nullable | F09: instante do primeiro acesso bem-sucedido ao atalho do coach; nulo = ainda não inicializado. |
 | `createdAt`, `updatedAt` | timestamptz | Auditoria. |
 
@@ -161,7 +161,7 @@ Sem `CHECK`: positividade e “ao menos um valor” são validados no service/DT
 explícita, como `goals.userId`/`weekly_reviews.userId`. Uma linha sempre tem ao menos um dos seis
 valores preenchido.
 
-#### `health_conditions` (F14-T01, planejado)
+#### `health_conditions` (F14-T01, entregue)
 
 | Coluna | Tipo | Observação |
 | --- | --- | --- |
@@ -441,7 +441,7 @@ validados no serviço/script. Sem migration versionada (`§20`).
 
 ### 4.2 Observações de modelagem
 
-- `goals.userId`, `training_plans.userId`, `weekly_reviews.userId`, `coach_conversations.userId`, `body_measurements.userId` e `health_conditions.userId` (F14-T01, planejado) são colunas UUID sem `@ManyToOne`; o filtro é feito na query.
+- `goals.userId`, `training_plans.userId`, `weekly_reviews.userId`, `coach_conversations.userId`, `body_measurements.userId` e `health_conditions.userId` (F14-T01, entregue) são colunas UUID sem `@ManyToOne`; o filtro é feito na query.
 - `activities.userId` e `training_sessions.activityId` usam `@JoinColumn`, então o nome físico da coluna é `userId`/`activityId`.
 - A coluna `embedding` declara `length: 1563`, mas o modelo `text-embedding-3-small` gera 1536 dimensões. Tratar como dívida técnica.
 - `plannedWeeklyKm` é o volume planejado da semana em **metros**, apesar do nome; é derivado das sessões não-descanso, recalculado em edição e no ajuste de volume e normalizado na leitura.
@@ -454,7 +454,7 @@ validados no serviço/script. Sem migration versionada (`§20`).
 - `training_plans.frozenAt`/`frozenReason` (F06, entregue na T06) só são gravados pelo congelamento; nenhuma outra operação os escreve. O congelamento não apaga sessões nem muda dia, tipo, pace ou conclusão.
 - `plan_calibrations` (F07-T05) é 1:0..1 com o plano da semana 1 (`planId` único) e cascateia com ele; excluir a Meta remove o plano e a calibração sem limpeza manual. `content` é a proposta registrada e não muda sessões; a aplicação transacional (`F07-T06`) recalcula o pacote no estado atual e altera somente as sessões alvo, mantendo o `content` como auditoria (`§8.16`). `weekStart` é copiado do plano; `status` é validado no serviço e não tem `CHECK`. Sem migration versionada (`§20`).
 - `body_measurements` (F13-T01) guarda no máximo uma linha por `(userId, date)` (índice único). O último valor de cada campo e o histórico não são persistidos: são derivados na leitura a partir de todas as linhas do atleta (`§5.6`), então excluir uma linha ou revogar o consentimento recalcula ambos sem resíduo. A revogação limpa `users.bodyMeasurementsConsentAt` e apaga todas as linhas do atleta na mesma transação; não há FK nem `CHECK`, e os valores de medidas não são logados. Sem migration versionada (`§20`).
-- `health_conditions` (F14-T01, planejado) guarda as Condições de saúde do atleta sem FK nem índice único; o índice não único `IDX_health_conditions_user` cobre o escopo por `userId`. A categoria e o detalhe (até 500 caracteres, com `trim`) são validados no serviço/DTO, sem `CHECK`; o detalhe vazio vira `null` e não altera a restrição. A revogação do consentimento limpa `users.healthConditionConsentAt` e apaga todas as linhas do atleta na mesma transação; nenhum valor de categoria/detalhe é logado. A restrição fixa por categoria e o snapshot interno são derivados no serviço/helper puro, sem coluna persistida. Sem migration versionada (`§20`).
+- `health_conditions` (F14-T01, entregue) guarda as Condições de saúde do atleta sem FK nem índice único; o índice não único `IDX_health_conditions_user` cobre o escopo por `userId`. A categoria e o detalhe (até 500 caracteres, com `trim`) são validados no serviço/DTO, sem `CHECK`; o detalhe vazio vira `null` e não altera a restrição. A revogação do consentimento limpa `users.healthConditionConsentAt` e apaga todas as linhas do atleta na mesma transação; nenhum valor de categoria/detalhe é logado. A restrição fixa por categoria e o snapshot interno são derivados no serviço/helper puro, sem coluna persistida. Sem migration versionada (`§20`).
 - `coach_update_marks` (F09) guarda a última versão vista ou o baseline de cada Balanço semanal/Insight do atleta; `users.coachShortcutStartedAt` marca o primeiro acesso ao atalho. A impressão digital não é coluna do conteúdo: é recalculada a partir do que está visível no momento da consulta (`§11.13`), então métrica ou nota derivada que muda reacende o indicador sem alterar a linha do balanço. Marks de conteúdo que deixou de ser visível (plano fora do vigente, meta excluída, insight apagado) são ignorados e não contam como novidade.
 - `activities.suffer_score` (F07, planejado) existe só quando o detalhe da atividade o trouxe; upsert nunca apaga o valor com `null`/`undefined`, e a ausência é tratada como falta de evidência.
 - `training_sessions.type` aceita `benchmark` sem coluna nova; ao vincular a atividade, a extração do trecho de 3 km atualiza `goals.threeKmTime`, `threeKmVerifiedAt` e limpa `benchmarkRetryAt`, ou grava `benchmarkRetryAt` e a nota fixa nas notas da sessão (`§8.15`).
@@ -668,16 +668,16 @@ erros e snapshot; o controller fica fino, sem spec próprio.
 - Sempre busca as atividades do Strava e faz upsert de cada uma.
 - Esse fluxo acontece no login e pode ser custoso para históricos grandes.
 
-### 5.7 Condições de saúde (F14-T01, planejado)
+### 5.7 Condições de saúde (F14-T01, entregue)
 
 Módulo `src/health-conditions/`: entidade `health_conditions` (`§4.1`), `HealthConditionsService`,
 `HealthConditionsController`, DTOs `CreateHealthConditionDto`/`UpdateHealthConditionDto` e helpers
 puros `health-condition-restriction.ts` e `health-conditions-context.ts`.
 `HealthConditionsModule` registra `HealthCondition` e `User` em `TypeOrmModule.forFeature`, importa
-`SessionModule` (não `AuthModule`), declara controller, service e helpers e exporta
-`HealthConditionsService`; o `AppModule` importa o módulo. Nesta tarefa o módulo não importa
-`TrainingPlansModule` e não altera **Plano**; a injeção para o ajuste imediato e a transição de
-pendente ficam na F14-T03. Todas as rotas resolvem o usuário por
+`SessionModule` (não `AuthModule`), declara controller e service (helpers puros em arquivos próprios,
+sem injeção) e exporta `HealthConditionsService`; o `AppModule` importa o módulo. Nesta entrega o
+módulo não importa `TrainingPlansModule` e não altera **Plano**; a injeção para o ajuste imediato e a
+transição de pendente ficam na F14-T03. Todas as rotas resolvem o usuário por
 `AuthSessionService.resolveUserId(req)` e escopam por `userId`.
 
 Rotas autenticadas:
@@ -3398,6 +3398,7 @@ corrigir sem pedido explícito.
 
 - Backend: specs unitários por módulo, com destaque para `training-plans`, `coach`, `activity-matcher`, `health`, `achievements`, `adherence`, `activity-features`, `health-guidance`, `weekly-reviews` e `strength-workouts.service.spec.ts` (F10-T01, entregue; repositórios, transação e relógio dublados, sem Postgres/Redis/OpenAI); os casos de contexto do Balanço semanal e do chat foram entregues na F10-T02 e acrescentados aos specs puros existentes (`weekly-review-context.spec.ts`, `weekly-reviews.service.spec.ts`, `coach.service.spec.ts`, além do caso de prompt em `ai.service.spec.ts`), sem banco, Redis, OpenAI ou runner de frontend.
 - Backend (F11-T01, entregue): o único spec novo é `src/exercise-catalog/exercise-catalog.service.spec.ts`, com repositório dublado e sem Postgres/Redis/OpenAI, cobrindo busca, ordenação, validação de `q`, campos sem binário, imagem por id, `404` e ausência de filtro por usuário; o controller é fino e não tem spec próprio. O script de importação e as rotas são conferidos por revisão do diff e roteiro manual; `npx jest src/exercise-catalog/exercise-catalog.service.spec.ts`, `npx eslint` nos arquivos TS alterados e `npm run build` são a verificação do backend.
+- Backend (F14-T01, entregue): o único spec novo é `src/health-conditions/health-conditions.service.spec.ts`, com repositórios, transação e relógio dublados e sem Postgres/Redis/OpenAI, cobrindo consentimento idempotente, revogação transacional, CRUD, validação, restrição fixa/combinada, snapshot, escopo por `userId`, erros e ausência de log; o controller é fino e não tem spec próprio. `npx jest src/health-conditions/health-conditions.service.spec.ts`, `npx eslint` nos arquivos TS alterados e `npm run build` são a verificação do backend.
 - Frontend: não há suíte de testes automatizados no repositório; a F09-T02 e a F10-T03 mantêm a prova
   de frontend por `npx tsc --noEmit` e pelo roteiro manual da spec §8.3.
 - Frontend (F11-T03, entregue): sem runner novo; o seletor do Catálogo de exercícios e a integração
@@ -3458,7 +3459,7 @@ relato ativo e follow-up desde a T05. A F10-T01 (entregue) segue esta receita na
 `userId` e registro no HLD §8. A F11-T01 (entregue) segue a receita nas duas rotas de
 `/exercise-catalog` (`§8.19`), autenticadas por `resolveUserId(req)` e com a exceção justificada de
 não filtrar por `userId` porque a tabela `exercise_catalog_items` é referência global sem dado
-pessoal; controller fino sem spec próprio. A F14-T01 (planejado) segue a receita nas seis rotas de
+pessoal; controller fino sem spec próprio. A F14-T01 (entregue) segue a receita nas seis rotas de
 `/health-conditions` (`§5.7`), com DTOs, `AuthSessionService.resolveUserId(req)`, escopo por
 `userId`, erros `{ code, message }` e controller fino sem spec próprio.
 
@@ -3476,7 +3477,7 @@ são preenchidas pelas tarefas seguintes. A Calibração (F07-T05) segue a recei
 segue a receita em `strength_workouts` (UUID v7, único `(userId, date)`) e
 `strength_workout_exercises` (FK em cascata para o treino). A F11-T01 (entregue) segue a receita em
 `exercise_catalog_items` (UUID v7, único `sourceId`, sem `userId` nem FK, referência global sem dado
-pessoal). A F14-T01 (planejado) segue a receita em `health_conditions` (UUID v7, `userId` sem FK,
+pessoal). A F14-T01 (entregue) segue a receita em `health_conditions` (UUID v7, `userId` sem FK,
 índice não único `IDX_health_conditions_user`, sem `CHECK`, `§4.1` e `§5.7`).
 
 ### 19.3 Nova página no frontend
@@ -3581,7 +3582,7 @@ nova é criada.
 - **Sem migration (F06)**: `discomfort_reports` e as colunas `frozenAt`/`frozenReason` não têm migration versionada; desenvolvimento depende de `synchronize` e produção continua bloqueada pela lacuna de migrations.
 - **Sem migration (F07-T04)**: `activities.suffer_score` não tem migration versionada; desenvolvimento depende de `synchronize` e produção continua dependente da lacuna de migrations.
 - **Medidas corporais (F13-T01, backend entregue)**: `body_measurements` e `users.bodyMeasurementsConsentAt` seguem sem migration versionada; desenvolvimento depende de `synchronize` e produção continua dependente da lacuna de migrations. O consentimento de medidas é separado do de saúde e não muda por `PATCH /users/me`; revogar apaga as medidas e o instante na mesma transação. O último valor e o histórico são derivados na leitura, sem coluna persistida; o snapshot interno para o coach limita o histórico a 20 registros e é nulo sem consentimento ou sem medidas. Positividade e “ao menos um valor” são validados no service/DTO, sem `CHECK`; valores de medidas não são logados. A cobertura desta entrega é o spec unitário do service (controller fino sem spec próprio); a integração no chat/Balanço já entrou na F13-T02 e a área no Perfil na F13-T03 (entregue).
-- **Condições de saúde (F14-T01, planejado)**: `health_conditions` e `users.healthConditionConsentAt` seguem sem migration versionada; desenvolvimento depende de `synchronize` e produção continua dependente da lacuna de migrations. O consentimento de condição é separado do de saúde e do de medidas e não muda por `PATCH /users/me`; revogar limpa o instante e apaga todas as condições do atleta na mesma transação, sem tocar Plano, Medidas corporais ou outros consentimentos. Categoria fechada e detalhe (até 500 caracteres, `trim`, vazio→`null`) são validados no service/DTO, sem `CHECK`; nenhum valor de categoria/detalhe é logado. A restrição fixa e combinada e o snapshot interno são derivados no serviço/helper puro; as mutações devolvem `planAdjustment: null` nesta entrega. A cobertura é o spec unitário do service (controller fino sem spec próprio); ajuste imediato, geração, calibração, coach e interface entram nas tarefas 02–07.
+- **Condições de saúde (F14-T01, backend entregue)**: `health_conditions` e `users.healthConditionConsentAt` seguem sem migration versionada; desenvolvimento depende de `synchronize` e produção continua dependente da lacuna de migrations. O consentimento de condição é separado do de saúde e do de medidas e não muda por `PATCH /users/me`; revogar limpa o instante e apaga todas as condições do atleta na mesma transação, sem tocar Plano, Medidas corporais ou outros consentimentos. Categoria fechada e detalhe (até 500 caracteres, `trim`, vazio→`null`) são validados no service/DTO, sem `CHECK`; nenhum valor de categoria/detalhe é logado. A restrição fixa e combinada e o snapshot interno são derivados no serviço/helper puro; as mutações devolvem `planAdjustment: null` nesta entrega. A cobertura é o spec unitário do service (controller fino sem spec próprio); ajuste imediato, geração, calibração, coach e interface seguem nas tarefas 02–07.
 - **Medidas corporais no coach (F13-T02, entregue)**: o chat e o Balanço semanal consomem `BodyMeasurementsService.getSnapshot` (último valor por campo + até 20 registros recentes) só com consentimento e registros; o bloco de Medidas corporais entra no contexto do chat (compartilhado por `POST /coach/chat` e `POST /coach/chat/stream`) e `bodyMeasurements` entra no contexto (`medidasCorporais`) e no hash do Balanço. O hash cobre exatamente o snapshot enviado; mudar uma medida muda o hash e faz a revisão `partial` ser regerada na próxima leitura, sob o hash e a trava de 60 s existentes, sem bloquear na IA, enquanto a `final` permanece congelada; sem snapshot o hash existente não muda. A regra compartilhada `BODY_MEASUREMENTS_RULES` entra nos prompts de `coach_reply` e `weekly_review` sem tarefa, tier, timeout, teto, fornecedor, porta, tipo de proposta ou mudança em `ProposalValidationService`; medidas não alteram plano, política de idade, alerta de saúde, analytics, aderência, conquistas, insights nem `coach-updates`. O custo pode acionar uma regeração `partial` por mudança de snapshot e continua sem orçamento por atleta. A cobertura são asserções nos specs existentes de `CoachService`, `AiService`, `WeeklyReviewContext` e `WeeklyReviewsService`.
 - **Planos órfãos antigos**: planos e revisões deixados por exclusões de meta anteriores à exclusão transacional continuam no banco; ficam apenas ocultos pelo plano vigente (`F05-T07`) — fora de `GET /training-plans`, sem resolver balanço (`no_plan`/`NO_PLAN`), fora de `latest` e sem disparar IA —, sem limpeza única nesta entrega.
 - **Medidas corporais no Perfil (F13-T03, entregue)**: a área `body-measurements-card` vive em `/profile` sem página, item de sidebar, Server Action, WebSocket ou SSE novo e isola carregamento/erro do restante do Perfil; consentimento, formulário por data, último valor, histórico, edição, exclusão e revogação seguem o contrato de `§5.6` e `§17.6`. Salvar vazio ou com data futura depende da validação do servidor, exibindo a mensagem em pt-BR; falha ao salvar mantém os valores digitados. A prova é `npx tsc --noEmit` e o roteiro manual da spec §8.3, sem runner de testes de frontend; datas são formatadas como calendário local para não deslocar o dia em fusos negativos.
