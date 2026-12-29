@@ -1,6 +1,6 @@
 # PRD — Weight and health in plan
 
-> **Status:** rascunho
+> **Status:** pronto
 > **Funcionalidade:** `F14`
 > **Roadmap:** [docs/roadmap.md](../../roadmap.md)
 > **Product brief:** [docs/product-brief.md](../../product-brief.md)
@@ -121,8 +121,9 @@ continuam sendo as questões em aberto do [product brief](../../product-brief.md
     existentes. Não há regra automática por peso ou IMC, o atleta não é classificado por peso, IMC ou
     medidas e o produto não infere condição de saúde pelas medidas.
 11. **O que não muda.** O **Relato de desconforto**, o **Alerta de orientação**, o **Alerta de
-    saúde**, a **Política de idade**, o **Analytics semanal**, a **Aderência**, o **Próximo treino**,
-    o **Treino de força** e o **Catálogo de exercícios** continuam com as regras atuais e não são
+    saúde**, o **Alerta de excesso de treino**, a **Política de idade**, o **Check-in semanal**, o
+    **Analytics semanal**, a **Aderência**, o **Próximo treino**, a **Sessão de retorno**, o
+    **Treino de força** e o **Catálogo de exercícios** continuam com as regras atuais e não são
     alterados pela **Condição de saúde**; a classificação de risco do **Relato de desconforto** na
     `F06` continua como está.
 12. **Falha ou vazio.** Sem declarações, a área mostra o estado vazio em pt-BR; ao carregar, o estado
@@ -234,8 +235,9 @@ continuam sendo as questões em aberto do [product brief](../../product-brief.md
     restrição determinística; o coach não cria, não altera e não remove **Condição de saúde**, não
     decide a restrição e a IA nunca grava ou altera o **Plano**.
 15. A **Condição de saúde** não muda a classificação de risco nem a orientação do **Relato de
-    desconforto**, o **Alerta de orientação**, o **Alerta de saúde**, a **Política de idade**, o
-    **Analytics semanal**, a **Aderência**, o **Próximo treino**, o **Treino de força** nem o
+    desconforto**, o **Alerta de orientação**, o **Alerta de saúde**, o **Alerta de excesso de
+    treino**, a **Política de idade**, o **Check-in semanal**, o **Analytics semanal**, a
+    **Aderência**, o **Próximo treino**, a **Sessão de retorno**, o **Treino de força** nem o
     **Catálogo de exercícios**.
 16. Peso, altura e circunferências continuam como **Medidas corporais** da `F13`, sem regra
     automática por peso ou IMC, sem classificação por peso, IMC ou medidas e sem diagnóstico ou
@@ -348,8 +350,9 @@ mudar o sentido.
   [product brief](../../product-brief.md).
 - **Metas numéricas das métricas do product brief** — continuam como questões em aberto do
   [product brief](../../product-brief.md).
-- **Validação clínica da lista e dos limiares numéricos** — fica como questão em aberto; o PRD
-  registra as categorias e alavancas a validar.
+- **Validação clínica da lista e dos limiares numéricos** — fica como requisito de liberação antes
+  da entrega, não como decisão de produto em aberto; o PRD registra as categorias e alavancas a
+  validar.
 - **Implementação visual, rotas, contratos, estado e armazenamento** — pertencem à spec, ao
   [LLD](../../lld.md) e ao [design system](../../design-system.md), seguindo o estilo visual vigente
   do webapp; o PRD registra o comportamento observável.

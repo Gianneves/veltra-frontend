@@ -153,6 +153,7 @@ Componentes transversais:
 |---|---|---|
 | `auth` | OAuth Strava, sessão, JWT de recuperação, logout. | Strava, Redis, Users |
 | `users` | Perfil, data de nascimento, consentimento, tokens Strava. | Strava, Activities |
+| `health-conditions` (F14-T01, entregue) | Consentimento de condição de saúde, CRUD das Condições de saúde (lista fechada em pt-BR) e snapshot interno para o coach com a restrição efetiva. | — (banco) |
 | `body-measurements` (F13-T01) | Consentimento de medidas corporais, CRUD das Medidas corporais por data, último valor/histórico e snapshot para o coach (atual + últimos 20). | — (banco) |
 | `activities` | Persistência, listagem, filtros, detalhe e upsert de corridas. | Insights, AI |
 | `strava` | Cliente da API do Strava e subscriptions de webhook. | Strava |
@@ -618,14 +619,12 @@ erDiagram
   training_sessions ||--o| discomfort_reports : retorno
   users ||--o{ coach_update_marks : marca
   users ||--o{ body_measurements : registra
-  users ||--o{ weekly_checkins : registra
-  users ||--o{ strength_workouts : registra
-  strength_workouts ||--o{ strength_workout_exercises : contem
+  users ||--o{ health_conditions : declara
 ```
 
 | Entidade | Papel | Chave |
 |---|---|---|
-| `users` | Atleta, tokens Strava, nascimento, consentimento de saúde e de medidas corporais e corte do primeiro acesso ao atalho do coach (F09). | `id` UUID v7; `stravaId` único |
+| `users` | Atleta, tokens Strava, nascimento, consentimento de saúde e de medidas corporais, consentimento de condição de saúde (F14-T01, entregue) e corte do primeiro acesso ao atalho do coach (F09). | `id` UUID v7; `stravaId` único |
 | `activities` | Corrida importada do Strava, incluindo voltas e embedding. | `id` UUID v7; `activityStravaId` único |
 | `insights` | Insight da IA por atividade (1:1). | `activityId` único |
 | `goals` | Meta ativa com distância, data, benchmark, preferências e, na F08-T01/T02/T03/T04 (entregues), dia da Sessão de benchmark (`benchmarkDate`), `benchmarkBeforePlan`, estado do ciclo e retry de `plan_failed`/`benchmark_failed`. | `id` UUID v7 |
@@ -639,9 +638,7 @@ erDiagram
 | `discomfort_reports` | Relato de desconforto, risco, sessão de retorno e decisões; o texto fica nas mensagens. | `id` UUID v7; `userId`, `conversationId` |
 | `coach_update_marks` (F09) | Última versão vista/baseline de cada Balanço semanal ou Insight do atleta. | `id` UUID v7; único `(userId, kind, contentId)` |
 | `body_measurements` (F13-T01) | Medidas corporais do atleta por data (peso, altura e circunferências). | `id` UUID v7; único `(userId, date)` |
-| `weekly_checkins` (F12, planejado) | Check-in semanal opcional do atleta com nível, nota curta e congelamento após o domingo local; existe sem Plano vigente. | `id` UUID v7; único `(userId, weekStart)` |
-| `strength_workouts` (F10-T01, entregue) | Treino de força do atleta em uma data local, com nome e conclusão manual; não é Sessão nem Atividade e existe sem Plano vigente. | `id` UUID v7; único `(userId, date)` |
-| `strength_workout_exercises` (F10-T01, entregue) | Exercícios de um Treino de força, ordenados, com nome livre, séries, repetições e carga em kg. | `id` UUID v7; `workoutId` |
+| `health_conditions` (F14-T01, entregue) | Condições de saúde declaradas pelo atleta (categoria da lista fechada e detalhe livre opcional), com índice por atleta e sem restrição única por categoria. | `id` UUID v7; `userId` |
 | `exercise_catalog_items` (F11-T01, entregue) | Catálogo de exercícios como referência global sem dono: nome em pt-BR, atribuição/autor/licença do exercício e da imagem, imagem estática em `bytea`; não há vínculo persistente com Treino de força ou Exercício salvo. | `id` UUID v7; `sourceId` único |
 
 Detalhes de colunas, índices e relações físicas estão no [LLD](./lld.md#4-modelo-de-dados).
@@ -657,6 +654,7 @@ Prefixo global: `/api/v1`. Swagger em `/api-doc` fora de produção. Rate limit 
 | Auth | `GET /auth/strava/connect`, `GET /auth/strava/callback`, `GET /auth/me`, `POST /auth/logout` |
 | Users | `GET /users/me`, `PATCH /users/me` |
 | Body measurements (F13-T01) | `GET /body-measurements`, `PUT /body-measurements/:date`, `DELETE /body-measurements/:date`, `POST /body-measurements/consent`, `DELETE /body-measurements/consent` |
+| Health conditions (F14-T01, entregue) | `GET /health-conditions`, `POST /health-conditions/consent`, `DELETE /health-conditions/consent`, `POST /health-conditions`, `PUT /health-conditions/:id`, `DELETE /health-conditions/:id` |
 | Activities | `POST /activities`, `GET /activities`, `GET /activities/years`, `GET /activities/:id`, `GET /activities/:id/insight`, `POST /activities/:id/insight` |
 | Training plans | `GET /training-plans/current`, `GET /training-plans`, `GET /training-plans/pattern`, `GET /training-plans/by-week`, `POST /training-plans/regenerate` (F08-T03/T04, entregue: recebe `benchmarkDate` para iniciar plano novo em espera e ignora o dia abaixo de 12 anos), `PUT /training-plans/:planId/sessions/batch`, `PUT /training-plans/:planId/sessions/:sessionId/activity`, `PUT /training-plans/:planId/sessions/:sessionId` |
 | Goals | `GET /goals`, `GET /goals/:id`, `POST /goals`, `PUT /goals/:id`, `DELETE /goals/:id`, `POST /goals/assessment`, `POST /goals/:id/retry` (F08-T02/T03/T04, entregue para `plan_failed` e `benchmark_failed`, inclusive Plano conservador abaixo de 12 anos) |
@@ -772,6 +770,7 @@ Estas regras não podem ser violadas sem atualização explícita deste HLD e do
 | Outros esportes | Apenas `Run`/`TrailRun`/`VirtualRun` são considerados em fluxos de corrida; o restante é ignorado/removido. |
 | Consentimento de saúde | É armazenado e exibido, mas as políticas de idade são aplicadas independentemente do consentimento. |
 | Medidas corporais (F13-T01, backend entregue) | `body_measurements` e `users.bodyMeasurementsConsentAt` não têm migration versionada; desenvolvimento depende do `synchronize` e produção continua dependente da lacuna de migrations. O consentimento de medidas é separado do de saúde e não muda por `PATCH /users/me`; revogar apaga as medidas e o instante na mesma transação. Positividade e “ao menos um valor” são validados no service/DTO, sem `CHECK`; valores de medidas não são logados. O snapshot interno para o coach traz o último valor por campo e até 20 registros recentes. O backend tem spec unitário do service (controller fino sem spec próprio); a integração no chat/Balanço entrou na F13-T02 e a área no Perfil na F13-T03 (entregue). |
+| Condições de saúde (F14-T01, backend entregue) | `health_conditions` e `users.healthConditionConsentAt` nascem sem migration versionada (desenvolvimento depende do `synchronize`; produção continua dependente da lacuna de migrations). O consentimento de condição é próprio, separado do de saúde e do de medidas, e não muda por `PATCH /users/me`; revogar limpa o instante e apaga todas as condições do atleta na mesma transação. Categoria fechada e detalhe (até 500 caracteres, `trim`) são validados no service/DTO, sem `CHECK`; valores de categoria/detalhe não são logados. O snapshot interno traz condições (categoria, rótulo, detalhe) e restrição efetiva; a lista fechada, a restrição combinada e o snapshot são cobertos pelo spec unitário do service (controller fino sem spec próprio), e as mutações respondem `planAdjustment: null` nesta entrega. O ajuste do Plano, a interface e o contexto do coach seguem nas tarefas 02–07. |
 | Medidas corporais no coach (F13-T02, entregue) | O chat (`POST /coach/chat` e `POST /coach/chat/stream`) e o Balanço semanal recebem o snapshot de Medidas corporais (último valor por campo + até 20 registros recentes) somente com consentimento e registros; o bloco entra no contexto do chat e `bodyMeasurements` no contexto e no hash de insumo do Balanço, cobrindo exatamente o snapshot enviado. Sem snapshot, o bloco é omitido e o hash existente não muda. A regra compartilhada `BODY_MEASUREMENTS_RULES` entra nos prompts de `coach_reply` e `weekly_review` (sem inventar/estimar composição, sem diagnóstico/classificação por peso/IMC, sem prescrever tratamento, propostas só pelos mecanismos existentes e ação do atleta). Nenhuma tarefa, tier, timeout, teto de tokens, fornecedor, porta de IA, tipo de proposta ou mudança em `ProposalValidationService` é criada; medidas não alteram plano, política de idade, alertas de saúde, analytics, aderência, conquistas, insights nem `coach-updates`. Mudar uma medida pode acionar uma regeração `partial` do Balanço uma vez por insumo, sem orçamento por atleta. |
 | Medidas corporais no Perfil (F13-T03, entregue) | A área **Medidas corporais** vive em `components/ui/body-measurements-card.tsx` e é montada em `/profile`, sem página, item de sidebar, Server Action, WebSocket ou SSE novo; ela busca a visão em `useEffect` com flag `active` e isola carregamento e erro do restante do Perfil, que continua utilizável. Sem consentimento mostra o texto de referência e a ação de aceitar; com consentimento mostra o formulário por data (máximo hoje, seis campos em kg/cm e escolher data registrada carrega os valores), o último valor de cada medida e o histórico por data decrescente, com edição e exclusão confirmadas em `alert-dialog` e revogação confirmada que volta ao estado sem consentimento. Erro ao salvar mantém os valores digitados e exibe a mensagem do servidor em pt-BR (ou fallback fixo); a interface lê somente a visão da sessão atual e não guarda medidas em cache persistente. Datas e números usam `lib/format.ts`, com data de calendário local. A prova é `npx tsc --noEmit` e o roteiro manual da spec §8.3, sem runner de frontend novo. |
 | Balanço semanal | Nasce, atualiza e finaliza na leitura ou no pedido explícito, sem cron; abrir várias semanas elegíveis paga uma chamada premium por semana, limitada pelo hash de insumo e pela trava de 60 s. A finalização depende da primeira leitura depois do domingo, e a atividade que chega antes dela entra no retrato final sem a nota de atraso. |
