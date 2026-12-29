@@ -1,7 +1,9 @@
 "use client";
 
-import { Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { Plus, Search, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ExerciseCatalogPicker } from "@/components/exercise-catalog-picker";
 import {
   STRENGTH_WORKOUT_INPUT_CLASS,
   type StrengthWorkoutExerciseDraft,
@@ -29,6 +31,13 @@ export function StrengthWorkoutExercisesEditor({
   onAdd,
   onRemove,
 }: StrengthWorkoutExercisesEditorProps) {
+  const [openPickerIndex, setOpenPickerIndex] = useState<number | null>(null);
+
+  function handleRemove(index: number) {
+    setOpenPickerIndex(null);
+    onRemove(index);
+  }
+
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
@@ -151,7 +160,7 @@ export function StrengthWorkoutExercisesEditor({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    onClick={() => onRemove(index)}
+                    onClick={() => handleRemove(index)}
                     disabled={exercises.length <= 1}
                     aria-label="Remover exercício"
                     title="Remover exercício"
@@ -159,6 +168,30 @@ export function StrengthWorkoutExercisesEditor({
                     <Trash2 size={16} />
                   </Button>
                 </div>
+              </div>
+              <div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-expanded={openPickerIndex === index}
+                  onClick={() =>
+                    setOpenPickerIndex((current) =>
+                      current === index ? null : index,
+                    )
+                  }
+                >
+                  <Search size={14} /> Buscar no catálogo
+                </Button>
+                {openPickerIndex === index && (
+                  <ExerciseCatalogPicker
+                    onSelect={(name) => {
+                      onChange(index, "name", name);
+                      setOpenPickerIndex(null);
+                    }}
+                    onUseFreeName={() => setOpenPickerIndex(null)}
+                  />
+                )}
               </div>
             </div>
           );

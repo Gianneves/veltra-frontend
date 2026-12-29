@@ -227,6 +227,11 @@ Um dado do corpo do atleta informado por ele com data — peso, altura ou circun
 ao atleta e ao coach.
 _Avoid_: shape, físico, medidas do corpo
 
+**Condição de saúde**:
+A condição ou limitação de saúde declarada pelo próprio atleta no Perfil do atleta, usada como dado
+de segurança que o Plano respeita; não é diagnóstico nem Relato de desconforto.
+_Avoid_: doença, condição médica, diagnóstico, limitação de treino
+
 **Política de idade**:
 O conjunto de limites de distância, volume e qualidade que varia com a idade do atleta.
 _Avoid_: restrição, limite de idade, regra de segurança
@@ -258,6 +263,11 @@ _Avoid_: aceite, termo, autorização
 O registro de que o atleta aceita o uso das suas Medidas corporais para o acompanhamento do treino;
 revogá-lo apaga todas as Medidas corporais do atleta.
 _Avoid_: aceite de medidas, autorização de peso
+
+**Consentimento de condição de saúde**:
+O registro de que o atleta aceita o uso das suas Condições de saúde para orientar o Plano e o contexto
+do coach; revogá-lo apaga todas as Condições de saúde do atleta.
+_Avoid_: aceite de condição, autorização de saúde
 
 ### Integração
 

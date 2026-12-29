@@ -37,6 +37,8 @@ modalidades além de corrida e treino de força.
    ajusta é o atleta.
 6. O treino de força do dia vive junto do plano, com séries, repetições e carga registradas pelo
    atleta para acompanhar a progressão.
+7. A condição de saúde declarada pelo atleta orienta o plano e o contexto do coach, sem diagnóstico
+   nem substituição de profissional.
 
 ---
 
@@ -53,6 +55,8 @@ modalidades além de corrida e treino de força.
 - Catálogo de exercícios com busca e imagens.
 - Coach com leitura do volume de corrida e força e alerta de excesso de treino.
 - Medidas corporais no Perfil do atleta.
+- Condição de saúde declarada no Perfil do atleta, com consentimento próprio, e restrição de
+  segurança do Plano por volume, longão e qualidade.
 - Insight por corrida e feed de insights.
 - Chat com o coach, com propostas de mudança negociadas e aplicadas pelo atleta.
 - Analytics da semana atual, conquistas, melhores tempos e previsões.

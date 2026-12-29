@@ -815,3 +815,14 @@ export interface StrengthWorkoutMutationResult {
   message?: string;
   workoutId?: string;
 }
+
+export interface ExerciseCatalogItem {
+  id: string;
+  name: string;
+  attribution: string;
+  author: string;
+  license: string;
+  imageAttribution: string;
+  imageAuthor: string;
+  imageLicense: string;
+}
