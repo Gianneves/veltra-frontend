@@ -74,7 +74,7 @@ function Metrics({ metrics }: { metrics: WeeklyReviewMetrics }) {
         </p>
       </div>
       <StatItem
-        label="Sessões"
+        label="Aderência"
         value={`${metrics.completedSessions} / ${metrics.plannedSessions}`}
       />
       <StatItem

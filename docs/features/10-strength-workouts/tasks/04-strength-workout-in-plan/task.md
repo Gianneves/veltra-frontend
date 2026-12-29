@@ -1,6 +1,6 @@
 # 04: Treino de força no dia do Plano e rótulo de Aderência
 
-**Status:** a fazer
+**Status:** concluída
 
 **Objetivo:** exibir no dia do Plano o Treino de força daquela data ao lado da Sessão (inclusive no dia de descanso), com a ação "Ver treino", e renomear o rótulo da métrica de aderência do Balanço semanal para "Aderência" quando ela passa a contar Sessões e Treinos de força.
 
@@ -16,8 +16,8 @@
 
 ## Critérios de aceite
 
-- [ ] **CA1** · `/training-plan` carrega os Treinos de força uma vez e, para cada dia de cada semana exibida, mostra o Treino de força da data correspondente ao lado da Sessão com a ação "Ver treino" que abre `/strength-workouts/[id]`; a data do dia é calculada a partir de `weekStart` + `dayOrder` no calendário local, sem deslocar por UTC.
-- [ ] **CA2** · O Treino de força aparece ao lado de qualquer Sessão, inclusive `rest`; o dia sem treino fica como antes; a Sessão de descanso continua não concluível e não é alterada; o treino em dia de prova/benchmark também aparece sem criar colisão ou mudar o funcionamento do plano.
-- [ ] **CA3** · Falha ao carregar os Treinos de força em `/training-plan` mostra aviso não bloqueante em pt-BR com "Tentar novamente" e mantém o Plano de corrida visível e interativo; não derruba a tela nem impede carregar plano, metas ou outros dados.
-- [ ] **CA4** · O `weekly-review-card` mostra o rótulo "Aderência" no lugar de "Sessões" para `completedSessions / plannedSessions`, sem mudar a forma da resposta nem o cálculo no frontend; Dashboard, Analytics, Atividades, chat e demais telas continuam sem exibir Treino de força.
-- [ ] **CA5** · `npx tsc --noEmit` passa no frontend; o roteiro manual da spec §8.3 (itens 1, 4, 9 e 13) é executado e registra o resultado esperado; HLD/LLD/design system são atualizados com o as-built e sem os marcadores `(F10, planejado)` do escopo restante.
+- [x] **CA1** · `/training-plan` carrega os Treinos de força uma vez e, para cada dia de cada semana exibida, mostra o Treino de força da data correspondente ao lado da Sessão com a ação "Ver treino" que abre `/strength-workouts/[id]`; a data do dia é calculada a partir de `weekStart` + `dayOrder` no calendário local, sem deslocar por UTC.
+- [x] **CA2** · O Treino de força aparece ao lado de qualquer Sessão, inclusive `rest`; o dia sem treino fica como antes; a Sessão de descanso continua não concluível e não é alterada; o treino em dia de prova/benchmark também aparece sem criar colisão ou mudar o funcionamento do plano.
+- [x] **CA3** · Falha ao carregar os Treinos de força em `/training-plan` mostra aviso não bloqueante em pt-BR com "Tentar novamente" e mantém o Plano de corrida visível e interativo; não derruba a tela nem impede carregar plano, metas ou outros dados.
+- [x] **CA4** · O `weekly-review-card` mostra o rótulo "Aderência" no lugar de "Sessões" para `completedSessions / plannedSessions`, sem mudar a forma da resposta nem o cálculo no frontend; Dashboard, Analytics, Atividades, chat e demais telas continuam sem exibir Treino de força.
+- [x] **CA5** · `npx tsc --noEmit` passa no frontend; o roteiro manual da spec §8.3 (itens 1, 4, 9 e 13) é executado e registra o resultado esperado; HLD/LLD/design system são atualizados com o as-built e sem os marcadores `(F10, planejado)` do escopo restante.
