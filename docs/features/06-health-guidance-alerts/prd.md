@@ -1,6 +1,6 @@
 # PRD — Health guidance alerts
 
-> **Status:** rascunho
+> **Status:** pronto
 > **Funcionalidade:** `F06`
 > **Roadmap:** [docs/roadmap.md](../../roadmap.md)
 > **Product brief:** [docs/product-brief.md](../../product-brief.md)

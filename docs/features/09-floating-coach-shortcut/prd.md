@@ -1,6 +1,6 @@
 # PRD — Floating coach shortcut
 
-> **Status:** rascunho
+> **Status:** pronto
 > **Funcionalidade:** `F09`
 > **Roadmap:** [docs/roadmap.md](../../roadmap.md)
 > **Product brief:** [docs/product-brief.md](../../product-brief.md)

@@ -1,6 +1,6 @@
 # PRD — Body measurements
 
-> **Status:** rascunho
+> **Status:** pronto
 > **Funcionalidade:** `F13`
 > **Roadmap:** [docs/roadmap.md](../../roadmap.md)
 > **Product brief:** [docs/product-brief.md](../../product-brief.md)

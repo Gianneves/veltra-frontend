@@ -1,6 +1,6 @@
 # PRD — Weekly coach review
 
-> **Status:** rascunho
+> **Status:** pronto
 > **Funcionalidade:** `F05`
 > **Roadmap:** [docs/roadmap.md](../../roadmap.md)
 > **Product brief:** [docs/product-brief.md](../../product-brief.md)

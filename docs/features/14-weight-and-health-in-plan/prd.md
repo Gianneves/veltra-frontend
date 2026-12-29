@@ -1,6 +1,6 @@
 # PRD — Weight and health in plan
 
-> **Status:** rascunho
+> **Status:** pronto
 > **Funcionalidade:** `F14`
 > **Roadmap:** [docs/roadmap.md](../../roadmap.md)
 > **Product brief:** [docs/product-brief.md](../../product-brief.md)
