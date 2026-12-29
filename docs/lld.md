@@ -94,7 +94,7 @@ Ordem de configuração:
 - `TypeOrmModule.forRootAsync` lendo `DB_*`:
   - `autoLoadEntities` quando `DB_AUTOLOADENTITIES === "1"`.
   - `synchronize` quando `DB_SYNCHRONIZE === "1"`.
-- Módulos importados: `Users`, `Redis`, `Auth`, `Strava`, `Activities`, `Insights`, `Ai`, `Goals`, `TrainingPlans`, `Coach`, `CoachUpdates`, `Analytics`, `Achievements`, `StravaWebhook`, `Health`, `WeeklyReviews`, `HealthGuidance`, `BodyMeasurements`, `ExerciseCatalog` (F11-T01, entregue) e `TrainingVolume` (F12, planejado).
+- Módulos importados: `Users`, `Redis`, `Auth`, `Strava`, `Activities`, `Insights`, `Ai`, `Goals`, `TrainingPlans`, `Coach`, `CoachUpdates`, `Analytics`, `Achievements`, `StravaWebhook`, `Health`, `WeeklyReviews`, `HealthGuidance`, `BodyMeasurements`, `ExerciseCatalog` (F11-T01, entregue) e `TrainingVolume` (F12-T01, entregue).
 
 ### 3.3 Variáveis de ambiente do backend
 
@@ -355,7 +355,7 @@ relatos ao longo do tempo. Sem `CHECK`: `status` e `risk` são `varchar` validad
 Índices: único em `(userId, kind, contentId)`; índice em `userId`. A linha existe para conteúdo do
 atleta já visto ou capturado no baseline do primeiro acesso; conteúdo ainda não visto não tem linha.
 
-#### `weekly_checkins` (F12, planejado)
+#### `weekly_checkins` (F12-T01, entregue)
 
 | Coluna | Tipo | Observação |
 | --- | --- | --- |
@@ -455,7 +455,7 @@ validados no serviço/script. Sem migration versionada (`§20`).
 - `plan_calibrations` (F07-T05) é 1:0..1 com o plano da semana 1 (`planId` único) e cascateia com ele; excluir a Meta remove o plano e a calibração sem limpeza manual. `content` é a proposta registrada e não muda sessões; a aplicação transacional (`F07-T06`) recalcula o pacote no estado atual e altera somente as sessões alvo, mantendo o `content` como auditoria (`§8.16`). `weekStart` é copiado do plano; `status` é validado no serviço e não tem `CHECK`. Sem migration versionada (`§20`).
 - `body_measurements` (F13-T01) guarda no máximo uma linha por `(userId, date)` (índice único). O último valor de cada campo e o histórico não são persistidos: são derivados na leitura a partir de todas as linhas do atleta (`§5.6`), então excluir uma linha ou revogar o consentimento recalcula ambos sem resíduo. A revogação limpa `users.bodyMeasurementsConsentAt` e apaga todas as linhas do atleta na mesma transação; não há FK nem `CHECK`, e os valores de medidas não são logados. Sem migration versionada (`§20`).
 - `coach_update_marks` (F09) guarda a última versão vista ou o baseline de cada Balanço semanal/Insight do atleta; `users.coachShortcutStartedAt` marca o primeiro acesso ao atalho. A impressão digital não é coluna do conteúdo: é recalculada a partir do que está visível no momento da consulta (`§11.13`), então métrica ou nota derivada que muda reacende o indicador sem alterar a linha do balanço. Marks de conteúdo que deixou de ser visível (plano fora do vigente, meta excluída, insight apagado) são ignorados e não contam como novidade. Na F12 (planejado), a versão do Balanço inclui também o Alerta de excesso e o Check-in semanal visíveis (`§11.13`).
-- `weekly_checkins` (F12, planejado) guarda no máximo uma linha por `(userId, weekStart)` no mesmo `weekStart` normalizado de `weekly_reviews`; não há tabela de alerta nem de volume derivado: o Alerta de excesso e as métricas de corrida/força são recalculados na leitura. O congelamento depois do domingo local é derivado do relógio, não persistido. Entidade `WeeklyCheckIn` com UUID v7 no `@BeforeInsert`, único `UQ_weekly_checkins_user_week`, sem FK explícita e sem migration versionada (`§20`). `coach_messages.decisions` (F12, planejado) é append-only e guarda só decisões de propostas de força do chat, análogo a `weekly_reviews.decisions`; propostas de corrida do chat seguem com descarte local.
+- `weekly_checkins` (F12-T01, entregue) guarda no máximo uma linha por `(userId, weekStart)` no mesmo `weekStart` normalizado de `weekly_reviews`; não há tabela de alerta nem de volume derivado: o Alerta de excesso e as métricas de corrida/força são recalculados na leitura. O congelamento depois do domingo local é derivado do relógio, não persistido. Entidade `WeeklyCheckIn` com UUID v7 no `@BeforeInsert`, único `UQ_weekly_checkins_user_week`, sem FK explícita e sem migration versionada (`§20`); a leitura semanal, o upsert do Check-in e o histórico do atleta foram entregues nessas três rotas do módulo `training-volume` (`§11.14`). `coach_messages.decisions` (F12, planejado) é append-only e guarda só decisões de propostas de força do chat, análogo a `weekly_reviews.decisions`; propostas de corrida do chat seguem com descarte local.
 - `weekly_reviews.proposals`/`decisions` (F12, planejado) passam a aceitar união discriminada por `kind`: propostas de sessão sem `kind` (ou `session_change`, como no relato F06) e propostas de força com `kind = "strength_workout_change"`, `workoutId`, `date`, `before` e `changes`. Nenhuma coluna nova; a validação e a aplicação são do service, e o histórico de decisões continua append-only (`§11.9`, `§11.14`).
 - `activities.suffer_score` (F07, planejado) existe só quando o detalhe da atividade o trouxe; upsert nunca apaga o valor com `null`/`undefined`, e a ausência é tratada como falta de evidência.
 - `training_sessions.type` aceita `benchmark` sem coluna nova; ao vincular a atividade, a extração do trecho de 3 km atualiza `goals.threeKmTime`, `threeKmVerifiedAt` e limpa `benchmarkRetryAt`, ou grava `benchmarkRetryAt` e a nota fixa nas notas da sessão (`§8.15`).
@@ -2076,8 +2076,9 @@ Arquivo: `src/coach/coach.service.ts`.
   força em Séries, Alerta de excesso e Check-in (nível/nota); no chat, os Treinos de força elegíveis
   para Proposta (hoje até +14 dias, não concluídos) são numerados `[TFn]`, no máximo 15; no Balanço
   parcial, os elegíveis vão de hoje até o fim das 3 semanas seguintes à avaliada.
-- Nota livre do Check-in semanal (F12, planejado): teto de 500 caracteres (mesmo padrão do motivo de
-  decisão de proposta), validado no DTO/serviço; valor vazio após trim vira `null`.
+- Nota livre do Check-in semanal (F12-T01, entregue): teto de 500 caracteres após trim (mesmo
+  padrão do motivo de decisão de proposta), validado no DTO/serviço; valor vazio após trim vira
+  `null`.
 
 ### 11.2 Endpoints
 
@@ -2654,17 +2655,22 @@ marks são gravados por `upsert` na chave `(userId, kind, contentId)`, e a colun
 `MarkCoachUpdatesSeenDto` (`items` com pelo menos um elemento, `kind` no enum e `contentId` UUID)
 e responde `{ hasUnread }` nas duas rotas.
 
-### 11.14 Volume híbrido, Check-in semanal e Alerta de excesso (F12, planejado)
+### 11.14 Volume híbrido, Check-in semanal e Alerta de excesso (F12-T01, backend entregue; demais tarefas planejadas)
 
-Módulo `src/training-volume/`: entidade `WeeklyCheckIn` (`weekly_checkins`, `§4.1`),
-`TrainingVolumeService`, `TrainingVolumeController`, DTOs, helper puro
-`training-volume-rules.ts`/`training-volume-context.ts` e constante de prompt
-`TRAINING_VOLUME_RULES`. O `TrainingVolumeModule` registra `WeeklyCheckIn`, `TrainingPlan`,
+Módulo `src/training-volume/` (F12-T01, entregue): entidade `WeeklyCheckIn` (`weekly_checkins`,
+`§4.1`), `TrainingVolumeService`, `TrainingVolumeController`, DTOs
+`GetWeeklyVolumeDto`/`PutWeeklyCheckInDto` e helpers puros de calendário local, somas e regra do
+alerta em `training-volume-rules.ts` (`startOfLocalWeek`, `resolveTrainingWeekWindow`,
+`windowForWeekStart`, `localDateOnly`, `runMetersInWeek`, `strengthSetsInWeek` e
+`buildExcessAlert`). O `TrainingVolumeModule` registra `WeeklyCheckIn`, `Goal`, `TrainingPlan`,
 `TrainingSession`, `Activity`, `StrengthWorkout`, `StrengthWorkoutExercise` e `User` em
 `TypeOrmModule.forFeature`, importa `SessionModule` (não `AuthModule`), exporta
-`TrainingVolumeService` para `WeeklyReviewsModule`, `CoachModule` e `CoachUpdatesModule`, e o
-`AppModule` importa o módulo. Todas as rotas resolvem o usuário por
-`AuthSessionService.resolveUserId(req)` e escopam por `userId` (`§19.1`).
+`TrainingVolumeService` e é importado pelo `AppModule`. O `TrainingVolumeService` expõe
+`getWeekly(userId, rawWeekStart?, now)`, `getCheckIns(userId, now)` e
+`saveCheckIn(userId, rawWeekStart, dto, now)`; o controller é fino, resolve o atleta por
+`AuthSessionService.resolveUserId(req)` nas três rotas e todas as leituras/escritas filtram por
+`userId` (`§19.1`). `training-volume-context.ts`, `TRAINING_VOLUME_RULES` e as integrações em
+`WeeklyReviewsModule`, `CoachModule` e `CoachUpdatesModule` entram nas tarefas 02 e 03 da F12.
 
 Rotas (todas autenticadas, `§19.1`, resposta em `snake_case`):
 
@@ -2767,9 +2773,29 @@ Integrações:
   funções de decisão em `weekly-reviews.ts`/`coach.ts`; `types.ts` ganha os tipos. Nenhuma página,
   item de sidebar, Server Action, WebSocket ou SSE novo.
 
-**As-built esperado:** o spec desta funcionalidade descreve os pontos de teste e os nomes finais;
-a tarefa que implementar deve trocar `(F12, planejado)` por `(F12, entregue)` e registrar as
-divergências nas lacunas (`§20`). Sem migration versionada (`§20`).
+**As-built F12-T01 (entregue):** `getWeekly` resolve a janela local (`weekStart` ausente usa a
+semana atual; `YYYY-MM-DD` e ISO de segunda normalizam para a segunda local 00:00 em ISO UTC;
+inválido/não segunda → `400 INVALID_WEEK`), busca o Plano vigente por `findActiveGoal`/
+`planBelongsToActiveGoal` (`sessions` com `plannedDistance`, excluindo `rest`) e lê até 4 semanas
+(`weekStart - 21 dias` a `weekEnd`) de atividades `RUN_SPORTS` do atleta e Treinos de força com
+exercícios; semana futura devolve `actual_meters = 0`, `strength_volume_sets = 0` e
+`excess_alert = null` sem consultar atividades/treinos futuros. A regra pura `buildExcessAlert`
+recebe essas atividades/Treinos, `hasPlan`/`plannedMeters`, o nível do Check-in da semana e `now`,
+usa `runMetersInWeek`/`strengthSetsInWeek` (as mesmas somas exibidas na leitura) e devolve `null`
+ou um único alerta com `reasons[]` na ordem `run_above_plan`/`run_above_history`,
+`strength_above_history`, `frequency` e mensagens determinísticas em pt-BR; com excesso e Check-in
+`pesado`/`muito_pesado`, `check_in_aggravating = true` e cada mensagem cita o Check-in como fator
+agravante. `getCheckIns` devolve a semana atual (`editable` derivado do relógio e `check_in` da
+semana) e o histórico congelado do atleta em `weekStart` decrescente, sem consultar Meta/Plano;
+`saveCheckIn` valida `INVALID_WEEK` → `CHECKIN_NOT_OPEN` (futura) / `CHECKIN_FROZEN` (passada ou
+`now >= weekEnd`) → `INVALID_CHECKIN` (nível fora dos quatro ou nota com mais de 500 caracteres
+após trim), faz upsert por `(userId, weekStart)` preservando o `id` e relê a linha em violação
+concorrente do índice único. O DTO deixa `level`/`note` como textos opcionais para os erros de
+regra virem do service como `INVALID_CHECKIN`, enquanto o `ValidationPipe` global recusa campo
+extra, tipo inválido e corpo malformado. A prova é o spec novo
+`src/training-volume/training-volume.service.spec.ts` (`§18.3`); as integrações de Balanço, chat,
+propostas de força e frontend seguem planejadas nas tarefas 02–05. Sem migration versionada
+(`§20`).
 
 ---
 
@@ -3489,12 +3515,21 @@ corrigir sem pedido explícito.
   no editor compartilhado são provados por `npx tsc --noEmit` e pelo roteiro manual da F11 §8.3
   (passos 1–6 e 8) com o catálogo inicial da F11-T02, sem spec de frontend nem alteração dos specs
   do backend.
-- F12 (planejado): um spec novo do `TrainingVolumeService` (`src/training-volume/training-volume.service.spec.ts`,
-  repositórios e relógio dublados, sem banco/Redis/OpenAI) cobre regra do Alerta de excesso,
-  Check-in e leitura semanal; casos são acrescentados aos specs puros existentes
+- F12-T01 (entregue): o spec novo `src/training-volume/training-volume.service.spec.ts`, com
+  repositórios e relógio dublados e sem banco/Redis/OpenAI, cobre a leitura semanal (semana atual,
+  normalização de `weekStart`, `INVALID_WEEK`, plano/`planned_meters`, semana futura e forma
+  `snake_case`), a regra do Alerta de excesso (margens de 1 km + 15%, média das 3 semanas dividida
+  por 3, base mínima de 2 semanas, força estritamente acima de 120%, frequência de 7 dias/6
+  consecutivos com força, ordem e mensagens pt-BR, futuro/sem dados/sem base, agravante de Check-in,
+  recálculo após correção e escopo por `userId`) e o Check-in (criação nos quatro níveis, nota
+  trimada/vazia `null`/teto 500, edição preservando `id`, congelamento/futuro/`INVALID_WEEK`/
+  `INVALID_CHECKIN` sem alterar, histórico decrescente com ou sem Meta/Plano e isolamento por
+  usuário); `npx jest src/training-volume/training-volume.service.spec.ts`, `npx eslint` nos
+  arquivos TS alterados e `npm run build` passam. Os casos nos specs puros existentes
   (`weekly-review-context.spec.ts`, `weekly-reviews.service.spec.ts`, `coach.service.spec.ts`,
   `proposal-validation.service.spec.ts`, `strength-workouts.service.spec.ts`,
-  `ai.service.spec.ts`). Frontend sem runner: `npx tsc --noEmit` e roteiro manual da spec.
+  `ai.service.spec.ts`) e o frontend (`npx tsc --noEmit` + roteiro manual) seguem planejados nas
+  tarefas 02–05.
 
 ### 18.4 Pipelines GitHub Actions
 
@@ -3691,7 +3726,7 @@ nova é criada.
 - **Treino de força (F10-T01/T02/T03, backend, contexto e telas entregues)**: o treino tem data local `YYYY-MM-DD` e um por data/atleta (`unique (userId, date)`); não é Sessão nem Atividade e não altera Analytics, Próximo treino, Dashboard, Volume planejado, alertas nem Política de idade. O nome do exercício é livre (catálogo na F11) e séries/repetições/carga são uniformes por exercício. O histórico de "Últimos registros" é derivado (até três treinos concluídos do mesmo atleta com nome exato após trim, excluindo o treino aberto) e usa os valores atuais; editar um concluído atualiza o histórico e excluir remove das consultas. A F10-T01 entregou as tabelas `strength_workouts`/`strength_workout_exercises`, o módulo `strength-workouts`, as nove rotas e o spec `strength-workouts.service.spec.ts`; a F10-T02 entregou a Aderência semanal somando Treinos de força de semanas do Plano vigente (texto `final` mantido, só métricas recalculadas), o contexto/hash do Balanço com `treinosDeForca` (janela local da semana) e o contexto do chat com os treinos de 14 dias atrás a 14 dias à frente (no máximo 29), com os prompts do chat e de `weekly_review` só para comentário em texto, sem criar, alterar ou propor Treino de força e com Propostas restritas a Sessões de corrida. A F10-T03 entregou o client (`strength-workouts.ts`), os tipos, o `workoutId` no `ApiError`, a validação local pt-BR (`strength-workout-form.ts`), o item "Treinos de força" na sidebar e as páginas `/strength-workouts`, `/strength-workouts/new` e `/strength-workouts/[id]`, com prova por `npx tsc --noEmit` e roteiro manual. O bloco no Plano e o rótulo "Aderência" do cartão seguem planejados na tarefa 04. As tabelas novas seguem sem migration versionada e não há limite de 20 porque a unicidade por data limita a janela do chat a 29. O fuso continua sendo o local do servidor e o custo de contexto cresce com os exercícios dentro da janela limitada, sem chamada ou teto novos.
 - **Catálogo de exercícios (F11-T01, entregue)**: `exercise_catalog_items` é referência global sem `userId`/FK e sem migration versionada, dependendo de `synchronize` em desenvolvimento; a imagem estática fica em `bytea`, cresce o tamanho das linhas e é lida em rota separada (`imageData` fora da busca). A curadoria inicial mínima é um manifesto versionado + script transacional por `sourceId`, fora do runtime da API e sem chamada externa em tempo real; o script recusa manifesto inválido/GIF/vídeo/animação e valida cobertura (≥21, ≥3 por grupo), mas não valida a exatidão jurídica de licenças. A busca é textual por nome, sem paginação, filtros ou busca semântica; com o subconjunto inicial pequeno o custo é baixo. O atleta não escreve no catálogo e não há painel administrativo. A prova é o spec único do service com repositório dublado e o roteiro manual (controller fino sem spec próprio; frontend entregue na F11-T03).
 - **Frontend do catálogo (F11-T03, entregue)**: o seletor do Catálogo de exercícios vive em `components/exercise-catalog-picker.tsx`, fora de `components/ui`, dentro do editor compartilhado do Treino de força; não há runner de teste de frontend, então a prova é `npx tsc --noEmit` e o roteiro manual da F11 §8.3. A imagem é carregada por `<img>` autenticado pelo cookie de sessão (em produção `sameSite=none`/`secure` como o restante do app); falha na imagem mantém o card com nome/atribuição e selecionável, e falha na busca não bloqueia o formulário nem o salvamento. O seletor reutiliza tokens e componentes existentes, sem token ou componente novo em `ui`, sem página, item de sidebar, Server Action, WebSocket ou SSE; o treino aberto, detalhe, histórico e cópia continuam sem imagem nem atribuição.
-- **Volume híbrido e Check-in (F12, planejado)**: `weekly_checkins`, a coluna `coach_messages.decisions` e as rotas novas seguem sem migration versionada; o Alerta de excesso não é persistido nem dispensável e é recalculado na leitura, com custo proporcional a até 6 semanas de atividades/Treinos de força por consulta; o fuso é o local do servidor (mesma lacuna de `§14`/`§20` para o atleta), então virada de dia/semana no fuso do servidor pode deslocar o congelamento do Check-in e o dia treinado; `strength_volume_sets` não converte km em Séries; o Check-in não é diagnóstico nem altera o Alerta de saúde. As Propostas de força do chat/Balanço têm aplicação atômica, mas a proposta pode envelhecer entre a geração e a decisão e é recusada em pt-BR sem alterar nada; a `final` do Balanço não gera propostas novas de força e mantém as existentes; o contexto cresce com 4 semanas de volume/check-in e até 15/21 alvos de força, sem teto de tokens novo nem orçamento por atleta. A cobertura é um spec novo do `TrainingVolumeService` e casos nos specs puros existentes; frontend sem runner.
+- **Volume híbrido e Check-in (F12-T01, backend entregue; demais tarefas planejadas)**: `weekly_checkins` e as três rotas do módulo `training-volume` foram entregues sem migration versionada (dependem de `synchronize` em desenvolvimento); `coach_messages.decisions` e as demais integrações/rotas da F12 seguem planejados nas tarefas 02–05, também sem migration. O Alerta de excesso não é persistido nem dispensável e é recalculado na leitura, com custo proporcional a até 4 semanas de atividades/Treinos de força por consulta; o fuso é o local do servidor (mesma lacuna de `§14`/`§20` para o atleta), então virada de dia/semana no fuso do servidor pode deslocar o congelamento do Check-in e o dia treinado; `strength_volume_sets` não converte km em Séries; o Check-in não é diagnóstico nem altera o Alerta de saúde. As Propostas de força do chat/Balanço têm aplicação atômica, mas a proposta pode envelhecer entre a geração e a decisão e é recusada em pt-BR sem alterar nada; a `final` do Balanço não gera propostas novas de força e mantém as existentes; o contexto cresce com 4 semanas de volume/check-in e até 15/21 alvos de força, sem teto de tokens novo nem orçamento por atleta. A cobertura da T01 é o spec novo do `TrainingVolumeService`; os casos nos specs puros existentes e o frontend sem runner seguem nas tarefas 02–05.
 - **Benchmark antes do Plano (F08 — T01/T02/T03/T04 entregues)**: a F08-T01 entregou as colunas `goals.benchmarkDate`/`goals.benchmarkBeforePlan` e `training_plans.kind`/`supersededAt`, os estados do ciclo, a validação do dia (`INVALID_BENCHMARK_DATE`), a criação da Meta em `pending_benchmark`/`benchmark_failed` com o plano pendente de uma única Sessão de benchmark de 6,5 km e `plannedPace = 0`, a leitura filtrada da espera com `findActiveGoal` nulo, `update` aceitando `benchmarkDate` sem `status` e a trava `plan-cycle:attempt:<goalId>` no início do ciclo (tolerante a Redis fora). A F08-T02 entregou o pareamento manual/automático por `plan.createdAt` com `400 ACTIVITY_BEFORE_BENCHMARK`, extração do trecho de 3 km que grava o Benchmark verificado e dispara a geração automática do Plano com a metodologia F07 sem Sessão de benchmark na semana 1, início pela regra de `§8.17`, remoção do pendente, `superseded` de planos/Metas anteriores no sucesso, limpeza transacional de planos parciais e `plan_failed` na falha, retry explícito de `plan_failed` em `POST /goals/:id/retry` (sem cron nem job automático), `plan-cycle:attempt:<goalId>` na geração/retry e no frontend os candidatos por `plan.createdAt`, erro do vínculo e erro/retry de `plan_failed`. A F08-T03 entregou a remarcação do mesmo plano/sessão pendente sem duplicar (edição da Meta e da sessão, com validação do novo dia), o novo ciclo por edição de Meta `active`/`benchmark_failed`/`plan_failed` e por `POST /training-plans/regenerate` com `{ benchmarkDate }` marcando os planos `plan` da mesma Meta com `supersededAt`, a restauração da Meta/Plano anteriores ao excluir a Meta nova em espera, o retry de `benchmark_failed` recriando o único pendente removendo restos sob a mesma trava, a falha `benchmark_failed` sem parcial e o frontend com diálogo de regeneração, erro/retry da Sessão de benchmark e recarga de Meta/planos. A F08-T04 entregou a exceção abaixo de 12 anos (`benchmarkDate` opcional/ignorado, Plano conservador direto via `generateConservativePlanForMinor` sem Melhores tempos recentes nem Benchmark verificado, `plan_failed`/retry), a composição de 4,5 km entre 12 e 13 anos no plano pendente e a Calibração de plano novo exigindo duas sessões não-descanso concluídas na semana 1 (`missingEvidence.benchmarkCompleted = true`, texto ajustado, teste pré-Plano fora, legado preservado). A geração continua sem transação única entre perfil e planos e os nascimentos de ciclo são transacionais para não deixar pendente parcial; planos legados não mudam e não recebem benchmark retroativo. As novas colunas seguem sem migration versionada, dependendo de `synchronize` em desenvolvimento.
 
 ---
