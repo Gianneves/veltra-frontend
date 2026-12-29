@@ -1,6 +1,6 @@
 # 01: training-volume-backend
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** o atleta dispõe, no backend, da leitura semanal cruzada de corrida e força, do Check-in semanal editável até o domingo local e do Alerta de excesso de treino calculado na leitura, com todas as rotas autenticadas e escopadas por usuário.
 
