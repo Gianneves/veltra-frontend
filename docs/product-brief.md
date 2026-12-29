@@ -85,7 +85,7 @@ As metas numéricas ainda não foram definidas; esta seção é a dona delas.
 | Semanas ativas | Semanas com pelo menos uma atividade pareada | a definir |
 | Continuidade da meta | Atletas que mantêm a mesma meta por mais de quatro semanas | a definir |
 | Aceite de proposta | Propostas do coach aplicadas sobre propostas apresentadas, incluindo a Calibração do plano | a definir |
-| Segurança | Semanas que passam do limite da política de idade | a definir |
+| Segurança | Semanas que passam do limite da política de idade (não inclui semanas com Alerta de excesso de treino, que são medida separada) | a definir |
 
 ---
 

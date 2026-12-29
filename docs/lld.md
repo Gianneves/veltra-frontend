@@ -313,8 +313,9 @@ do plano (`§9`).
 | `conversationId` | FK coach_conversations | `ON DELETE CASCADE`. |
 | `role` | varchar | `user` ou `coach`. |
 | `content` | text | Texto da mensagem. |
-| `proposals` | jsonb nullable | Propostas validadas. |
-| `rejections` | jsonb nullable | Rejeições. |
+| `proposals` | jsonb nullable | Propostas validadas; na F12 (planejado), também propostas de força com `kind = "strength_workout_change"`, `key`, `workoutId`, `before` e `changes`. |
+| `rejections` | jsonb nullable | Rejeições de validação das propostas brutas. |
+| `decisions` (F12, planejado) | jsonb nullable | Lista append-only das decisões do atleta sobre Propostas de Treino de força nesta mensagem (`{ proposalKey, kind, workoutId, before, changes, decision, reason: { proposal, athlete? }, decidedAt }`); propostas de corrida continuam sem decisão persistida no chat. |
 | `createdAt` | timestamptz | Auditoria. |
 
 #### `discomfort_reports`
@@ -346,10 +347,10 @@ relatos ao longo do tempo. Sem `CHECK`: `status` e `risk` são `varchar` validad
 | `weekStart` | varchar | ISO da segunda-feira, cópia de `training_plans.weekStart`. |
 | `status` | varchar | `pending`, `partial`, `final` ou `failed`. |
 | `content` | jsonb nullable | `overview`, `wentWell[]`, `toImprove[]`, `goalLink` e `achievements[]` (citação determinística). |
-| `proposals` | jsonb nullable | Até 5 propostas validadas `{ key, sessionId, planId, weekStart, before, changes, reason }`; `key` é o hash hexadecimal curto de `sessionId`, `changes` e `generatedAt`, e `weekStart` é o ISO da semana de destino. |
-| `decisions` | jsonb nullable | Lista append-only `{ proposalKey, sessionId, planId, weekStart, changes, decision, reason: { proposal, athlete? }, decidedAt }`; o retrato preserva a proposta mesmo depois de regenerada. |
+| `proposals` | jsonb nullable | Até 5 propostas validadas `{ key, sessionId, planId, weekStart, before, changes, reason }`; `key` é o hash hexadecimal curto de `sessionId`, `changes` e `generatedAt`, e `weekStart` é o ISO da semana de destino. Na F12 (planejado), a lista também aceita propostas de força `{ key, kind: "strength_workout_change", workoutId, date, before, changes, reason }` com `key` do hash de `{ kind, workoutId, changes, generatedAt }`. |
+| `decisions` | jsonb nullable | Lista append-only `{ proposalKey, sessionId, planId, weekStart, changes, decision, reason: { proposal, athlete? }, decidedAt }`; na F12 (planejado), também decisões de força `{ proposalKey, kind: "strength_workout_change", workoutId, before, changes, decision, reason: { proposal, athlete? }, decidedAt }`; o retrato preserva a proposta mesmo depois de regenerada. |
 | `includedActivityIds` | jsonb nullable | IDs das atividades no retrato da finalização, para a nota de atraso. |
-| `inputHash` | varchar nullable | Hash do insumo da última geração. |
+| `inputHash` | varchar nullable | Hash do insumo da última geração; na F12 (planejado), inclui Check-in semanal e o resumo das 3 semanas anteriores usado pelo Alerta de excesso. |
 | `generatedAt` | timestamptz nullable | Última geração bem-sucedida. |
 | `finalizedAt` | timestamptz nullable | Primeira finalização; depois dela, texto e propostas não mudam. |
 | `createdAt`, `updatedAt` | timestamptz | Auditoria. |
@@ -369,6 +370,21 @@ relatos ao longo do tempo. Sem `CHECK`: `status` e `risk` são `varchar` validad
 
 Índices: único em `(userId, kind, contentId)`; índice em `userId`. A linha existe para conteúdo do
 atleta já visto ou capturado no baseline do primeiro acesso; conteúdo ainda não visto não tem linha.
+
+#### `weekly_checkins` (F12-T01, entregue)
+
+| Coluna | Tipo | Observação |
+| --- | --- | --- |
+| `id` | uuid PK | UUID v7. |
+| `userId` | uuid | Escopo do atleta (sem FK explícita, como `weekly_reviews.userId`). |
+| `weekStart` | varchar | ISO normalizado da segunda-feira local 00:00, no mesmo formato de `weekly_reviews.weekStart`; validado no serviço/DTO. |
+| `level` | varchar | `leve`, `adequado`, `pesado` ou `muito_pesado`; validado no serviço/DTO, sem `CHECK`. |
+| `note` | varchar nullable | Nota livre curta opcional, trimada; vazia vira `null`. |
+| `createdAt`, `updatedAt` | timestamptz | Auditoria. |
+
+Índices: único em `(userId, weekStart)`; uma linha por atleta/semana. O congelamento não é coluna:
+é derivado do relógio local na leitura/escrita (`now >= weekEnd` daquela semana rejeita escrita).
+Sem migration versionada (`§20`).
 
 #### `strength_workouts` (F10-T01, entregue)
 
@@ -1936,6 +1952,17 @@ Integração com o Balanço semanal (`§11.9`) e o chat (`§11.3`–`§11.4`) (F
 - A exibição no dia do Plano (`§17.6`) é do frontend a partir de `GET /strength-workouts`; o backend
   de Plano não passa a ler nem gravar Treino de força.
 
+**Ajuste de força por Proposta (F12, planejado):** `StrengthWorkoutsService` ganha uma operação
+transacional de aplicação de Proposta chamada pela decisão do Balanço/chat (`§11.14`): recebe o
+`userId`, o `workoutId`, o retrato `before` e a lista final `changes.exercises`, recarrega o treino
+e os exercícios preservando `id`/`date`/`name`/`completed`, compara o estado atual com `before`
+(nome, data, conclusão, exercícios e ordem; qualquer divergência é proposta que envelheceu) e
+substitui apenas os exercícios pela lista final, reindexando `position` 0..n−1, na mesma
+transação. Treino inexistente, de outro atleta, de data passada ou concluído é recusado sem gravar;
+a lista final não pode aumentar valores, adicionar, renomear, reordenar nem remover todos. A
+operação não cria Atividade, não altera Sessão, Plano ou Strava e não aceita aumento de Carga,
+Séries ou repetições.
+
 ### 8.19 Catálogo de exercícios (F11-T01, entregue)
 
 Arquivo principal: `src/exercise-catalog/exercise-catalog.service.ts`; controller
@@ -2195,6 +2222,14 @@ Arquivo: `src/coach/coach.service.ts`.
 - Pace: ±10%.
 - Treinos de força no chat (F10-T02, entregue): janela de 14 dias atrás a 14 dias à frente da data atual, ordenados por data ASC; no máximo 29 pela unicidade por data.
 - Medidas corporais no contexto: último valor por campo + até 20 registros mais recentes (F13-T02, entregue).
+- Volume híbrido e Check-in semanal no contexto (F12, planejado): semana atual/avaliada + as 3
+  semanas completas anteriores (no máximo 4 semanas), cada uma com volume de corrida, Volume de
+  força em Séries, Alerta de excesso e Check-in (nível/nota); no chat, os Treinos de força elegíveis
+  para Proposta (hoje até +14 dias, não concluídos) são numerados `[TFn]`, no máximo 15; no Balanço
+  parcial, os elegíveis vão de hoje até o fim das 3 semanas seguintes à avaliada.
+- Nota livre do Check-in semanal (F12-T01, entregue): teto de 500 caracteres após trim (mesmo
+  padrão do motivo de decisão de proposta), validado no DTO/serviço; valor vazio após trim vira
+  `null`.
 
 ### 11.2 Endpoints
 
@@ -2204,6 +2239,7 @@ Arquivo: `src/coach/coach.service.ts`.
 | `POST /coach/chat` | Resposta completa (sem streaming). |
 | `DELETE /coach/chat` | Apaga todas as conversas e mensagens do usuário. |
 | `POST /coach/chat/stream` | SSE com `token`, `done` e `error`. |
+| `POST /coach/messages/:messageId/proposals/:proposalKey/decision` (F12, planejado) | Autenticada; decide uma Proposta de Treino de força da mensagem do próprio atleta (`{ decision: "applied" | "rejected", reason? }`); aplica atomicamente quando `applied` e grava em `coach_messages.decisions`; `404` para mensagem de outro atleta/inexistente, `400 PROPOSAL_DECIDED`/`PROPOSAL_NOT_FOUND` e erros de treino envelhecido (`§11.14`). |
 
 ### 11.3 Contexto enviado à IA
 
@@ -2218,8 +2254,9 @@ Arquivo: `src/coach/coach.service.ts`.
 6. Próximo longão.
 7. Alertas de saúde.
 8. **Resumo rico das corridas recentes e Melhores tempos recentes** (`activities/recent-activity-summary.ts`, F07-T04): até 10 corridas (`RUN_SPORTS`) dos últimos 90 dias, da mais recente para a mais antiga, com data local, nome, distância, tempo, pace médio, FC média/máxima, elevação, cadência, esforço relativo (`suffer_score`), resumo das voltas (quantidade e distância/tempo/pace por volta) e a lista de Melhores tempos recentes com origem (`laps`, `corrida_inteira` ou `benchmark`), tempo, pace e data; campos ausentes saem com o marcador `ausente`, nunca zero/leve/favorável. O mesmo objeto `{ corridas, melhoresTemposRecentes }` entra serializado neste contexto, no Insight por corrida, na revisão do plano e no Balanço semanal (`§10`, `§11.9`).
-9. **Treinos de força** (F10-T02, entregue): treinos do atleta com data de 14 dias antes a 14 dias depois da data atual (`findForCoach`, máximo 29 pela unicidade por data), ordenados por data ASC, cada um com data, nome, conclusão e exercícios com nome, séries, repetições e carga em kg; lista vazia ou ausente quando não há treinos (a seção não aparece). O coach comenta esses treinos em texto, mas continua sem criar, alterar ou propor Treino de força (`§11.4`).
+9. **Treinos de força** (F10-T02, entregue): treinos do atleta com data de 14 dias antes a 14 dias depois da data atual (`findForCoach`, máximo 29 pela unicidade por data), ordenados por data ASC, cada um com data, nome, conclusão e exercícios com nome, séries, repetições e carga em kg; lista vazia ou ausente quando não há treinos (a seção não aparece). O coach comenta esses treinos em texto; na F12 (planejado), os treinos de hoje até +14 dias ainda não concluídos ganham número `[TFn]` para Proposta de redução/remoção (`§11.14`), sem criar nem alterar Treino de força diretamente (`§11.4`).
 9. **Medidas corporais (F13-T02, entregue):** com Consentimento de medidas corporais e ao menos um registro, um bloco identificado `Medidas corporais (JSON):` com o snapshot do atleta (`current`: último valor e data de cada um dos seis campos; `history`: até 20 registros mais recentes por `date` decrescente, com as seis chaves e `null` quando ausentes). Sem consentimento ou sem registros, o bloco é omitido. `buildContext` é compartilhado por `POST /coach/chat` e `POST /coach/chat/stream`, com `BodyMeasurementsService.getSnapshot(userId)` injetado no `CoachService` (`§5.6`).
+10. **Volume híbrido e Check-in semanal (F12, planejado):** bloco com a leitura da semana atual e das 3 semanas completas anteriores, cada uma com `volumeCorrida` (planejado, quando houver plano, e realizado em metros), `volumeForcaSeries` (Séries concluídas), `alertaExcesso` (ativo, motivos e agravante do Check-in) e `checkIn` (nível/nota ou ausente), sempre escopados pelo atleta e calculados por `TrainingVolumeService`. O texto do prompt inclui `TRAINING_VOLUME_RULES` (`§11.14`, `§11.4`), sem tarefa, tier, timeout ou teto novos.
 
 ### 11.4 Prompt do sistema
 
@@ -2234,10 +2271,20 @@ Regras principais:
 - Uma sessão por item; swaps precisam incluir a contrapartida.
 - Ativar descanso exige tipo, distância e pace.
 - Nunca afirmar que aplicou; apenas propor.
-- Treinos de força (F10-T02, entregue): quando o contexto trouxer treinos de força, pode comentá-los
-  em texto (data, conclusão, exercícios, séries, repetições e carga), mas nunca cria, altera ou
-  propõe Treino de força; as Propostas continuam valendo somente para Sessões de corrida e o parser
-  e a validação não mudam.
+- Treinos de força (F10-T02, entregue; ampliado na F12, planejado): quando o contexto trouxer
+  treinos de força, pode comentá-los em texto (data, conclusão, exercícios, séries, repetições e
+  carga). Na F12 (planejado), pode propor, em bloco `<proposta>` de `kind = "strength_workout_change"`,
+  apenas redução de Séries, repetições ou Carga ou remoção de Exercício de treino existente de hoje
+  ou do futuro não concluído, nunca criar/aumentar/alterar treino passado ou concluído; as Propostas
+  de sessão continuam com o mesmo formato e o teto de 5 é compartilhado.
+- Volume híbrido, Check-in e Alerta de excesso (F12, planejado): o texto inclui
+  `TRAINING_VOLUME_RULES`, exportada pelo módulo `training-volume` (`§11.14`): ler volume de corrida
+  e Volume de força em dois eixos sem converter km em Séries; usar somente os volumes, alertas e
+  Check-ins do contexto; não inventar alerta nem excesso sem dados/base; o Alerta de excesso é o
+  calculado pelo servidor (não recriar regra); "Pesado"/"Muito pesado" não dispara alerta sozinho,
+  mas deve ser considerado e pode motivar Proposta mesmo com volumes dentro dos limites; quando
+  houver excesso e o Check-in for "Pesado"/"Muito pesado", citar o Check-in como agravante; lembrar
+  que a leitura não substitui avaliação clínica nem o Alerta de saúde.
 - Segurança: sem diagnóstico, orientação de emergência em sintomas agudos, respeitar limite por idade.
 - **Postura crítica (F07-T04):** usar somente os dados do contexto; questionar pedido ou dado
   incompatível com o resumo rico antes de propor mudança; tratar ausência de FC, esforço relativo ou
@@ -2262,8 +2309,11 @@ Regras principais:
 - Remove o bloco do texto visível.
 - Remove code fences e trailing commas.
 - Aceita array ou objeto único.
-- Limita a 5 itens.
-- `malformed = true` se JSON inválido, item sem `session` numérica ou mais de 5 itens.
+- Limita a 5 itens (teto compartilhado entre propostas de sessão e, na F12, planejado, de força).
+- `malformed = true` se JSON inválido, item sem `session` numérica (ou sem `workout` numérico quando
+  `kind = "strength_workout_change"`) ou mais de 5 itens. Na F12 (planejado), o item de força aceita
+  `{"kind":"strength_workout_change","workout":N,"changes":{"exercises":[...]},"reason":"..."}` e
+  descarta qualquer `session`/`planId`/campos extras; mudança inválida é tratada na validação.
 
 ### 11.6 Retentativa silenciosa
 
@@ -2299,6 +2349,8 @@ Códigos de rejeição:
 | `MALFORMED` | Bloco inválido, sessão repetida, item sem número ou `return_session` fora do relato/duplicada. |
 | `DAY_COLLISION` | Estado final teria duas sessões no mesmo dia. |
 | `NO_REST_DAY` | Não há dia de descanso futuro na semana atual ou na seguinte para a sessão de retorno. |
+| `INVALID_WORKOUT` (F12, planejado) | Treino de força fora dos elegíveis listados no contexto ou de outro atleta. |
+| `PAST_OR_COMPLETED_WORKOUT` (F12, planejado) | Treino de força já passou ou está concluído. |
 
 Regras adicionais:
 
@@ -2316,6 +2368,19 @@ Regras adicionais:
 - Lacuna conhecida (pré-existente): quando só a distância é reprovada pela política de idade, a
   proposta hoje é aceita com `changes` vazio e `AGE_CAP` não é emitido. Corrigir a regra é tarefa
   própria; a extração preserva o comportamento atual.
+- Propostas de Treino de força (F12, planejado): o mesmo `ProposalValidationService` recebe o mapa
+  `número TF → workoutId` dos elegíveis do contexto (chat: hoje até +14 dias, não concluídos; Balanço
+  parcial: hoje até 3 semanas seguintes, não concluídos) e aceita no máximo uma por `workoutId`
+  (repetida vira `MALFORMED` na segunda). O item só é aceito se o treino existe, pertence ao atleta,
+  é de hoje ou futuro e não concluído; `changes.exercises` deve ser uma subsequência ordenada de
+  `before.exercises` com o mesmo nome exato e `sets`/`reps`/`loadKg` menores ou iguais, mantendo ao
+  menos um Exercício e havendo ao menos uma redução estrita ou remoção. Aumento, Exercício novo,
+  renomear/reordenar ou remover todos vira `OUT_OF_RANGE`; sem redução/remoção, `EMPTY_CHANGES`;
+  treino já concluído/passado vira `PAST_OR_COMPLETED_WORKOUT`; fora do mapa ou de outro atleta,
+  `INVALID_WORKOUT`. O `before`/`changes` validados entram na Proposta com a `key` canônica de
+  `{ kind, workoutId, changes, generatedAt }` e a decisão revalida o estado atual contra `before`
+  (`§11.14`). No Balanço `final`, o contexto não oferece alvos de força e o serviço não persiste
+  proposta desse tipo mesmo que o modelo devolva uma.
 
 ### 11.8 Streaming
 
@@ -2359,8 +2424,9 @@ existentes permanecem no banco sem limpeza nesta entrega.
   `training_plans.weekStart`; ausente, inválida ou não segunda → `400 INVALID_WEEK`;
 - a resposta é `{ weekStart, state, anchor, review }`; `state` é derivado e `review` traz `id`,
   `weekStart`, `status`, `generatedAt`, `finalizedAt`, `content`, `metrics`, `proposals`,
-  `decisions` e `lateActivities`, com `null` ou lista vazia enquanto a parte correspondente não
-  existe;
+  `decisions` e `lateActivities` e, na F12 (planejado), `checkIn` e `excessAlert`, com `null` ou
+  lista vazia enquanto a parte correspondente não existe; `metrics` inclui `strengthVolumeSets` na
+  F12;
 - responde sem esperar a IA; quando dispara uma geração, a revisão é gravada `pending` antes da
   chamada e as leituras seguintes devolvem o mesmo `id`.
 
@@ -2442,6 +2508,7 @@ Métricas. Calculadas em toda leitura por construtor puro, a partir do banco, nu
 | Métrica | Regra |
 | --- | --- |
 | Planejado e realizado | Volume planejado da soma das sessões não-descanso (metros) e realizado das atividades de corrida (`RUN_SPORTS`) com `start_date` em `[weekStart, weekEnd)`; `rest` não entra. |
+| Volume de força (F12, planejado) | `strengthVolumeSets`: soma de `sets` dos exercícios de Treinos de força `completed` com data local em `[weekStart, weekEnd)`; treino não concluído fica fora e não altera o volume de corrida. |
 | Sessões (Aderência) | `plannedSessions` e `completedSessions` contam sessões não-descanso e, na F10-T02 (entregue), os Treinos de força com data local na semana `[weekStart, weekEnd)` do Plano vigente (`plannedSessions` soma cada treino; `completedSessions` soma cada `completed`). `rest` e Treino de força não se completam entre si; `noRunSessions` continua considerando só sessões de corrida. |
 | Longão e qualidade | Sessão `long_run` e sessões `interval`/`tempo`/`fartlek`, mais `benchmark` como qualidade: `done` quando `completed` e a aderência de `assessAdherence` é `no_plano`/`proximo`, `swapped` quando `diferente`, `missed` quando não concluída com a semana encerrada e `pending` enquanto a semana está aberta. Aderência ausente ou zero em sessão concluída conta como `done`. |
 | Pace | Razão entre tempo e distância das sessões pareadas, ponderada por km; `planned` usa a distância planejada e `actual` a realizada. `null` sem sessão pareada. |
@@ -2455,7 +2522,13 @@ atividades, meta, perfil (`AthleteProfileService`), política de idade, alertas 
 recentes/Melhores tempos recentes dos demais contextos (`§11.3`,
 `activities/recent-activity-summary.ts`, F07-T04) e o snapshot de Medidas corporais
 (`BodyMeasurementsService.getSnapshot`, F13-T02, entregue), o JSON enviado ao modelo e o hash
-determinístico do insumo (mesma entrada em qualquer ordem → mesmo hash). `WeeklyReviewsService` busca
+determinístico do insumo (mesma entrada em qualquer ordem → mesmo hash). Na F12 (planejado), o
+contexto ganha `volumeSemanal` (semana avaliada + 3 semanas completas anteriores: corrida
+planejada/realizada, Volume de força em Séries, Alerta de excesso com motivos/agravante e Check-in
+da semana avaliada) e o hash passa a cobrir o Check-in semanal da semana avaliada e o resumo das 3
+semanas anteriores usado pelo alerta; a visão do Balanço ganha `review.metrics.strengthVolumeSets`,
+`review.checkIn` e `review.excessAlert` (recalculados na leitura, nunca persistidos) e o prompt
+inclui `TRAINING_VOLUME_RULES` (`§11.14`). `WeeklyReviewsService` busca
 as corridas recentes (`RUN_SPORTS`, 90 dias, até 10), monta o resumo com o perfil da Meta ativa,
 injeta `BodyMeasurementsService` e coleta o snapshot no `collectInput`, passando
 `recentActivitySummary` ao contexto (`resumoRicoDeCorridasRecentes`) e ao hash, e
@@ -2513,6 +2586,19 @@ A `key` é os 12 primeiros caracteres hexadecimais do SHA-256 canônico de `{ se
 generatedAt }`, segura para a URL e estável enquanto aquela geração existir. A geração substitui
 `proposals`; uma revisão `final` mantém as propostas congeladas.
 
+Na F12 (planejado), o contexto do Balanço `partial` inclui, só quando `review.excessAlert` está
+ativo **ou** o Check-in da semana é `pesado`/`muito_pesado`, os Treinos de força elegíveis
+(hoje até o fim das 3 semanas seguintes à avaliada, `completed = false`) numerados `[TFn]`; o
+prompt pode propor `strength_workout_change` nesses alvos, no mesmo bloco de até 5 propostas
+compartilhado com as de sessão. A validação passa pelo `ProposalValidationService` com o mapa
+`TF → workoutId`; a proposta aceita entra em `proposals` com `kind = "strength_workout_change"`,
+`workoutId`, `date`, `before`, `changes`, `reason` e `key` de `{ kind, workoutId, changes,
+generatedAt }` (12 hex do SHA-256 canônico). Quando a geração acontece com a semana encerrada
+(`final`) ou sem alerta ativo e sem Check-in pesado/muito pesado, o contexto não oferece alvos de
+força e propostas desse tipo não são persistidas; propostas de força já persistidas no `partial`
+permanecem em `proposals` no `final` e continuam aplicáveis ou rejeitáveis. As propostas de sessão
+mantêm o comportamento da F05.
+
 Decisões. `POST /weekly-reviews/:reviewId/proposals/:proposalKey/decision`:
 
 - autenticada; revisão buscada por `id` + `userId`, com `404` para revisão inexistente, malformada ou
@@ -2526,12 +2612,22 @@ Decisões. `POST /weekly-reviews/:reviewId/proposals/:proposalKey/decision`:
   atleta só existe quando ele escreve;
 - a resposta é a mesma visão do `GET` (`{ weekStart, state, anchor, review }`), montada sem disparar
   geração; `proposals` e o plano não mudam;
+- na F12 (planejado), para proposta com `kind = "strength_workout_change"`, a decisão `applied`
+  revalida o Treino de força contra `before` (existente, do atleta, hoje/futuro, não concluído e
+  inalterado), aplica a redução/remoção e anexa a decisão à mesma transação, ou lança o erro de
+  regra (`STRENGTH_WORKOUT_NOT_FOUND`, `STRENGTH_WORKOUT_CHANGED`, `STRENGTH_WORKOUT_COMPLETED`,
+  `STRENGTH_WORKOUT_PAST`, com mensagem pt-BR e nada alterado); `rejected` só anexa a decisão com
+  motivo opcional. Decisão de proposta de sessão continua como abaixo; a decisão de força grava
+  `{ proposalKey, kind, workoutId, before, changes, decision, reason: { proposal, athlete? },
+  decidedAt }`;
 - a revisão `final` continua aceitando decisão; `pending` e `failed` mantêm as propostas anteriores
   visíveis, mas o cartão só oferece ação em `partial` e `final`;
 - a geração nunca escreve `decisions`, então o histórico append-only sobrevive à atualização das
-  propostas. Aplicar é uma sequência do cliente: `PUT /training-plans/:planId/sessions/:sessionId`
-  (§8.8) e, só no sucesso, a decisão `applied`. O servidor da decisão não altera sessão; a falha da
-  segunda chamada deixa o plano alterado sem histórico (§20).
+  propostas. Aplicar uma proposta de sessão é uma sequência do cliente:
+  `PUT /training-plans/:planId/sessions/:sessionId` (§8.8) e, só no sucesso, a decisão `applied`. O
+  servidor da decisão de sessão não altera sessão; a falha da segunda chamada deixa o plano
+  alterado sem histórico (§20). Aplicar uma proposta de força é uma única chamada no servidor
+  (`§11.14`).
 
 Exclusão da meta. `DELETE /goals/:id` remove, na mesma transação, a meta e todos os planos com
 aquele `goalId` (passados e futuros); sessões e revisões (conteúdo, propostas e decisões) saem em
@@ -2679,11 +2775,13 @@ Conteúdo elegível e versão:
   vigente** (meta `active` mais recente do usuário, pelo `goalId` do plano), mesmo em semana passada.
   Revisões de plano órfão, de meta antiga/inativa ou de outro atleta não entram. A versão é o
   SHA-256 canônico (mesma canonicalização de `weekly-review-context`) de `{ final, content, metrics,
-  proposals, lateActivities }`, onde `final = status === "final"` e `metrics`/`lateActivities` são
-  recalculados agora com os construtores puros de `weekly-review-context` (`§11.9`) e o relógio do
+  proposals, lateActivities, excessAlert, checkIn }` na F12 (planejado), onde `final = status ===
+  "final"` e `metrics`/`lateActivities`/`excessAlert`/`checkIn` são recalculados agora com os
+  construtores de `weekly-review-context`/`training-volume` (`§11.9`, `§11.14`) e o relógio do
   servidor. Decisões do atleta, `generatedAt`, `finalizedAt`, `id` e a diferença entre `pending`,
   `partial` e `failed` com conteúdo anterior não entram na versão; `pending`/`failed` sem conteúdo
-  não são elegíveis.
+  não são elegíveis. Sem o bloco novo (casos existentes), a chave `excessAlert`/`checkIn` é omitida
+  para preservar o hash dos casos anteriores.
 - **Insight**: insight com `status = "completed"` e conteúdo parseado não nulo, cuja atividade
   pertence ao usuário (`activity.user.id = userId`). A versão é o SHA-256 canônico do conteúdo
   parseado; `pending`, `failed`, conteúdo vazio/ inválido e insight de outro atleta não entram.
@@ -2707,6 +2805,148 @@ marks são gravados por `upsert` na chave `(userId, kind, contentId)`, e a colun
 `CoachUpdatesController` resolve o atleta por `AuthSessionService.resolveUserId(req)`, valida
 `MarkCoachUpdatesSeenDto` (`items` com pelo menos um elemento, `kind` no enum e `contentId` UUID)
 e responde `{ hasUnread }` nas duas rotas.
+
+### 11.14 Volume híbrido, Check-in semanal e Alerta de excesso (F12-T01, backend entregue; demais tarefas planejadas)
+
+Módulo `src/training-volume/` (F12-T01, entregue): entidade `WeeklyCheckIn` (`weekly_checkins`,
+`§4.1`), `TrainingVolumeService`, `TrainingVolumeController`, DTOs
+`GetWeeklyVolumeDto`/`PutWeeklyCheckInDto` e helpers puros de calendário local, somas e regra do
+alerta em `training-volume-rules.ts` (`startOfLocalWeek`, `resolveTrainingWeekWindow`,
+`windowForWeekStart`, `localDateOnly`, `runMetersInWeek`, `strengthSetsInWeek` e
+`buildExcessAlert`). O `TrainingVolumeModule` registra `WeeklyCheckIn`, `Goal`, `TrainingPlan`,
+`TrainingSession`, `Activity`, `StrengthWorkout`, `StrengthWorkoutExercise` e `User` em
+`TypeOrmModule.forFeature`, importa `SessionModule` (não `AuthModule`), exporta
+`TrainingVolumeService` e é importado pelo `AppModule`. O `TrainingVolumeService` expõe
+`getWeekly(userId, rawWeekStart?, now)`, `getCheckIns(userId, now)` e
+`saveCheckIn(userId, rawWeekStart, dto, now)`; o controller é fino, resolve o atleta por
+`AuthSessionService.resolveUserId(req)` nas três rotas e todas as leituras/escritas filtram por
+`userId` (`§19.1`). `training-volume-context.ts`, `TRAINING_VOLUME_RULES` e as integrações em
+`WeeklyReviewsModule`, `CoachModule` e `CoachUpdatesModule` entram nas tarefas 02 e 03 da F12.
+
+Rotas (todas autenticadas, `§19.1`, resposta em `snake_case`):
+
+| Rota | Corpo/query | Resposta | Regras |
+| --- | --- | --- | --- |
+| `GET /training-volume/weekly` | `?weekStart=` opcional (`YYYY-MM-DD` ou ISO, segunda-feira; ausente = semana local atual) | `WeeklyVolumeView` | `weekStart` inválido/não segunda → `400 INVALID_WEEK`; só dados do atleta; futuro retorna realizado/Volume de força zerados e sem alerta. |
+| `GET /weekly-checkins` | — | `{ current_week_start, current: { editable, check_in }, history: WeeklyCheckIn[] }` | Semana atual local; `history` são check-ins congelados (`weekStart < semana atual`) por `weekStart` desc, só do atleta, sem paginação (uma linha por semana). |
+| `PUT /weekly-checkins/:weekStart` | `{ level, note? }` | `WeeklyCheckIn` atualizado/criado | `weekStart` precisa ser segunda-feira válida; semana passada/congelada → `400 CHECKIN_FROZEN`; semana futura → `400 CHECKIN_NOT_OPEN`; level fora de `leve`/`adequado`/`pesado`/`muito_pesado` ou nota inválida → `400 INVALID_CHECKIN`; upsert por `(userId, weekStart)` preservando `id`. |
+
+Forma de `WeeklyVolumeView` (JSON `snake_case`; o client converte para `camelCase`):
+
+```
+{
+  week_start,
+  has_plan,
+  run: { planned_meters: number | null, actual_meters: number },
+  strength_volume_sets: number,
+  check_in: { id, week_start, level, note, editable, created_at, updated_at } | null,
+  excess_alert: {
+    active: true,
+    reasons: [{ code: 'run_above_plan' | 'run_above_history' | 'strength_above_history' | 'frequency', message, ...resumo }],
+    check_in_aggravating: boolean
+  } | null
+}
+```
+
+Regra do alerta (função pura, recalculada na leitura, sem persistência): janela da semana
+`[weekStart, weekEnd)` no calendário local do servidor (seg–dom, `LLD §14` para o mesmo critério de
+`start_date` das atividades). Só entra o realizado concluído: corrida = atividades `RUN_SPORTS` com
+`start_date` na janela (soma da distância em metros); força = soma de `sets` dos exercícios de
+Treinos de força `completed` com `date` local na janela. Dias treinados = dias locais com ao menos
+uma corrida na janela ou um Treino de força concluído na data. Semana futura nunca dispara.
+
+- **Corrida com plano da semana**: se a semana tem plano do **plano vigente** (`has_plan`), o
+  realizado dispara quando `actual - planned >= 1000` **e** `actual > planned * 1.15`; o planejado
+  é a soma das distâncias das sessões não-descanso daquela semana.
+- **Corrida sem plano da semana**: base = média das distâncias de corrida das 3 semanas completas
+  anteriores (seg–dom, dividindo por 3 mesmo com semana zerada); exige pelo menos 2 dessas semanas
+  com corrida; dispara quando `actual - media >= 1000` **e** `actual > media * 1.15`; sem base
+  suficiente, não dispara.
+- **Volume de força**: base = média das Séries concluídas das 3 semanas completas anteriores
+  (dividindo por 3); exige pelo menos 2 dessas semanas com ao menos um Treino de força concluído;
+  dispara quando `actual > media * 1.2` (estritamente acima de 120%); sem base, não dispara.
+- **Frequência**: dispara quando os 7 dias da semana têm corrida ou Treino de força concluído, ou
+  quando existe sequência de 6 dias consecutivos dentro da semana com ao menos uma corrida ou Treino
+  de força concluído por dia **e** ao menos um Treino de força concluído na sequência.
+- **Check-in**: "Pesado"/"Muito pesado" não dispara alerta sozinho; quando há ao menos um motivo de
+  volume/frequência e o Check-in da semana é "Pesado"/"Muito pesado", `check_in_aggravating = true`
+  e a mensagem do alerta cita o Check-in como agravante. Sem dados/base, `excess_alert = null`.
+- O resultado é no máximo um alerta por semana com `reasons[]` contendo **todos** os critérios
+  atingidos; não há dispensa, persistência nem notificação; corrigir atividade/treino muda o
+  resultado na próxima leitura. A **Política de idade** e o **Alerta de saúde** (`§13`) não mudam e
+  não participam desta regra.
+
+Check-in semanal: no máximo um por atleta/semana (`unique (userId, weekStart)`), `level` em
+`leve`/`adequado`/`pesado`/`muito_pesado`, `note` opcional trimada (vazia → `null`, teto 500
+caracteres). Só a semana local atual aceita `PUT` (criar ou editar); depois de `now >= weekEnd` o
+registro fica congelado e qualquer escrita responde `CHECKIN_FROZEN`, mas continua legível na
+história (`GET /weekly-checkins`) e no Balanço da semana. Não depende de plano/Meta e não é
+diagnóstico nem substitui o Alerta de orientação/Relato de desconforto (F06).
+
+Integrações:
+
+- **Balanço semanal** (`§11.9`): `WeeklyReviewsService` injeta `TrainingVolumeService` e usa a
+  mesma leitura da semana avaliada; a visão ganha `review.metrics.strengthVolumeSets`,
+  `review.checkIn` e `review.excessAlert`; o contexto/hash inclui Check-in e resumo das 3 semanas
+  anteriores; o prompt inclui `TRAINING_VOLUME_RULES`. Propostas de força no `partial` só entram
+  quando há alerta ativo ou Check-in "Pesado"/"Muito pesado"; no `final` não nascem novas propostas
+  de força do Balanço.
+- **Chat** (`§11.3`, `§11.4`): `CoachService.buildContext` recebe a leitura da semana atual + 3
+  anteriores (`TrainingVolumeService`), incluindo alerta e Check-in; o prompt inclui
+  `TRAINING_VOLUME_RULES`. O chat pode propor redução/remoção em Treino de força existente de hoje
+  a +14 dias não concluído, sempre sob a validação do `ProposalValidationService`; propostas de
+  força persistidas em `coach_messages.proposals` e decididas em
+  `POST /coach/messages/:messageId/proposals/:proposalKey/decision` gravam em
+  `coach_messages.decisions`. A rota valida a mensagem/conversa do atleta (`404`
+  `MESSAGE_NOT_FOUND` ou equivalente pt-BR), chave já decidida (`400 PROPOSAL_DECIDED`), chave fora
+  das propostas da mensagem (`400 PROPOSAL_NOT_FOUND`), e para `applied` chama a aplicação
+  transacional de `StrengthWorkoutsService` (`§8.18`) antes de anexar a decisão; `rejected` só
+  anexa decisão com motivo opcional (500 caracteres). Propostas de corrida do chat mantêm o descarte
+  local existente.
+- **Propostas de força**: forma lógica `{ key, kind: "strength_workout_change", workoutId, date,
+  before: { date, name, exercises: [{ name, sets, reps, loadKg }] }, changes: { exercises: [...] },
+  reason }`; `changes.exercises` é a lista final ordenada obtida do `before` por redução de
+  `sets`/`reps`/`loadKg` ou remoção de Exercício, mantendo ao menos um. Aplicar revalida existência,
+  posse, data hoje/futura, `completed = false` e igualdade com `before`; erro devolve em pt-BR
+  `STRENGTH_WORKOUT_NOT_FOUND`, `STRENGTH_WORKOUT_CHANGED`, `STRENGTH_WORKOUT_COMPLETED` ou
+  `STRENGTH_WORKOUT_PAST` (nada alterado, decisão não anexada). Rejeitar grava decisão com motivo
+  opcional e não toca no treino. `before`/`changes` são o retrato para o diff no card; a decisão
+  append-only sobrevive à regeneração das propostas. O teto de 5 propostas por geração continua sendo
+  o do parser/validação, compartilhado com as de sessão.
+- **Novidade do coach** (`§11.13`): quando a revisão é do plano vigente, a versão inclui o alerta e
+  o Check-in visíveis; sem eles, o hash anterior se mantém.
+- **Frontend** (`§17`): `weekly-checkin-card` e `excess-training-alert` entram em
+  `components/ui`; Dashboard renderiza alerta + cartão com histórico, sem bloquear o restante da
+  tela; `weekly-review-card` mostra volume de corrida planejado/realizado e Volume de força lado a
+  lado, Check-in, alerta e propostas de força; `proposal-card` ganha a rendição do diff de
+  `strength_workout_change`; chat usa o mesmo card e persiste decisão de força. O client ganha
+  `training-volume.ts` com `getTrainingVolume`, `getWeeklyCheckIns` e `saveWeeklyCheckIn`, e as
+  funções de decisão em `weekly-reviews.ts`/`coach.ts`; `types.ts` ganha os tipos. Nenhuma página,
+  item de sidebar, Server Action, WebSocket ou SSE novo.
+
+**As-built F12-T01 (entregue):** `getWeekly` resolve a janela local (`weekStart` ausente usa a
+semana atual; `YYYY-MM-DD` e ISO de segunda normalizam para a segunda local 00:00 em ISO UTC;
+inválido/não segunda → `400 INVALID_WEEK`), busca o Plano vigente por `findActiveGoal`/
+`planBelongsToActiveGoal` (`sessions` com `plannedDistance`, excluindo `rest`) e lê até 4 semanas
+(`weekStart - 21 dias` a `weekEnd`) de atividades `RUN_SPORTS` do atleta e Treinos de força com
+exercícios; semana futura devolve `actual_meters = 0`, `strength_volume_sets = 0` e
+`excess_alert = null` sem consultar atividades/treinos futuros. A regra pura `buildExcessAlert`
+recebe essas atividades/Treinos, `hasPlan`/`plannedMeters`, o nível do Check-in da semana e `now`,
+usa `runMetersInWeek`/`strengthSetsInWeek` (as mesmas somas exibidas na leitura) e devolve `null`
+ou um único alerta com `reasons[]` na ordem `run_above_plan`/`run_above_history`,
+`strength_above_history`, `frequency` e mensagens determinísticas em pt-BR; com excesso e Check-in
+`pesado`/`muito_pesado`, `check_in_aggravating = true` e cada mensagem cita o Check-in como fator
+agravante. `getCheckIns` devolve a semana atual (`editable` derivado do relógio e `check_in` da
+semana) e o histórico congelado do atleta em `weekStart` decrescente, sem consultar Meta/Plano;
+`saveCheckIn` valida `INVALID_WEEK` → `CHECKIN_NOT_OPEN` (futura) / `CHECKIN_FROZEN` (passada ou
+`now >= weekEnd`) → `INVALID_CHECKIN` (nível fora dos quatro ou nota com mais de 500 caracteres
+após trim), faz upsert por `(userId, weekStart)` preservando o `id` e relê a linha em violação
+concorrente do índice único. O DTO deixa `level`/`note` como textos opcionais para os erros de
+regra virem do service como `INVALID_CHECKIN`, enquanto o `ValidationPipe` global recusa campo
+extra, tipo inválido e corpo malformado. A prova é o spec novo
+`src/training-volume/training-volume.service.spec.ts` (`§18.3`); as integrações de Balanço, chat,
+propostas de força e frontend seguem planejadas nas tarefas 02–05. Sem migration versionada
+(`§20`).
 
 ---
 
@@ -2798,6 +3038,12 @@ delega transporte, teto e timeout ao adaptador; nenhum service de domínio impor
 A F10-T02 (entregue) não cria tarefa, tier, teto de tokens nem timeout novos: amplia o contexto de
 `coach_reply` e `weekly_review` com os Treinos de força (`§11.3`, `§11.9`), ajusta os prompts
 correspondentes e mantém a IA sem gravar nem propor Treino de força (ADR-0002, ADR-0007).
+
+A F12 (planejado) também não cria tarefa, tier, teto de tokens, timeout ou fornecedor novos: inclui
+`TRAINING_VOLUME_RULES` no prompt de `coach_reply` e `weekly_review`, aceita o item
+`kind = "strength_workout_change"` no parser de propostas (mesmo bloco `<proposta>`/`proposals[]`,
+teto de 5 compartilhado) e segue com toda escrita dependendo de validação e decisão do atleta
+(`§11.14`, `§19.4`; ADR-0002).
 
 ### 12.1 Roteamento de modelos
 
@@ -2924,6 +3170,10 @@ cria limite novo.
 
 `GET /health/policy?distanceKm=` retorna idade, FC prevista, ajuste de plano, regras de distância, avaliação da distância informada, recomendação de check-up e disclaimer.
 
+O **Alerta de excesso de treino** e o **Check-in semanal** da F12 (planejado, `§11.14`) são
+distintos: este módulo e a **Política de idade** não mudam e não consideram Treino de força nem
+Check-in.
+
 **F08-T04 (entregue):** abaixo de 12 anos a Sessão de benchmark não é criada e o Plano conservador é
 gerado direto pelo `fallbackPacesForLevel` do nível com a política de idade, ignorando Melhores
 tempos recentes e Benchmark verificado (`conservativeBase`); entre 12 e 13 anos a composição reduzida
@@ -2949,7 +3199,9 @@ de 4,5 km da `§8.15` vale no plano pendente antes do Plano (`§8.17`).
 A janela usa `start_date` (instante UTC) comparado aos limites locais do servidor; `start_date_local`
 não é usado porque é o horário local do Strava e a sincronização de login não o grava de forma
 confiável. Uma corrida exatamente no limite superior pertence à semana seguinte, porque o limite é
-exclusivo. Não considera Treinos de força (ADR-0007; F10).
+exclusivo. Não considera Treinos de força (ADR-0007; F10) nem ganha volume de força, Check-in ou
+alerta; a leitura cruzada e o Alerta de excesso de treino vivem no módulo `training-volume`
+(`§11.14`, F12, planejado).
 
 ---
 
@@ -3026,6 +3278,11 @@ Arquivo: `src/achievements/achievement-rules.ts`.
   `strength-workouts/new/page.tsx` (criação) e `strength-workouts/[id]/page.tsx` (detalhe, edição,
   histórico, conclusão, cópia e exclusão) seguem o `§19.3` e ficam acessíveis sem Plano vigente; o
   item "Treinos de força" entra na sidebar (`components/sidebar.tsx`) para `/strength-workouts`.
+- Na F12 (planejado), o Dashboard monta `excess-training-alert` e `weekly-checkin-card` (com ou sem
+  Plano vigente) sem bloquear o restante da tela; o Balanço em `weekly-review-card` ganha volume de
+  corrida e Volume de força lado a lado, Check-in, alerta e propostas de força; o chat usa
+  `proposal-card` para propostas de força com decisão persistida. Nenhuma rota de página ou item de
+  sidebar novo.
 - `(authenticated)/training-plan/page.tsx` (F10-T04, entregue) carrega `getStrengthWorkouts()` em
   `useEffect` próprio com flag `active` e cleanup (estado `strengthWorkouts`, `strengthError` e
   `strengthReloadKey`; "Tentar novamente" incrementa só a chave), indexa os treinos por `date` em um
@@ -3076,6 +3333,7 @@ Módulos por domínio:
 - F08-T01 (entregue): `goals.ts` troca `threeKmTime` por `benchmarkDate?` em `GoalSavePayload`, faz `assessGoal`/`createGoal`/`updateGoal` devolverem `{ ok, goal?/assessment?, code?, message? }` com a mensagem do servidor em pt-BR, expõe `findCurrentGoal` (primeira Meta não `superseded`) e mantém o helper de erro; `types.ts` ganha `GoalStatus`, `benchmarkDate`/`benchmarkBeforePlan`/`status` em `Goal` (mantendo o Benchmark legado) e `kind`/`supersededAt` em `TrainingPlan`.
 - F08-T02 (entregue): `goals.ts` ganha `retryGoal(goalId)` chamando `POST /goals/:id/retry` e propagando `{ ok, goal?, code?, message? }`; `training.ts` `linkSessionActivity` devolve `SessionLinkResult` (`{ ok, session?, status?, code?, message? }`, com a mensagem do servidor para erro de regra como `ACTIVITY_BEFORE_BENCHMARK`); `types.ts` adiciona `TrainingPlan.createdAt`.
 - F08-T03 (entregue): `training.ts` `regeneratePlan(benchmarkDate)` envia `{ benchmarkDate }` no corpo de `POST /training-plans/regenerate` e devolve `RegeneratePlanResult` (`{ ok, regenerated?, weeks?, reason?, code?, message? }`) com a mensagem do servidor em pt-BR para `INVALID_BENCHMARK_DATE`/erros de regra; `retryGoal` passa a atender também `benchmark_failed`.
+- F12 (planejado): `training-volume.ts` expõe `getTrainingVolume(weekStart?)` (`GET /training-volume/weekly`), `getWeeklyCheckIns()` (`GET /weekly-checkins`) e `saveWeeklyCheckIn(weekStart, payload)` (`PUT /weekly-checkins/:weekStart`), propagando `ApiError` sem capturar; `weekly-reviews.ts` estende o tipo da visão com `metrics.strengthVolumeSets`, `checkIn` e `excessAlert` e `decideWeeklyReviewProposal` continua a mesma rota para proposta de força (aplicação atômica no servidor, sem `applySessionChange`); `coach.ts` ganha `decideCoachStrengthProposal(messageId, proposalKey, decision, reason?)` (`POST /coach/messages/:messageId/proposals/:proposalKey/decision`) e `getConversationMessages` inclui `decisions`; `types.ts` ganha `WeeklyVolumeView`, `WeeklyCheckIn`, `WeeklyCheckInLevel`, `ExcessAlert`, `ExcessAlertReason` e a união de proposta com `kind = "strength_workout_change"` (`workoutId`, `date`, `before`, `changes`).
 - F10-T03 (entregue): `strength-workouts.ts` expõe `getStrengthWorkouts`, `getStrengthWorkoutByDate(date)`, `getStrengthWorkout(id)`, `createStrengthWorkout(payload)`, `updateStrengthWorkout(id, payload)`, `deleteStrengthWorkout(id)`, `completeStrengthWorkout(id)`, `uncompleteStrengthWorkout(id)` e `copyStrengthWorkout(id, date)`, usando `api.get/post/put/del`. As leituras propagam `ApiError` para a página distinguir vazio/`null` de falha; as mutações devolvem `{ ok, workout?, code?, message?, workoutId? }`, com a mensagem do servidor em pt-BR quando há `code` e fallback por código/status (`400`, `404` e falha de rede). `client.ts` preserva `workoutId` do corpo JSON do erro em `ApiError` e trata resposta `200` sem corpo como `null` (caso de `GET /strength-workouts/by-date` sem treino). `types.ts` ganha `StrengthWorkout`, `StrengthWorkoutExercise`, `StrengthWorkoutHistoryEntry`, `StrengthWorkoutDetail`, `StrengthWorkoutSavePayload`, `StrengthWorkoutExercisePayload`, `StrengthWorkoutUpdatePayload` e `StrengthWorkoutMutationResult`; a validação local pt-BR e a conversão de rascunho em payload ficam em `src/lib/strength-workout-form.ts`.
 
 ### 17.4 Chat do coach
@@ -3127,6 +3385,10 @@ Componentes em `src/components/ui`:
 - `return-session-card` (F06): pergunta fixa no ponto da sessão de retorno concluída, com o texto recebido em `question` e o link para `/coach/chat?conversationId=<conversationId>`.
 - `coach-shortcut` (F09): avatar flutuante fixo no canto inferior direito das páginas autenticadas (exceto `/coach/chat`), com o avatar do coach, link para `/coach/chat`, rótulo "Falar com o coach" (`aria-label`/`title`) e indicador único de novidade sem contagem ("O coach tem uma novidade para você.") como ponto `primary` com texto acessível e `title`; usa tokens `surface*`/`primary*` e o `<main>` ganha folga inferior (`pb-24`) para o conteúdo poder rolar acima do avatar. Erro na verificação ou ausência de novidade mantém o avatar sem indicador e sem bloquear a página.
 - `body-measurements-card` (F13-T03, entregue): área **Medidas corporais** reutilizável montada em `/profile`; busca a visão em `useEffect` com flag `active`, isola carregamento/erro (com "Tentar novamente") do restante do Perfil e usa tokens `surface*`/`on-surface*`/`primary*`, `PerformanceCard`, `Button` e `alert-dialog`. Sem consentimento mostra "Você ainda não aceitou o uso das suas medidas corporais." e a ação de aceitar, sem formulário; com consentimento e sem registros mostra "Você ainda não tem medidas corporais registradas." junto do formulário por data (`type="date"`, máximo hoje, seis campos com os rótulos e unidades do PRD; escolher data registrada carrega os valores para edição e editar na linha do histórico abre a data no formulário; salvar envia o conjunto completo, vazio = `null`), do último valor de cada medida com unidade e do histórico por data decrescente com ações de editar e excluir. "Excluir registro" e "Revogar consentimento" abrem `alert-dialog` com os textos de referência do PRD e só chamam a API após confirmar; cancelar não altera nada. Sucesso gera feedback em pt-BR e falha ao salvar mantém os valores digitados e exibe a mensagem do servidor (ou fallback fixo); falha ao excluir/revogar mantém a visão atual e permite nova tentativa. Não guarda medidas em cache persistente nem em estado global.
+- `weekly-checkin-card` (F12, planejado): cartão do **Check-in semanal** montado no Dashboard; busca `getWeeklyCheckIns` em `useEffect` com flag `active`, isola carregamento/erro (com "Tentar novamente") do restante da tela, mostra a semana atual editável (níveis "Leve", "Adequado", "Pesado", "Muito pesado" e nota livre curta; salvar/editar via `saveWeeklyCheckIn` enquanto a semana está aberta, sem botão depois de congelada) e o histórico compacto de semanas congeladas em ordem decrescente; exibe os textos de referência em pt-BR e erro do servidor mantendo o preenchimento. Sem Plano vigente continua visível.
+- `excess-training-alert` (F12, planejado): cartão do **Alerta de excesso de treino** com a mensagem de referência, todos os motivos do `excessAlert` e a menção ao Check-in como agravante quando `checkInAggravating` é verdadeiro; oculto sem alerta, com estados de carregamento/erro em pt-BR tratados pela tela; reutilizado no Dashboard e no Balanço.
+- `weekly-review-card` (F12, planejado): passa a mostrar volume de corrida planejado e realizado e Volume de força em Séries lado a lado, o Check-in semanal quando existe, o Alerta de excesso e as Propostas de força no mesmo cartão; aplicar proposta de força chama `decideWeeklyReviewProposal` diretamente e, no sucesso, dispara recarga dos Treinos de força da página; erro de proposta envelhecida aparece em pt-BR sem alterar nada. O rótulo "Aderência" e as Propostas de corrida continuam iguais.
+- `proposal-card` (F12, planejado): ganha a rendição de `kind = "strength_workout_change"` com o título de referência, data/nome do Treino de força, diff de exercícios (reduzidos/removidos com valores antes → depois), motivo, estados `applied`/`rejected`/`discarded`/`error` e motivo opcional de rejeição quando a tela habilita (chat e Balanço).
 
 Na F10-T03 (entregue), as telas de Treino de força não introduzem componente novo em `ui` nem
 token novo: reutilizam `Header`, `PerformanceCard`, `DataDisplay`, `Button`, `AlertDialog`,
@@ -3152,8 +3414,8 @@ Constantes visuais:
 
 | Página | Fontes de dados |
 | --- | --- |
-| Dashboard | `getActivities`, `getTrainingPlan`, `getPlanByWeek`, `getWeeklyStats`, `getHealthOverview`, `getLatestWeeklyReview`. |
-| Plano | `getAllPlans`, `getGoals` (F08-T01), `retryGoal` (F08-T02), `regeneratePlan`, `updateSession`, `linkSessionActivity`, `getHealthPolicy`, `getWeeklyReview`, `generateWeeklyReview`, `decideWeeklyReviewProposal`, `applySessionChange`, `getActiveGuidanceReport` (F06), `getCurrentCalibration`, `retryCalibration`, `decideCalibration` (F07-T05), `getStrengthWorkouts` (F10-T04, entregue). |
+| Dashboard | `getActivities`, `getTrainingPlan`, `getPlanByWeek`, `getWeeklyStats`, `getHealthOverview`, `getLatestWeeklyReview`; na F12 (planejado), `getTrainingVolume()` e `getWeeklyCheckIns()`/`saveWeeklyCheckIn`. |
+| Plano | `getAllPlans`, `getGoals` (F08-T01), `retryGoal` (F08-T02), `regeneratePlan`, `updateSession`, `linkSessionActivity`, `getHealthPolicy`, `getWeeklyReview`, `generateWeeklyReview`, `decideWeeklyReviewProposal`, `applySessionChange`, `getActiveGuidanceReport` (F06), `getCurrentCalibration`, `retryCalibration`, `decideCalibration` (F07-T05), `getStrengthWorkouts` (F10-T04, entregue). Na F12 (planejado), o Balanço usa `getWeeklyReview` (que já traz volume, alerta e Check-in) e a decisão de força de `decideWeeklyReviewProposal` dispara recarga de `getStrengthWorkouts`. |
 | Treinos de força (F10-T03, entregue) | `getStrengthWorkouts`. |
 | Novo treino de força (F10-T03, entregue) | `getStrengthWorkoutByDate`, `createStrengthWorkout`; no editor, `searchExerciseCatalog` e `exerciseCatalogImageUrl` pelo seletor do Catálogo de exercícios (F11-T03, entregue). |
 | Detalhe do treino de força (F10-T03, entregue) | `getStrengthWorkout`, `updateStrengthWorkout`, `completeStrengthWorkout`, `uncompleteStrengthWorkout`, `copyStrengthWorkout`, `deleteStrengthWorkout`; na edição, `searchExerciseCatalog` e `exerciseCatalogImageUrl` pelo seletor do Catálogo de exercícios (F11-T03, entregue). |
@@ -3165,7 +3427,7 @@ Constantes visuais:
 | Conquistas | `getAchievements`. |
 | Insights | `getInsightsFeed`. |
 | Perfil | `getProfile`, `updateProfile`, `getHealthPolicy`, `getBodyMeasurements`, `saveBodyMeasurement`, `deleteBodyMeasurement`, `acceptBodyMeasurementsConsent`, `revokeBodyMeasurementsConsent`. |
-| Coach | `getConversations`, `getConversationMessages`, `streamCoachMessage`, `applySessionChange`, `applySessionsBatch`, `getGuidanceReports`, `decideGuidanceProposal`. |
+| Coach | `getConversations`, `getConversationMessages`, `streamCoachMessage`, `applySessionChange`, `applySessionsBatch`, `getGuidanceReports`, `decideGuidanceProposal`; na F12 (planejado), `decideCoachStrengthProposal` para propostas `strength_workout_change` e leitura de `decisions` em `getConversationMessages`. |
 
 Plano e Dashboard exibem o mesmo total planejado da semana, lido de `plannedWeeklyKm` do plano (em metros); nenhuma tela soma as sessões por conta própria. O realizado do Dashboard continua vindo de `getWeeklyStats` (`/analytics/weekly`, campo `totalDistance`) e aparece rotulado como realizado. A recusa de uma edição devolve `{ status, message, code }` e é exibida no cartão da sessão (`AGE_POLICY`, `DAY_COLLISION`, `REST_SESSION`); o cartão da proposta do coach mostra a mesma mensagem do servidor ao aplicar uma proposta.
 
@@ -3405,6 +3667,21 @@ corrigir sem pedido explícito.
   no editor compartilhado são provados por `npx tsc --noEmit` e pelo roteiro manual da F11 §8.3
   (passos 1–6 e 8) com o catálogo inicial da F11-T02, sem spec de frontend nem alteração dos specs
   do backend.
+- F12-T01 (entregue): o spec novo `src/training-volume/training-volume.service.spec.ts`, com
+  repositórios e relógio dublados e sem banco/Redis/OpenAI, cobre a leitura semanal (semana atual,
+  normalização de `weekStart`, `INVALID_WEEK`, plano/`planned_meters`, semana futura e forma
+  `snake_case`), a regra do Alerta de excesso (margens de 1 km + 15%, média das 3 semanas dividida
+  por 3, base mínima de 2 semanas, força estritamente acima de 120%, frequência de 7 dias/6
+  consecutivos com força, ordem e mensagens pt-BR, futuro/sem dados/sem base, agravante de Check-in,
+  recálculo após correção e escopo por `userId`) e o Check-in (criação nos quatro níveis, nota
+  trimada/vazia `null`/teto 500, edição preservando `id`, congelamento/futuro/`INVALID_WEEK`/
+  `INVALID_CHECKIN` sem alterar, histórico decrescente com ou sem Meta/Plano e isolamento por
+  usuário); `npx jest src/training-volume/training-volume.service.spec.ts`, `npx eslint` nos
+  arquivos TS alterados e `npm run build` passam. Os casos nos specs puros existentes
+  (`weekly-review-context.spec.ts`, `weekly-reviews.service.spec.ts`, `coach.service.spec.ts`,
+  `proposal-validation.service.spec.ts`, `strength-workouts.service.spec.ts`,
+  `ai.service.spec.ts`) e o frontend (`npx tsc --noEmit` + roteiro manual) seguem planejados nas
+  tarefas 02–05.
 
 ### 18.4 Pipelines GitHub Actions
 
@@ -3511,6 +3788,13 @@ A F10-T03 (entregue) seguiu a receita de página no frontend nas rotas `/strengt
 `/strength-workouts/new` e `/strength-workouts/[id]`, com item "Treinos de força" na sidebar; não há
 regra de IA nem endpoint novo nessa receita além dos de `§8.18`.
 
+A F12 (planejado) segue as receitas: `GET /training-volume/weekly`, `GET /weekly-checkins`,
+`PUT /weekly-checkins/:weekStart` e `POST /coach/messages/:messageId/proposals/:proposalKey/decision`
+(`§19.1`); entidade `weekly_checkins` (`§19.2`); sem página ou item de sidebar novos, apenas
+componentes reutilizáveis no Dashboard/Balanço/chat (`§19.3` para o molde, não aplicável a página);
+o bloco de volume/Check-in e a regra de prompt/parsing de proposta de força seguem `§19.4` sem nova
+tarefa de IA.
+
 A F07 segue as quatro receitas: a Avaliação (T02, entregue) cria `POST /goals/assessment`
 (§19.1) e usa a tarefa `goal_assessment` (§19.4) só para o resumo; a Calibração (F07-T05) cria a
 entidade `plan_calibrations` (§19.2) e as rotas autenticadas `GET /training-plans/calibration`,
@@ -3596,6 +3880,7 @@ nova é criada.
 - **Treino de força (F10-T01/T02/T03, backend, contexto e telas entregues)**: o treino tem data local `YYYY-MM-DD` e um por data/atleta (`unique (userId, date)`); não é Sessão nem Atividade e não altera Analytics, Próximo treino, Dashboard, Volume planejado, alertas nem Política de idade. O nome do exercício é livre (catálogo na F11) e séries/repetições/carga são uniformes por exercício. O histórico de "Últimos registros" é derivado (até três treinos concluídos do mesmo atleta com nome exato após trim, excluindo o treino aberto) e usa os valores atuais; editar um concluído atualiza o histórico e excluir remove das consultas. A F10-T01 entregou as tabelas `strength_workouts`/`strength_workout_exercises`, o módulo `strength-workouts`, as nove rotas e o spec `strength-workouts.service.spec.ts`; a F10-T02 entregou a Aderência semanal somando Treinos de força de semanas do Plano vigente (texto `final` mantido, só métricas recalculadas), o contexto/hash do Balanço com `treinosDeForca` (janela local da semana) e o contexto do chat com os treinos de 14 dias atrás a 14 dias à frente (no máximo 29), com os prompts do chat e de `weekly_review` só para comentário em texto, sem criar, alterar ou propor Treino de força e com Propostas restritas a Sessões de corrida. A F10-T03 entregou o client (`strength-workouts.ts`), os tipos, o `workoutId` no `ApiError`, a validação local pt-BR (`strength-workout-form.ts`), o item "Treinos de força" na sidebar e as páginas `/strength-workouts`, `/strength-workouts/new` e `/strength-workouts/[id]`, com prova por `npx tsc --noEmit` e roteiro manual. O bloco no Plano e o rótulo "Aderência" do cartão seguem planejados na tarefa 04. As tabelas novas seguem sem migration versionada e não há limite de 20 porque a unicidade por data limita a janela do chat a 29. O fuso continua sendo o local do servidor e o custo de contexto cresce com os exercícios dentro da janela limitada, sem chamada ou teto novos.
 - **Catálogo de exercícios (F11-T01, entregue)**: `exercise_catalog_items` é referência global sem `userId`/FK e sem migration versionada, dependendo de `synchronize` em desenvolvimento; a imagem estática fica em `bytea`, cresce o tamanho das linhas e é lida em rota separada (`imageData` fora da busca). A curadoria inicial mínima é um manifesto versionado + script transacional por `sourceId`, fora do runtime da API e sem chamada externa em tempo real; o script recusa manifesto inválido/GIF/vídeo/animação e valida cobertura (≥21, ≥3 por grupo), mas não valida a exatidão jurídica de licenças. A busca é textual por nome, sem paginação, filtros ou busca semântica; com o subconjunto inicial pequeno o custo é baixo. O atleta não escreve no catálogo e não há painel administrativo. A prova é o spec único do service com repositório dublado e o roteiro manual (controller fino sem spec próprio; frontend entregue na F11-T03).
 - **Frontend do catálogo (F11-T03, entregue)**: o seletor do Catálogo de exercícios vive em `components/exercise-catalog-picker.tsx`, fora de `components/ui`, dentro do editor compartilhado do Treino de força; não há runner de teste de frontend, então a prova é `npx tsc --noEmit` e o roteiro manual da F11 §8.3. A imagem é carregada por `<img>` autenticado pelo cookie de sessão (em produção `sameSite=none`/`secure` como o restante do app); falha na imagem mantém o card com nome/atribuição e selecionável, e falha na busca não bloqueia o formulário nem o salvamento. O seletor reutiliza tokens e componentes existentes, sem token ou componente novo em `ui`, sem página, item de sidebar, Server Action, WebSocket ou SSE; o treino aberto, detalhe, histórico e cópia continuam sem imagem nem atribuição.
+- **Volume híbrido e Check-in (F12-T01, backend entregue; demais tarefas planejadas)**: `weekly_checkins` e as três rotas do módulo `training-volume` foram entregues sem migration versionada (dependem de `synchronize` em desenvolvimento); `coach_messages.decisions` e as demais integrações/rotas da F12 seguem planejados nas tarefas 02–05, também sem migration. O Alerta de excesso não é persistido nem dispensável e é recalculado na leitura, com custo proporcional a até 4 semanas de atividades/Treinos de força por consulta; o fuso é o local do servidor (mesma lacuna de `§14`/`§20` para o atleta), então virada de dia/semana no fuso do servidor pode deslocar o congelamento do Check-in e o dia treinado; `strength_volume_sets` não converte km em Séries; o Check-in não é diagnóstico nem altera o Alerta de saúde. As Propostas de força do chat/Balanço têm aplicação atômica, mas a proposta pode envelhecer entre a geração e a decisão e é recusada em pt-BR sem alterar nada; a `final` do Balanço não gera propostas novas de força e mantém as existentes; o contexto cresce com 4 semanas de volume/check-in e até 15/21 alvos de força, sem teto de tokens novo nem orçamento por atleta. A cobertura da T01 é o spec novo do `TrainingVolumeService`; os casos nos specs puros existentes e o frontend sem runner seguem nas tarefas 02–05.
 - **Benchmark antes do Plano (F08 — T01/T02/T03/T04 entregues)**: a F08-T01 entregou as colunas `goals.benchmarkDate`/`goals.benchmarkBeforePlan` e `training_plans.kind`/`supersededAt`, os estados do ciclo, a validação do dia (`INVALID_BENCHMARK_DATE`), a criação da Meta em `pending_benchmark`/`benchmark_failed` com o plano pendente de uma única Sessão de benchmark de 6,5 km e `plannedPace = 0`, a leitura filtrada da espera com `findActiveGoal` nulo, `update` aceitando `benchmarkDate` sem `status` e a trava `plan-cycle:attempt:<goalId>` no início do ciclo (tolerante a Redis fora). A F08-T02 entregou o pareamento manual/automático por `plan.createdAt` com `400 ACTIVITY_BEFORE_BENCHMARK`, extração do trecho de 3 km que grava o Benchmark verificado e dispara a geração automática do Plano com a metodologia F07 sem Sessão de benchmark na semana 1, início pela regra de `§8.17`, remoção do pendente, `superseded` de planos/Metas anteriores no sucesso, limpeza transacional de planos parciais e `plan_failed` na falha, retry explícito de `plan_failed` em `POST /goals/:id/retry` (sem cron nem job automático), `plan-cycle:attempt:<goalId>` na geração/retry e no frontend os candidatos por `plan.createdAt`, erro do vínculo e erro/retry de `plan_failed`. A F08-T03 entregou a remarcação do mesmo plano/sessão pendente sem duplicar (edição da Meta e da sessão, com validação do novo dia), o novo ciclo por edição de Meta `active`/`benchmark_failed`/`plan_failed` e por `POST /training-plans/regenerate` com `{ benchmarkDate }` marcando os planos `plan` da mesma Meta com `supersededAt`, a restauração da Meta/Plano anteriores ao excluir a Meta nova em espera, o retry de `benchmark_failed` recriando o único pendente removendo restos sob a mesma trava, a falha `benchmark_failed` sem parcial e o frontend com diálogo de regeneração, erro/retry da Sessão de benchmark e recarga de Meta/planos. A F08-T04 entregou a exceção abaixo de 12 anos (`benchmarkDate` opcional/ignorado, Plano conservador direto via `generateConservativePlanForMinor` sem Melhores tempos recentes nem Benchmark verificado, `plan_failed`/retry), a composição de 4,5 km entre 12 e 13 anos no plano pendente e a Calibração de plano novo exigindo duas sessões não-descanso concluídas na semana 1 (`missingEvidence.benchmarkCompleted = true`, texto ajustado, teste pré-Plano fora, legado preservado). A geração continua sem transação única entre perfil e planos e os nascimentos de ciclo são transacionais para não deixar pendente parcial; planos legados não mudam e não recebem benchmark retroativo. As novas colunas seguem sem migration versionada, dependendo de `synchronize` em desenvolvimento.
 
 ---
