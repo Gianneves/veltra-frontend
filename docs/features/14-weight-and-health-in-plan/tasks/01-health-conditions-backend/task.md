@@ -1,6 +1,6 @@
 # 01: Condições de saúde no backend
 
-**Status:** a fazer
+**Status:** em andamento
 
 **Objetivo:** permitir que o atleta aceite o **Consentimento de condição de saúde** e declare, edite, leia e remova suas **Condições de saúde** de uma lista fechada em pt-BR, com o consentimento próprio, a visão das condições ativas e a restrição efetiva combinada, e disponibilizar o snapshot interno que o coach consumirá nas tarefas seguintes.
 
